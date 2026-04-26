@@ -5,7 +5,10 @@ vi.mock('@supabase/ssr', () => ({
 }))
 
 describe('createClient (browser)', () => {
-  beforeEach(() => vi.clearAllMocks())
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.resetModules()
+  })
 
   it('creates a singleton client', async () => {
     const { createClient } = await import('../client')
