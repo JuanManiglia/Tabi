@@ -1,0 +1,2 @@
+-- Demo trip data is seeded programmatically on first login.
+-- See lib/demo/seed.ts for implementation.
