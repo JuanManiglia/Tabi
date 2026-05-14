@@ -10,7 +10,11 @@ export async function GET(request: Request) {
     const supabase = await createClient()
     const { data, error } = await supabase.auth.exchangeCodeForSession(code)
     if (!error && data.user) {
-      await seedDemoTrip(data.user.id)
+      try {
+        await seedDemoTrip(data.user.id)
+      } catch (e) {
+        console.error('[seedDemoTrip] failed, continuing:', e)
+      }
       return NextResponse.redirect(`${origin}/trips`)
     }
   }

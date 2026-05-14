@@ -28,7 +28,7 @@ export async function seedDemoTrip(userId: string) {
     .select('id')
     .eq('owner_id', userId)
     .eq('title', DEMO_TRIP.title)
-    .single()
+    .maybeSingle()
 
   if (existing) return
 
