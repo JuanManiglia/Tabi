@@ -15,8 +15,8 @@ const STATUS_COLORS = {
 
 export function TripCard({ trip }: { trip: TripWithStatus }) {
   const cityList = trip.destinations.map(d => d.city).join(', ')
-  const dateRange = trip.start_date
-    ? `${new Date(trip.start_date).toLocaleDateString('es-ES', { day: 'numeric', month: 'short' })} — ${new Date(trip.end_date!).toLocaleDateString('es-ES', { day: 'numeric', month: 'short', year: 'numeric' })}`
+  const dateRange = trip.start_date && trip.end_date
+    ? `${new Date(trip.start_date).toLocaleDateString('es-ES', { day: 'numeric', month: 'short' })} — ${new Date(trip.end_date).toLocaleDateString('es-ES', { day: 'numeric', month: 'short', year: 'numeric' })}`
     : 'Sin fechas'
 
   return (
