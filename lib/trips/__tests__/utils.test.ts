@@ -49,4 +49,15 @@ describe('generateDays', () => {
   it('returns empty array when dates are null', () => {
     expect(generateDays('trip-1', null, null)).toEqual([])
   })
+
+  it('returns exactly one day for a single-day trip', () => {
+    const days = generateDays('trip-1', '2026-06-01', '2026-06-01')
+    expect(days).toHaveLength(1)
+    expect(days[0].date).toBe('2026-06-01')
+    expect(days[0].day_number).toBe(1)
+  })
+
+  it('returns empty array when endDate is before startDate', () => {
+    expect(generateDays('trip-1', '2026-06-10', '2026-06-01')).toEqual([])
+  })
 })

@@ -2,6 +2,8 @@ export type TripStatus = 'planning' | 'active' | 'past'
 
 export function deriveStatus(startDate: string | null, endDate: string | null): TripStatus {
   if (!startDate || !endDate) return 'planning'
+  // Uses UTC date — status may lag local date by up to one day for users east of UTC.
+  // Revisit when trip_destinations.timezone data is available.
   const today = new Date().toISOString().split('T')[0]
   if (startDate > today) return 'planning'
   if (endDate < today) return 'past'
@@ -16,6 +18,7 @@ type DayInsert = {
 
 export function generateDays(tripId: string, startDate: string | null, endDate: string | null): DayInsert[] {
   if (!startDate || !endDate) return []
+  if (endDate < startDate) return []
   const days: DayInsert[] = []
   // Append T00:00:00 to force local-date parsing and avoid UTC off-by-one in timezones east of UTC
   const current = new Date(startDate + 'T00:00:00')
