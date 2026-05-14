@@ -1,5 +1,4 @@
--- Enable pgcrypto for gen_random_bytes
-CREATE EXTENSION IF NOT EXISTS "pgcrypto";
+-- uuid-ossp not needed: gen_random_uuid() is built-in since PG 14
 
 -- Users (managed by Supabase Auth, this table is the public profile)
 -- Direct inserts are blocked by RLS; creation only via handle_new_user() SECURITY DEFINER trigger
@@ -26,7 +25,7 @@ CREATE TABLE trips (
   budget            DECIMAL(10,2),
   notes             TEXT,
   is_public         BOOLEAN DEFAULT FALSE,
-  share_token       VARCHAR(64) UNIQUE DEFAULT encode(gen_random_bytes(32), 'hex'),
+  share_token       VARCHAR(64) UNIQUE DEFAULT replace(gen_random_uuid()::text, '-', ''),
   created_at        TIMESTAMPTZ DEFAULT now(),
   updated_at        TIMESTAMPTZ DEFAULT now()
 );
@@ -64,7 +63,7 @@ CREATE TABLE trip_collaborators (
   email          VARCHAR(300),
   role           VARCHAR(20) DEFAULT 'editor' CHECK (role IN ('viewer', 'editor', 'admin')),
   status         VARCHAR(20) DEFAULT 'pending' CHECK (status IN ('pending', 'accepted')),
-  invite_token   VARCHAR(64) UNIQUE DEFAULT encode(gen_random_bytes(32), 'hex'),
+  invite_token   VARCHAR(64) UNIQUE DEFAULT replace(gen_random_uuid()::text, '-', ''),
   invite_expires TIMESTAMPTZ DEFAULT now() + interval '7 days',
   invited_at     TIMESTAMPTZ DEFAULT now(),
   accepted_at    TIMESTAMPTZ
