@@ -1,0 +1,60 @@
+import { createClient } from '@/lib/supabase/server'
+import { deriveStatus, type TripStatus } from './utils'
+
+export type TripWithStatus = {
+  id: string
+  title: string
+  cover_url: string | null
+  cover_attribution: string | null
+  start_date: string | null
+  end_date: string | null
+  currency: string
+  budget: number | null
+  is_public: boolean
+  share_token: string
+  created_at: string
+  status: TripStatus
+  destinations: Array<{ city: string; country: string }>
+}
+
+export async function getTrips(): Promise<TripWithStatus[]> {
+  const supabase = await createClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) return []
+
+  const { data, error } = await supabase
+    .from('trips')
+    .select(`
+      *,
+      destinations:trip_destinations(city, country)
+    `)
+    .eq('owner_id', user.id)
+    .order('created_at', { ascending: false })
+
+  if (error) throw error
+
+  return (data ?? []).map(trip => ({
+    ...trip,
+    status: deriveStatus(trip.start_date, trip.end_date),
+  }))
+}
+
+export async function getTripById(id: string): Promise<TripWithStatus | null> {
+  const supabase = await createClient()
+
+  const { data, error } = await supabase
+    .from('trips')
+    .select(`
+      *,
+      destinations:trip_destinations(city, country)
+    `)
+    .eq('id', id)
+    .single()
+
+  if (error) return null
+
+  return {
+    ...data,
+    status: deriveStatus(data.start_date, data.end_date),
+  }
+}
