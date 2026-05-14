@@ -8,11 +8,11 @@ export type TripWithStatus = {
   cover_attribution: string | null
   start_date: string | null
   end_date: string | null
-  currency: string
+  currency: string | null
   budget: number | null
-  is_public: boolean
-  share_token: string
-  created_at: string
+  is_public: boolean | null
+  share_token: string | null
+  created_at: string | null
   status: TripStatus
   destinations: Array<{ city: string; country: string }>
 }
