@@ -26,7 +26,8 @@ export async function createTrip(formData: FormData) {
   // Auto-generar días si hay fechas
   const days = generateDays(trip.id, startDate, endDate)
   if (days.length > 0) {
-    await supabase.from('trip_days').insert(days)
+    const { error: daysError } = await supabase.from('trip_days').insert(days)
+    if (daysError) throw daysError
   }
 
   // Añadir destinos si se proporcionaron
@@ -57,6 +58,14 @@ export async function updateTrip(id: string, formData: FormData) {
     .eq('id', id)
 
   if (error) throw error
+
+  // Regenerate days to match new date range
+  await supabase.from('trip_days').delete().eq('trip_id', id)
+  const days = generateDays(id, startDate, endDate)
+  if (days.length > 0) {
+    const { error: daysError } = await supabase.from('trip_days').insert(days)
+    if (daysError) throw daysError
+  }
 
   revalidatePath(`/trips/${id}`)
   revalidatePath('/trips')
