@@ -1,0 +1,115 @@
+'use client'
+import Link from 'next/link'
+import { usePathname } from 'next/navigation'
+import { Map, Compass, User, LogOut, PlusCircle } from 'lucide-react'
+import { motion } from 'framer-motion'
+import { cn } from '@/lib/utils'
+import { createClient } from '@/lib/supabase/client'
+import { useRouter } from 'next/navigation'
+import { useTripCreate } from '@/lib/context/TripCreateContext'
+import { TabiLogo } from '@/components/ui/TabiLogo'
+
+interface SidebarProps {
+  userEmail?: string
+  userName?: string
+  userAvatar?: string
+}
+
+const navItems = [
+  { href: '/trips',   label: 'Mis viajes', icon: Map },
+  { href: '/explore', label: 'Explorar',   icon: Compass },
+  { href: '/profile', label: 'Perfil',     icon: User },
+]
+
+export default function Sidebar({ userEmail, userName, userAvatar }: SidebarProps) {
+  const pathname = usePathname()
+  const router = useRouter()
+  const { openCreateModal } = useTripCreate()
+
+  const handleSignOut = async () => {
+    await createClient().auth.signOut()
+    router.push('/login')
+  }
+
+  const initials = userName
+    ? userName.split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2)
+    : userEmail?.[0]?.toUpperCase() ?? '?'
+
+  return (
+    <motion.aside
+      initial={{ x: -20, opacity: 0 }}
+      animate={{ x: 0, opacity: 1 }}
+      transition={{ duration: 0.3, ease: [0.4, 0, 0.2, 1] }}
+      className="hidden md:flex flex-col fixed left-0 top-0 h-full w-[240px] bg-surface border-r border-ink/[0.06] z-40 py-6"
+    >
+      {/* Logo */}
+      <div className="px-6 mb-8">
+        <TabiLogo />
+      </div>
+
+      {/* Create button */}
+      <div className="px-3 mb-4">
+        <button
+          onClick={openCreateModal}
+          className="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-brand-400 text-white text-sm font-semibold rounded-xl shadow-floating hover:bg-brand-500 transition-colors duration-150"
+        >
+          <PlusCircle size={16} />
+          Nuevo viaje
+        </button>
+      </div>
+
+      {/* Nav */}
+      <nav className="flex-1 px-3 space-y-1">
+        {navItems.map(({ href, label, icon: Icon }) => {
+          const isActive = pathname === href || pathname.startsWith(href + '/')
+          return (
+            <Link
+              key={href}
+              href={href}
+              className={cn(
+                'relative flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors duration-150 group',
+                isActive
+                  ? 'text-brand-400'
+                  : 'text-ink-muted hover:text-ink hover:bg-surface-subtle'
+              )}
+            >
+              {isActive && (
+                <motion.div
+                  layoutId="sidebar-active"
+                  className="absolute inset-0 bg-brand-50 rounded-xl"
+                  transition={{ duration: 0.2, ease: [0.4, 0, 0.2, 1] }}
+                />
+              )}
+              <Icon size={18} className="relative z-10 flex-shrink-0" />
+              <span className="relative z-10">{label}</span>
+            </Link>
+          )
+        })}
+      </nav>
+
+      {/* User + sign out */}
+      <div className="px-3 mt-4 pt-4 border-t border-ink/[0.06]">
+        <div className="flex items-center gap-3 px-3 py-2.5 rounded-xl">
+          {userAvatar ? (
+            <img src={userAvatar} alt="" className="w-8 h-8 rounded-full object-cover flex-shrink-0" />
+          ) : (
+            <div className="w-8 h-8 rounded-full bg-brand-100 flex items-center justify-center flex-shrink-0">
+              <span className="text-xs font-semibold text-brand-600">{initials}</span>
+            </div>
+          )}
+          <div className="flex-1 min-w-0">
+            <p className="text-sm font-medium text-ink truncate">{userName ?? userEmail}</p>
+            {userName && <p className="text-xs text-ink-faint truncate">{userEmail}</p>}
+          </div>
+          <button
+            onClick={handleSignOut}
+            className="p-1.5 rounded-lg text-ink-faint hover:text-ink hover:bg-surface-subtle transition-colors"
+            aria-label="Cerrar sesión"
+          >
+            <LogOut size={15} />
+          </button>
+        </div>
+      </div>
+    </motion.aside>
+  )
+}

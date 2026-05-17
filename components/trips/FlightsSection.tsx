@@ -1,0 +1,491 @@
+'use client'
+import React, { useState, useEffect } from 'react'
+import { createPortal } from 'react-dom'
+import { AnimatePresence, motion } from 'framer-motion'
+import { Plane, Plus, X, Trash2, ArrowRight, Loader2, Sparkles, ChevronRight } from 'lucide-react'
+import { toast } from 'sonner'
+import { cn } from '@/lib/utils'
+import { type Flight } from '@/lib/trips/flights'
+import { createFlight, deleteFlight, type FlightInput } from '@/app/actions/flights'
+import { parseFlightEmail, type ParsedFlight } from '@/app/actions/ai'
+import { useCurrency, currencySymbol } from '@/lib/context/CurrencyContext'
+
+interface Props {
+  tripId: string
+  initialFlights: Flight[]
+}
+
+const fmtDate = (d: string | null) =>
+  d ? new Date(d + 'T00:00:00').toLocaleDateString('es-ES', { weekday: 'short', day: 'numeric', month: 'short' }) : null
+
+const fmtTime = (t: string | null) => t?.slice(0, 5) ?? null
+
+export function FlightsSection({ tripId, initialFlights }: Props) {
+  const [flights, setFlights] = useState<Flight[]>(initialFlights)
+  const [sheetOpen, setSheet] = useState(false)
+  const currency = useCurrency()
+  const symbol   = currencySymbol(currency)
+
+  const handleCreated = (flight: Flight) => {
+    setFlights(prev => {
+      const next = [...prev, flight]
+      next.sort((a, b) => {
+        if (!a.departure_date && !b.departure_date) return 0
+        if (!a.departure_date) return 1
+        if (!b.departure_date) return -1
+        return a.departure_date.localeCompare(b.departure_date)
+      })
+      return next
+    })
+  }
+
+  const handleDelete = async (id: string) => {
+    setFlights(prev => prev.filter(f => f.id !== id))
+    try {
+      await deleteFlight(id, tripId)
+      toast.success('Vuelo eliminado')
+    } catch {
+      toast.error('No se pudo eliminar')
+    }
+  }
+
+  return (
+    <div className="max-w-xl space-y-3">
+      {flights.length === 0 ? (
+        <div className="flex flex-col items-center text-center py-12">
+          <div className="w-14 h-14 rounded-2xl bg-surface-subtle flex items-center justify-center mb-4">
+            <Plane size={24} className="text-ink-faint" />
+          </div>
+          <p className="font-display text-display-xs text-ink font-semibold">Sin vuelos</p>
+          <p className="text-ink-muted text-sm mt-2 text-balance">
+            Añade vuelos pegando el email de confirmación o manualmente.
+          </p>
+        </div>
+      ) : (
+        flights.map(flight => (
+          <FlightCard
+            key={flight.id}
+            flight={flight}
+            symbol={symbol}
+            onDelete={() => handleDelete(flight.id)}
+          />
+        ))
+      )}
+
+      <button
+        onClick={() => setSheet(true)}
+        className="w-full flex items-center justify-center gap-2 py-3 rounded-2xl border-2 border-dashed border-ink/[0.08] hover:border-brand-400/40 text-sm text-ink-muted hover:text-brand-400 transition-colors"
+      >
+        <Plus size={16} />
+        Añadir vuelo
+      </button>
+
+      <AddFlightSheet
+        open={sheetOpen}
+        tripId={tripId}
+        onClose={() => setSheet(false)}
+        onCreated={handleCreated}
+      />
+    </div>
+  )
+}
+
+// ─── Flight card ──────────────────────────────────────────────────────────────
+
+function FlightCard({ flight, symbol, onDelete }: { flight: Flight; symbol: string; onDelete: () => void }) {
+  const depDate  = fmtDate(flight.departure_date)
+  const depTime  = fmtTime(flight.departure_time)
+  const arrDate  = fmtDate(flight.arrival_date)
+  const arrTime  = fmtTime(flight.arrival_time)
+  const sameDay  = flight.departure_date === flight.arrival_date
+
+  return (
+    <div className="bg-surface rounded-2xl border border-ink/[0.06] shadow-card p-4 group">
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex items-start gap-3 flex-1 min-w-0">
+          <div className="w-10 h-10 rounded-xl bg-sky-100 flex items-center justify-center flex-shrink-0 mt-0.5">
+            <Plane size={18} className="text-sky-600" />
+          </div>
+
+          <div className="min-w-0 flex-1">
+            {/* Airline + flight number */}
+            <p className="font-semibold text-ink leading-tight">
+              {[flight.airline, flight.flight_number].filter(Boolean).join(' · ') || 'Vuelo'}
+            </p>
+
+            {/* Route */}
+            <div className="flex items-center gap-1.5 mt-1.5 text-sm">
+              <div className="text-center">
+                {flight.departure_airport && (
+                  <span className="font-bold text-ink text-base tracking-wide">{flight.departure_airport}</span>
+                )}
+                {flight.departure_city && (
+                  <p className="text-[11px] text-ink-faint leading-none mt-0.5">{flight.departure_city}</p>
+                )}
+              </div>
+              <ArrowRight size={14} className="text-ink-faint flex-shrink-0" />
+              <div className="text-center">
+                {flight.arrival_airport && (
+                  <span className="font-bold text-ink text-base tracking-wide">{flight.arrival_airport}</span>
+                )}
+                {flight.arrival_city && (
+                  <p className="text-[11px] text-ink-faint leading-none mt-0.5">{flight.arrival_city}</p>
+                )}
+              </div>
+            </div>
+
+            {/* Dates + times */}
+            {(depDate || depTime || arrTime) && (
+              <p className="text-xs text-ink-muted mt-1.5">
+                {depDate && <span>{depDate}</span>}
+                {depTime && <span className="text-ink-faint"> · {depTime}</span>}
+                {arrTime && (
+                  <>
+                    <span className="text-ink-faint"> → </span>
+                    {!sameDay && arrDate && <span>{arrDate} · </span>}
+                    <span className="text-ink-faint">{arrTime}</span>
+                  </>
+                )}
+              </p>
+            )}
+
+            {/* Confirmation + cost */}
+            <div className="flex items-center gap-3 mt-1.5 flex-wrap">
+              {flight.confirmation_no && (
+                <p className="text-[11px] text-ink-faint font-mono">Conf: {flight.confirmation_no}</p>
+              )}
+              {flight.cost != null && (
+                <p className="text-xs font-semibold text-ink">{symbol} {flight.cost.toLocaleString('es-ES')}</p>
+              )}
+            </div>
+          </div>
+        </div>
+
+        <button
+          onClick={onDelete}
+          className="p-1.5 rounded-lg text-ink-faint hover:text-red-500 opacity-0 group-hover:opacity-100 transition-all flex-shrink-0"
+          aria-label="Eliminar vuelo"
+        >
+          <Trash2 size={15} />
+        </button>
+      </div>
+    </div>
+  )
+}
+
+// ─── Add sheet ────────────────────────────────────────────────────────────────
+
+const EMPTY_FORM = {
+  airline: '', flightNumber: '',
+  departureAirport: '', departureCity: '', departureDate: '', departureTime: '',
+  arrivalAirport: '', arrivalCity: '', arrivalDate: '', arrivalTime: '',
+  confirmationNo: '', cost: '', notes: '',
+}
+type FormState = typeof EMPTY_FORM
+
+function parsedToForm(p: ParsedFlight): FormState {
+  return {
+    airline:          p.airline           ?? '',
+    flightNumber:     p.flightNumber      ?? '',
+    departureAirport: p.departureAirport  ?? '',
+    departureCity:    p.departureCity     ?? '',
+    departureDate:    p.departureDate     ?? '',
+    departureTime:    p.departureTime     ?? '',
+    arrivalAirport:   p.arrivalAirport    ?? '',
+    arrivalCity:      p.arrivalCity       ?? '',
+    arrivalDate:      p.arrivalDate       ?? '',
+    arrivalTime:      p.arrivalTime       ?? '',
+    confirmationNo:   p.confirmationNo    ?? '',
+    cost:             p.cost != null ? String(p.cost) : '',
+    notes:            '',
+  }
+}
+
+function AddFlightSheet({ open, tripId, onClose, onCreated }: {
+  open: boolean
+  tripId: string
+  onClose: () => void
+  onCreated: (f: Flight) => void
+}) {
+  const [mode,      setMode]     = useState<'manual' | 'email'>('email')
+  const [emailText, setEmail]    = useState('')
+  const [parsing,   setParsing]  = useState(false)
+  const [parsed,    setParsed]   = useState<ParsedFlight[]>([])
+  const [parsedIdx, setParsedIdx]= useState(0)
+  const [form,      setForm]     = useState<FormState>(EMPTY_FORM)
+  const [saving,    setSaving]   = useState(false)
+  const [mounted,   setMounted]  = useState(false)
+
+  useEffect(() => { setMounted(true) }, [])
+
+  const resetAll = () => {
+    setMode('email'); setEmail(''); setParsed([]); setParsedIdx(0)
+    setForm(EMPTY_FORM)
+  }
+
+  const setField = (k: keyof FormState) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
+    setForm(prev => ({ ...prev, [k]: e.target.value }))
+
+  const handleParse = async () => {
+    if (!emailText.trim()) return
+    setParsing(true)
+    try {
+      const results = await parseFlightEmail(emailText)
+      setParsed(results)
+      setParsedIdx(0)
+      setForm(parsedToForm(results[0]))
+      setMode('manual')
+      toast.success(
+        results.length > 1
+          ? `${results.length} vuelos encontrados`
+          : 'Datos extraídos del email',
+      )
+    } catch {
+      toast.error('No se pudieron extraer los datos')
+    } finally {
+      setParsing(false)
+    }
+  }
+
+  const handleSave = async () => {
+    setSaving(true)
+    try {
+      const input: FlightInput = {
+        tripId,
+        airline:          form.airline.trim()          || null,
+        flightNumber:     form.flightNumber.trim()     || null,
+        departureAirport: form.departureAirport.trim().toUpperCase() || null,
+        departureCity:    form.departureCity.trim()    || null,
+        departureDate:    form.departureDate           || null,
+        departureTime:    form.departureTime           || null,
+        arrivalAirport:   form.arrivalAirport.trim().toUpperCase()   || null,
+        arrivalCity:      form.arrivalCity.trim()      || null,
+        arrivalDate:      form.arrivalDate             || null,
+        arrivalTime:      form.arrivalTime             || null,
+        confirmationNo:   form.confirmationNo.trim()   || null,
+        cost:             form.cost ? parseFloat(form.cost) : null,
+        notes:            form.notes.trim()            || null,
+      }
+      const flight = await createFlight(input)
+      onCreated(flight)
+
+      // If more segments from email, advance
+      const nextIdx = parsedIdx + 1
+      if (nextIdx < parsed.length) {
+        setParsedIdx(nextIdx)
+        setForm(parsedToForm(parsed[nextIdx]))
+        toast.success(`Vuelo ${parsedIdx + 1} guardado. Revisa el vuelo ${nextIdx + 1}.`)
+      } else {
+        toast.success('Vuelo guardado')
+        resetAll()
+        onClose()
+      }
+    } catch {
+      toast.error('No se pudo guardar el vuelo')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const multipleSegments = parsed.length > 1
+
+  const sheet = (
+    <AnimatePresence>
+      {open && (
+        <>
+          <motion.div
+            initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+            className="fixed inset-0 bg-black/40 z-40"
+            onClick={() => { resetAll(); onClose() }}
+          />
+          <motion.div
+            initial={{ y: '100%' }} animate={{ y: 0 }} exit={{ y: '100%' }}
+            transition={{ type: 'spring', damping: 30, stiffness: 320 }}
+            className="fixed bottom-0 inset-x-0 z-50 bg-surface rounded-t-3xl shadow-hero max-w-xl mx-auto max-h-[92vh] flex flex-col"
+          >
+            {/* Handle + header */}
+            <div className="flex-shrink-0 px-5 pt-3 pb-4 border-b border-ink/[0.06]">
+              <div className="w-10 h-1 bg-ink/10 rounded-full mx-auto mb-4" />
+              <div className="flex items-center justify-between">
+                <div>
+                  <p className="font-semibold text-ink">Añadir vuelo</p>
+                  {multipleSegments && mode === 'manual' && (
+                    <p className="text-xs text-ink-faint mt-0.5">
+                      Segmento {parsedIdx + 1} de {parsed.length}
+                    </p>
+                  )}
+                </div>
+                <button onClick={() => { resetAll(); onClose() }} className="p-1.5 rounded-full hover:bg-surface-subtle text-ink-faint">
+                  <X size={18} />
+                </button>
+              </div>
+
+              {/* Mode toggle (only before parsing) */}
+              {parsed.length === 0 && (
+                <div className="flex gap-2 mt-3">
+                  {([['email', 'Pegar email', true], ['manual', 'Manual', false]] as const).map(([m, label, hasIcon]) => (
+                    <button
+                      key={m}
+                      onClick={() => setMode(m)}
+                      className={cn(
+                        'flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium transition-all',
+                        mode === m ? 'bg-brand-400 text-white' : 'bg-surface-subtle text-ink-muted',
+                      )}
+                    >
+                      {hasIcon && <Sparkles size={11} />}
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Body */}
+            <div className="flex-1 overflow-y-auto px-5 py-4 space-y-3">
+              {mode === 'email' ? (
+                <>
+                  <textarea
+                    value={emailText}
+                    onChange={e => setEmail(e.target.value)}
+                    rows={9}
+                    placeholder="Pega aquí el texto del email de confirmación del vuelo (Vueling, Iberia, Ryanair, Booking Flights…)"
+                    className="w-full text-sm text-ink bg-surface-subtle border border-ink/[0.08] rounded-xl px-3 py-2.5 resize-none focus:outline-none focus:ring-2 focus:ring-brand-400/30 placeholder:text-ink-faint"
+                  />
+                  <button
+                    onClick={handleParse}
+                    disabled={!emailText.trim() || parsing}
+                    className="w-full flex items-center justify-center gap-2 py-3 bg-brand-400 text-white font-semibold rounded-2xl hover:bg-brand-500 disabled:opacity-60 transition-colors"
+                  >
+                    {parsing ? <Loader2 size={16} className="animate-spin" /> : <Sparkles size={16} />}
+                    {parsing ? 'Extrayendo vuelos…' : 'Extraer con IA'}
+                  </button>
+                  <button
+                    onClick={() => setMode('manual')}
+                    className="w-full text-xs text-ink-faint hover:text-ink-muted py-1 transition-colors"
+                  >
+                    O añadir manualmente
+                  </button>
+                </>
+              ) : (
+                <>
+                  <div className="grid grid-cols-2 gap-3">
+                    <Field label="Aerolínea">
+                      <input type="text" value={form.airline} onChange={setField('airline')} placeholder="Iberia, Ryanair…" />
+                    </Field>
+                    <Field label="Nº vuelo">
+                      <input type="text" value={form.flightNumber} onChange={setField('flightNumber')} placeholder="IB6251" />
+                    </Field>
+                  </div>
+
+                  <Separator label="Salida" />
+
+                  <div className="grid grid-cols-2 gap-3">
+                    <Field label="Ciudad">
+                      <input type="text" value={form.departureCity} onChange={setField('departureCity')} placeholder="Madrid" />
+                    </Field>
+                    <Field label="Aeropuerto">
+                      <input type="text" value={form.departureAirport} onChange={setField('departureAirport')} placeholder="MAD" maxLength={4} />
+                    </Field>
+                  </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <Field label="Fecha">
+                      <input type="date" value={form.departureDate} onChange={setField('departureDate')} />
+                    </Field>
+                    <Field label="Hora">
+                      <input type="time" value={form.departureTime} onChange={setField('departureTime')} />
+                    </Field>
+                  </div>
+
+                  <Separator label="Llegada" />
+
+                  <div className="grid grid-cols-2 gap-3">
+                    <Field label="Ciudad">
+                      <input type="text" value={form.arrivalCity} onChange={setField('arrivalCity')} placeholder="Tokyo" />
+                    </Field>
+                    <Field label="Aeropuerto">
+                      <input type="text" value={form.arrivalAirport} onChange={setField('arrivalAirport')} placeholder="NRT" maxLength={4} />
+                    </Field>
+                  </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <Field label="Fecha llegada">
+                      <input type="date" value={form.arrivalDate} onChange={setField('arrivalDate')} />
+                    </Field>
+                    <Field label="Hora llegada">
+                      <input type="time" value={form.arrivalTime} onChange={setField('arrivalTime')} />
+                    </Field>
+                  </div>
+
+                  <Separator label="Reserva" />
+
+                  <Field label="Nº confirmación">
+                    <input type="text" value={form.confirmationNo} onChange={setField('confirmationNo')} placeholder="ABC12345" />
+                  </Field>
+                  <Field label="Coste total">
+                    <input type="number" min="0" step="0.01" value={form.cost} onChange={setField('cost')} placeholder="0" />
+                  </Field>
+                  <Field label="Notas">
+                    <input type="text" value={form.notes} onChange={setField('notes')} placeholder="Equipaje incluido, asiento…" />
+                  </Field>
+                </>
+              )}
+            </div>
+
+            {/* Footer */}
+            {mode === 'manual' && (
+              <div className="flex-shrink-0 px-5 pb-8 pt-3 border-t border-ink/[0.06]">
+                <button
+                  onClick={handleSave}
+                  disabled={saving}
+                  className="w-full flex items-center justify-center gap-2 py-4 bg-brand-400 text-white font-semibold rounded-2xl hover:bg-brand-500 disabled:opacity-60 transition-colors"
+                >
+                  {saving
+                    ? <Loader2 size={16} className="animate-spin" />
+                    : multipleSegments && parsedIdx < parsed.length - 1
+                      ? <ChevronRight size={16} />
+                      : <Plus size={16} />
+                  }
+                  {saving
+                    ? 'Guardando…'
+                    : multipleSegments && parsedIdx < parsed.length - 1
+                      ? `Guardar y ver vuelo ${parsedIdx + 2}`
+                      : 'Guardar vuelo'
+                  }
+                </button>
+              </div>
+            )}
+          </motion.div>
+        </>
+      )}
+    </AnimatePresence>
+  )
+
+  if (!mounted) return null
+  return createPortal(sheet, document.body)
+}
+
+// ─── Helpers ──────────────────────────────────────────────────────────────────
+
+function Separator({ label }: { label: string }) {
+  return (
+    <div className="flex items-center gap-2">
+      <div className="flex-1 h-px bg-ink/[0.06]" />
+      <span className="text-[10px] font-semibold text-ink-faint uppercase tracking-wide">{label}</span>
+      <div className="flex-1 h-px bg-ink/[0.06]" />
+    </div>
+  )
+}
+
+function Field({ label, children }: { label: string; children: React.ReactElement }) {
+  return (
+    <label className="block space-y-1">
+      <span className="text-xs font-medium text-ink-muted">{label}</span>
+      {React.cloneElement(children, {
+        className: cn(
+          'w-full px-3 py-2.5 text-sm bg-surface-subtle border border-ink/[0.08] rounded-xl',
+          'focus:outline-none focus:ring-2 focus:ring-brand-400/30 text-ink',
+          (children.props as { className?: string }).className,
+        ),
+      })}
+    </label>
+  )
+}

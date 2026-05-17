@@ -1,0 +1,190 @@
+'use client'
+import Link from 'next/link'
+import { ArrowLeft, Calendar, BookOpen, BedDouble, Plane, Heart, Wallet, Users, MapPin, ChevronDown } from 'lucide-react'
+import { useState } from 'react'
+import { cn } from '@/lib/utils'
+import { type TripWithStatus } from '@/lib/trips/queries'
+import { type DayWithPlaces } from '@/lib/trips/places'
+import { DAY_COLORS } from '@/lib/trips/routes'
+
+export type TripSection = 'itinerary' | 'notes' | 'stays' | 'flights' | 'wishlist' | 'budget' | 'people'
+
+export const TRIP_SECTIONS: Array<{ id: TripSection; label: string; icon: React.ElementType }> = [
+  { id: 'itinerary', label: 'Itinerario',      icon: Calendar  },
+  { id: 'notes',     label: 'Diario',          icon: BookOpen  },
+  { id: 'stays',     label: 'Hospedaje',       icon: BedDouble },
+  { id: 'flights',   label: 'Vuelos',          icon: Plane     },
+  { id: 'wishlist',  label: 'Lista de deseos', icon: Heart     },
+  { id: 'budget',    label: 'Presupuesto',     icon: Wallet    },
+  { id: 'people',    label: 'Colaboradores',   icon: Users     },
+]
+
+interface Props {
+  trip: TripWithStatus
+  activeSection: TripSection
+  onSectionChange: (s: TripSection) => void
+  itinerary?: DayWithPlaces[]
+}
+
+export function TripSidebar({ trip, activeSection, onSectionChange, itinerary = [] }: Props) {
+  const cityList  = trip.destinations.map(d => d.city).filter(Boolean).join(' · ')
+  const dateRange = trip.start_date && trip.end_date
+    ? `${new Date(trip.start_date + 'T00:00:00').toLocaleDateString('es-ES', { day: 'numeric', month: 'short' })} — ${new Date(trip.end_date + 'T00:00:00').toLocaleDateString('es-ES', { day: 'numeric', month: 'short' })}`
+    : null
+
+  return (
+    <aside className="hidden md:flex flex-col fixed left-0 top-0 h-full w-[240px] bg-white border-r border-ink/[0.06] z-30 overflow-hidden">
+
+      {/* ── Trip identity ─────────────────────────────── */}
+      <div className="flex-shrink-0">
+        {/* Cover photo strip */}
+        {trip.cover_url && (
+          <div className="relative h-[88px] overflow-hidden">
+            <img src={trip.cover_url} alt={trip.title} className="w-full h-full object-cover" />
+            <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-black/20 to-transparent" />
+            <Link
+              href="/trips"
+              className="absolute top-3 left-3 inline-flex items-center gap-1 text-[11px] text-white/80 hover:text-white transition-colors"
+            >
+              <ArrowLeft size={11} />
+              Mis viajes
+            </Link>
+            <div className="absolute bottom-2.5 left-3 right-3">
+              <p className="text-[13px] font-bold text-white leading-snug line-clamp-1">{trip.title}</p>
+              {cityList && (
+                <div className="flex items-center gap-1 mt-0.5">
+                  <MapPin size={9} className="text-white/60" />
+                  <p className="text-[10px] text-white/70 truncate">{cityList}</p>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {!trip.cover_url && (
+          <div className="px-4 pt-4 pb-3 border-b border-ink/[0.06]">
+            <Link href="/trips" className="inline-flex items-center gap-1.5 text-[11px] text-ink-faint hover:text-ink mb-2">
+              <ArrowLeft size={11} />
+              Mis viajes
+            </Link>
+            <p className="text-[13px] font-bold text-ink leading-snug">{trip.title}</p>
+            {cityList  && <p className="text-[11px] text-ink-faint mt-0.5 truncate">{cityList}</p>}
+            {dateRange && <p className="text-[11px] text-ink-faint/60 mt-0.5">{dateRange}</p>}
+          </div>
+        )}
+      </div>
+
+      {/* ── Scrollable body ────────────────────────────── */}
+      <div className="flex-1 overflow-y-auto">
+
+        {/* ── Section nav ─────────────────────────────── */}
+        <nav className="px-2 pt-2 pb-1 space-y-0.5">
+          {TRIP_SECTIONS.map(({ id, label, icon: Icon }) => (
+            <button
+              key={id}
+              onClick={() => onSectionChange(id)}
+              className={cn(
+                'w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-[12px] font-medium transition-colors text-left',
+                activeSection === id
+                  ? 'bg-brand-50 text-brand-500'
+                  : 'text-ink-muted hover:text-ink hover:bg-surface-subtle'
+              )}
+            >
+              <Icon size={14} className={cn('flex-shrink-0', activeSection === id ? 'text-brand-400' : '')} />
+              {label}
+            </button>
+          ))}
+        </nav>
+
+        {/* ── Itinerary tree ─────────────────────────── */}
+        {itinerary.length > 0 && (
+          <div className="mt-2 border-t border-ink/[0.05]">
+            <p className="px-4 pt-3 pb-1.5 text-[10px] font-bold uppercase tracking-widest text-ink-faint">
+              Días
+            </p>
+            <div className="px-2 pb-3 space-y-0.5">
+              {itinerary.map((day, i) => (
+                <DayTreeItem
+                  key={day.id}
+                  day={day}
+                  color={DAY_COLORS[i % DAY_COLORS.length]}
+                  onSelect={() => {
+                    onSectionChange('itinerary')
+                    // scroll to day after tab switch
+                    setTimeout(() => {
+                      document.getElementById(`day-${day.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                    }, 100)
+                  }}
+                />
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+    </aside>
+  )
+}
+
+function DayTreeItem({ day, color, onSelect }: { day: DayWithPlaces; color: string; onSelect: () => void }) {
+  const [open, setOpen] = useState(false)
+  const hasPlaces = day.places.length > 0
+
+  const label = day.date
+    ? new Date(day.date + 'T00:00:00').toLocaleDateString('es-ES', { weekday: 'short', day: 'numeric', month: 'short' })
+    : `Día ${day.day_number}`
+
+  return (
+    <div>
+      <button
+        onClick={() => { setOpen(v => !v); onSelect() }}
+        className="w-full flex items-center gap-2 px-2 py-1.5 rounded-xl hover:bg-surface-subtle transition-colors text-left group"
+      >
+        {/* Color dot */}
+        <div className="flex-shrink-0 w-2 h-2 rounded-full" style={{ background: color }} />
+        <span className="flex-1 text-[12px] font-medium text-ink-muted group-hover:text-ink capitalize truncate">
+          {label}
+        </span>
+        {hasPlaces && (
+          <ChevronDown
+            size={12}
+            className={cn('flex-shrink-0 text-ink-faint transition-transform duration-150', open && 'rotate-180')}
+          />
+        )}
+      </button>
+
+      {open && hasPlaces && (
+        <div className="ml-5 pl-2 border-l border-ink/[0.07] mb-1 space-y-0.5">
+          {day.places.map(place => (
+            <button
+              key={place.id}
+              onClick={onSelect}
+              className="w-full text-left px-2 py-1 rounded-lg text-[11px] text-ink-faint hover:text-ink hover:bg-surface-subtle transition-colors truncate"
+            >
+              {place.title}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
+export function TripBottomNav({ activeSection, onSectionChange }: Omit<Props, 'trip' | 'itinerary'>) {
+  return (
+    <div className="md:hidden fixed bottom-0 inset-x-0 z-20 bg-white border-t border-ink/[0.06] flex overflow-x-auto scrollbar-hide">
+      {TRIP_SECTIONS.map(({ id, label, icon: Icon }) => (
+        <button
+          key={id}
+          onClick={() => onSectionChange(id)}
+          className={cn(
+            'flex flex-col items-center gap-1 px-3.5 py-2.5 flex-shrink-0 transition-colors',
+            activeSection === id ? 'text-brand-400' : 'text-ink-faint'
+          )}
+        >
+          <Icon size={18} />
+          <span className="text-[9px] font-medium">{label.split(' ')[0]}</span>
+        </button>
+      ))}
+    </div>
+  )
+}

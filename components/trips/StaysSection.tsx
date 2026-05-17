@@ -1,0 +1,351 @@
+'use client'
+import { useState, useEffect } from 'react'
+import { createPortal } from 'react-dom'
+import { AnimatePresence, motion } from 'framer-motion'
+import { BedDouble, Plus, X, Trash2, ChevronDown, ChevronUp, Loader2, Sparkles } from 'lucide-react'
+import { toast } from 'sonner'
+import { cn } from '@/lib/utils'
+import { type Accommodation } from '@/lib/trips/accommodations'
+import { createAccommodation, deleteAccommodation, type AccommodationInput } from '@/app/actions/accommodations'
+import { parseAccommodationEmail } from '@/app/actions/ai'
+import { useCurrency, currencySymbol } from '@/lib/context/CurrencyContext'
+
+interface Props {
+  tripId: string
+  initialStays: Accommodation[]
+}
+
+const fmtDate = (d: string) =>
+  new Date(d + 'T00:00:00').toLocaleDateString('es-ES', { day: 'numeric', month: 'short', year: 'numeric' })
+
+const nights = (a: Accommodation) => {
+  const ms = new Date(a.check_out_date).getTime() - new Date(a.check_in_date).getTime()
+  return Math.round(ms / 86_400_000)
+}
+
+export function StaysSection({ tripId, initialStays }: Props) {
+  const [stays, setStays]     = useState<Accommodation[]>(initialStays)
+  const [sheetOpen, setSheet] = useState(false)
+  const currency = useCurrency()
+  const symbol   = currencySymbol(currency)
+
+  const handleCreated = (stay: Accommodation) => {
+    setStays(prev => [...prev, stay].sort((a, b) => a.check_in_date.localeCompare(b.check_in_date)))
+    setSheet(false)
+  }
+
+  const handleDelete = async (id: string) => {
+    setStays(prev => prev.filter(s => s.id !== id))
+    try {
+      await deleteAccommodation(id, tripId)
+      toast.success('Alojamiento eliminado')
+    } catch {
+      toast.error('No se pudo eliminar')
+    }
+  }
+
+  return (
+    <div className="max-w-xl space-y-3">
+      {/* List */}
+      {stays.length === 0 ? (
+        <div className="flex flex-col items-center text-center py-12">
+          <div className="w-14 h-14 rounded-2xl bg-surface-subtle flex items-center justify-center mb-4">
+            <BedDouble size={24} className="text-ink-faint" />
+          </div>
+          <p className="font-display text-display-xs text-ink font-semibold">Sin alojamientos</p>
+          <p className="text-ink-muted text-sm mt-2 text-balance">
+            Añade hoteles, Airbnbs o cualquier alojamiento. Aparecerán en el itinerario de cada día.
+          </p>
+        </div>
+      ) : (
+        stays.map(stay => (
+          <StayCard
+            key={stay.id}
+            stay={stay}
+            symbol={symbol}
+            onDelete={() => handleDelete(stay.id)}
+          />
+        ))
+      )}
+
+      {/* Add button */}
+      <button
+        onClick={() => setSheet(true)}
+        className="w-full flex items-center justify-center gap-2 py-3 rounded-2xl border-2 border-dashed border-ink/[0.08] hover:border-brand-400/40 text-sm text-ink-muted hover:text-brand-400 transition-colors"
+      >
+        <Plus size={16} />
+        Añadir alojamiento
+      </button>
+
+      {/* Sheet */}
+      <AddStaySheet
+        open={sheetOpen}
+        tripId={tripId}
+        onClose={() => setSheet(false)}
+        onCreated={handleCreated}
+      />
+    </div>
+  )
+}
+
+// ─── Stay card ────────────────────────────────────────────────────────────────
+
+function StayCard({ stay, symbol, onDelete }: { stay: Accommodation; symbol: string; onDelete: () => void }) {
+  const n = nights(stay)
+  return (
+    <div className="bg-surface rounded-2xl border border-ink/[0.06] shadow-card p-4 group">
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex items-start gap-3 flex-1 min-w-0">
+          <div className="w-10 h-10 rounded-xl bg-blue-100 flex items-center justify-center flex-shrink-0 mt-0.5">
+            <BedDouble size={18} className="text-blue-600" />
+          </div>
+          <div className="min-w-0">
+            <p className="font-semibold text-ink leading-tight truncate">{stay.name}</p>
+            {stay.address && <p className="text-xs text-ink-faint mt-0.5 truncate">{stay.address}</p>}
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 mt-1.5">
+              <p className="text-xs text-ink-muted">
+                {fmtDate(stay.check_in_date)}
+                {stay.check_in_time && <span className="text-ink-faint"> · {stay.check_in_time.slice(0,5)}</span>}
+                {' → '}
+                {fmtDate(stay.check_out_date)}
+                {stay.check_out_time && <span className="text-ink-faint"> · {stay.check_out_time.slice(0,5)}</span>}
+              </p>
+              <span className="text-xs text-ink-faint">{n} {n === 1 ? 'noche' : 'noches'}</span>
+            </div>
+            {stay.confirmation_no && (
+              <p className="text-[11px] text-ink-faint mt-1 font-mono">Conf: {stay.confirmation_no}</p>
+            )}
+            {stay.cost != null && (
+              <p className="text-xs font-semibold text-ink mt-1">{symbol} {stay.cost.toLocaleString('es-ES')}</p>
+            )}
+          </div>
+        </div>
+        <button
+          onClick={onDelete}
+          className="p-1.5 rounded-lg text-ink-faint hover:text-red-500 opacity-0 group-hover:opacity-100 transition-all flex-shrink-0"
+          aria-label="Eliminar alojamiento"
+        >
+          <Trash2 size={15} />
+        </button>
+      </div>
+    </div>
+  )
+}
+
+// ─── Add sheet ────────────────────────────────────────────────────────────────
+
+const EMPTY_FORM = {
+  name: '', address: '', checkInDate: '', checkOutDate: '',
+  checkInTime: '', checkOutTime: '', confirmationNo: '', cost: '',
+}
+
+function AddStaySheet({ open, tripId, onClose, onCreated }: {
+  open: boolean
+  tripId: string
+  onClose: () => void
+  onCreated: (stay: Accommodation) => void
+}) {
+  const [mode,      setMode]     = useState<'manual' | 'email'>('manual')
+  const [emailText, setEmail]    = useState('')
+  const [parsing,   setParsing]  = useState(false)
+  const [form,      setForm]     = useState(EMPTY_FORM)
+  const [saving,    setSaving]   = useState(false)
+  const [mounted,   setMounted]  = useState(false)
+
+  useEffect(() => { setMounted(true) }, [])
+
+  const setField = (k: keyof typeof EMPTY_FORM) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
+    setForm(prev => ({ ...prev, [k]: e.target.value }))
+
+  const handleParse = async () => {
+    if (!emailText.trim()) return
+    setParsing(true)
+    try {
+      const parsed = await parseAccommodationEmail(emailText)
+      setForm({
+        name:           parsed.name           ?? '',
+        address:        parsed.address        ?? '',
+        checkInDate:    parsed.check_in_date  ?? '',
+        checkOutDate:   parsed.check_out_date ?? '',
+        checkInTime:    parsed.check_in_time  ?? '',
+        checkOutTime:   parsed.check_out_time ?? '',
+        confirmationNo: parsed.confirmation_no ?? '',
+        cost:           parsed.cost != null ? String(parsed.cost) : '',
+      })
+      setMode('manual')
+      toast.success('Datos extraídos del email')
+    } catch {
+      toast.error('No se pudieron extraer los datos')
+    } finally {
+      setParsing(false)
+    }
+  }
+
+  const handleSave = async () => {
+    if (!form.name.trim() || !form.checkInDate || !form.checkOutDate) {
+      toast.error('Nombre y fechas son obligatorios')
+      return
+    }
+    setSaving(true)
+    try {
+      const input: AccommodationInput = {
+        tripId,
+        name:           form.name.trim(),
+        address:        form.address.trim() || null,
+        checkInDate:    form.checkInDate,
+        checkOutDate:   form.checkOutDate,
+        checkInTime:    form.checkInTime || null,
+        checkOutTime:   form.checkOutTime || null,
+        confirmationNo: form.confirmationNo.trim() || null,
+        cost:           form.cost ? parseFloat(form.cost) : null,
+      }
+      const stay = await createAccommodation(input)
+      onCreated(stay)
+      setForm(EMPTY_FORM)
+      setEmail('')
+      setMode('manual')
+      toast.success('Alojamiento añadido')
+    } catch {
+      toast.error('No se pudo guardar')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const sheet = (
+    <AnimatePresence>
+      {open && (
+        <>
+          <motion.div
+            initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+            className="fixed inset-0 bg-black/40 z-40"
+            onClick={onClose}
+          />
+          <motion.div
+            initial={{ y: '100%' }} animate={{ y: 0 }} exit={{ y: '100%' }}
+            transition={{ type: 'spring', damping: 30, stiffness: 320 }}
+            className="fixed bottom-0 inset-x-0 z-50 bg-surface rounded-t-3xl shadow-hero max-w-xl mx-auto max-h-[90vh] flex flex-col"
+          >
+            {/* Handle + header */}
+            <div className="flex-shrink-0 px-5 pt-3 pb-4 border-b border-ink/[0.06]">
+              <div className="w-10 h-1 bg-ink/10 rounded-full mx-auto mb-4" />
+              <div className="flex items-center justify-between">
+                <p className="font-semibold text-ink">Añadir alojamiento</p>
+                <button onClick={onClose} className="p-1.5 rounded-full hover:bg-surface-subtle text-ink-faint">
+                  <X size={18} />
+                </button>
+              </div>
+
+              {/* Mode toggle */}
+              <div className="flex gap-2 mt-3">
+                {([['manual', 'Manual'], ['email', 'Pegar email']] as const).map(([m, label]) => (
+                  <button
+                    key={m}
+                    onClick={() => setMode(m)}
+                    className={cn(
+                      'flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium transition-all',
+                      mode === m ? 'bg-brand-400 text-white' : 'bg-surface-subtle text-ink-muted'
+                    )}
+                  >
+                    {m === 'email' && <Sparkles size={11} />}
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Scrollable body */}
+            <div className="flex-1 overflow-y-auto px-5 py-4 space-y-3">
+              {mode === 'email' ? (
+                <>
+                  <textarea
+                    value={emailText}
+                    onChange={e => setEmail(e.target.value)}
+                    rows={8}
+                    placeholder="Pega aquí el texto del email de confirmación del hotel (Booking.com, Airbnb, hotel directo…)"
+                    className="w-full text-sm text-ink bg-surface-subtle border border-ink/[0.08] rounded-xl px-3 py-2.5 resize-none focus:outline-none focus:ring-2 focus:ring-brand-400/30 placeholder:text-ink-faint"
+                  />
+                  <button
+                    onClick={handleParse}
+                    disabled={!emailText.trim() || parsing}
+                    className="w-full flex items-center justify-center gap-2 py-3 bg-brand-400 text-white font-semibold rounded-2xl hover:bg-brand-500 disabled:opacity-60 transition-colors"
+                  >
+                    {parsing ? <Loader2 size={16} className="animate-spin" /> : <Sparkles size={16} />}
+                    {parsing ? 'Extrayendo datos…' : 'Extraer con IA'}
+                  </button>
+                </>
+              ) : (
+                <>
+                  <Field label="Nombre del alojamiento *">
+                    <input type="text" value={form.name} onChange={setField('name')} placeholder="Hotel Ritz, Airbnb Tokyo…" />
+                  </Field>
+                  <Field label="Dirección">
+                    <input type="text" value={form.address} onChange={setField('address')} placeholder="Dirección completa" />
+                  </Field>
+                  <div className="grid grid-cols-2 gap-3">
+                    <Field label="Check-in *">
+                      <input type="date" value={form.checkInDate} onChange={setField('checkInDate')} />
+                    </Field>
+                    <Field label="Check-out *">
+                      <input type="date" value={form.checkOutDate} onChange={setField('checkOutDate')} />
+                    </Field>
+                  </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <Field label="Hora entrada">
+                      <input type="time" value={form.checkInTime} onChange={setField('checkInTime')} />
+                    </Field>
+                    <Field label="Hora salida">
+                      <input type="time" value={form.checkOutTime} onChange={setField('checkOutTime')} />
+                    </Field>
+                  </div>
+                  <Field label="Nº confirmación">
+                    <input type="text" value={form.confirmationNo} onChange={setField('confirmationNo')} placeholder="ABC123456" />
+                  </Field>
+                  <Field label="Coste total">
+                    <input type="number" min="0" step="0.01" value={form.cost} onChange={setField('cost')} placeholder="0" />
+                  </Field>
+                </>
+              )}
+            </div>
+
+            {/* Footer */}
+            {mode === 'manual' && (
+              <div className="flex-shrink-0 px-5 pb-8 pt-3 border-t border-ink/[0.06]">
+                <button
+                  onClick={handleSave}
+                  disabled={saving}
+                  className="w-full py-4 bg-brand-400 text-white font-semibold rounded-2xl hover:bg-brand-500 disabled:opacity-60 transition-colors"
+                >
+                  {saving ? 'Guardando…' : 'Guardar alojamiento'}
+                </button>
+              </div>
+            )}
+          </motion.div>
+        </>
+      )}
+    </AnimatePresence>
+  )
+
+  if (!mounted) return null
+  return createPortal(sheet, document.body)
+}
+
+// ─── Field wrapper ────────────────────────────────────────────────────────────
+
+function Field({ label, children }: { label: string; children: React.ReactElement }) {
+  return (
+    <label className="block space-y-1">
+      <span className="text-xs font-medium text-ink-muted">{label}</span>
+      {React.cloneElement(children, {
+        className: cn(
+          'w-full px-3 py-2.5 text-sm bg-surface-subtle border border-ink/[0.08] rounded-xl',
+          'focus:outline-none focus:ring-2 focus:ring-brand-400/30 text-ink',
+          (children.props as { className?: string }).className,
+        ),
+      })}
+    </label>
+  )
+}
+
+// React needs to be in scope for cloneElement
+import React from 'react'

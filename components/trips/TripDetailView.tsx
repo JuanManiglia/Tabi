@@ -1,0 +1,269 @@
+'use client'
+import { useState, useCallback, useMemo, useRef } from 'react'
+import { AnimatePresence, motion } from 'framer-motion'
+import { Calendar, Users, FileText, BedDouble, Plane, Heart } from 'lucide-react'
+import { TripDetailHeader } from './TripDetailHeader'
+import { TripSidebar, TripBottomNav, type TripSection } from './TripSidebar'
+import { BudgetTab } from './BudgetTab'
+import { StaysSection } from './StaysSection'
+import { WishlistSection } from './WishlistSection'
+import { FlightsSection } from './FlightsSection'
+import { DiarySection } from './DiarySection'
+import { type TripWithStatus } from '@/lib/trips/queries'
+import { type DayWithPlaces, type Place } from '@/lib/trips/places'
+import { type Accommodation } from '@/lib/trips/accommodations'
+import { type Flight } from '@/lib/trips/flights'
+import { type DiaryEntry } from '@/lib/trips/diary'
+import { ItineraryBoard, buildMap, type PlaceMap } from '@/components/itinerary/ItineraryBoard'
+import { MapPanel } from '@/components/map/MapPanel'
+import { type TravelMode } from '@/lib/trips/routes'
+import { CurrencyContext } from '@/lib/context/CurrencyContext'
+
+interface Props {
+  trip: TripWithStatus
+  itinerary: DayWithPlaces[]
+  initialStays: Accommodation[]
+  initialWishlist: Place[]
+  initialFlights: Flight[]
+  initialDiary: DiaryEntry[]
+}
+
+const sectionFade = {
+  initial:    { opacity: 0, y: 6 },
+  animate:    { opacity: 1, y: 0 },
+  exit:       { opacity: 0, y: 6 },
+  transition: { duration: 0.18 },
+}
+
+export function TripDetailView({ trip, itinerary, initialStays, initialWishlist, initialFlights, initialDiary }: Props) {
+  const [activeSection, setActiveSection] = useState<TripSection>('itinerary')
+  const [items, setItems]                 = useState<PlaceMap>(() => buildMap(itinerary))
+  const [tripCurrency, setTripCurrency]   = useState(trip.currency ?? 'EUR')
+  const [sessionWishlist, setSessionWishlist] = useState<Place[]>([])
+
+  const effectiveWishlist = useMemo(
+    () => [...initialWishlist, ...sessionWishlist],
+    [initialWishlist, sessionWishlist],
+  )
+
+  const handleWishlistAdd = useCallback((place: Place) => {
+    setSessionWishlist(prev => [...prev, place])
+  }, [])
+
+  const handleExpenseChange = useCallback((placeId: string, cost: number | null, isShared: boolean, splitCount: number) => {
+    setItems(prev => {
+      for (const dayId of Object.keys(prev)) {
+        const idx = prev[dayId].findIndex(p => p.id === placeId)
+        if (idx !== -1) {
+          const dayPlaces = [...prev[dayId]]
+          dayPlaces[idx]  = { ...dayPlaces[idx], cost, is_shared: isShared, split_count: splitCount }
+          return { ...prev, [dayId]: dayPlaces }
+        }
+      }
+      return prev
+    })
+  }, [])
+
+  const handleAssignedToDay = useCallback((place: Place, dayId: string) => {
+    setItems(prev => {
+      const dayPlaces = prev[dayId] ?? []
+      const maxOrder  = dayPlaces.length > 0 ? Math.max(...dayPlaces.map(p => p.sort_order)) : 0
+      return { ...prev, [dayId]: [...dayPlaces, { ...place, trip_day_id: dayId, sort_order: maxOrder + 1 }] }
+    })
+  }, [])
+
+  return (
+    <CurrencyContext.Provider value={tripCurrency}>
+      {/* Desktop sidebar */}
+      <TripSidebar trip={trip} activeSection={activeSection} onSectionChange={setActiveSection} itinerary={itinerary} />
+
+      {/* Content — offset by sidebar on desktop */}
+      <div className="md:pl-[240px]">
+        <TripDetailHeader trip={trip} />
+
+        <AnimatePresence mode="wait">
+          <motion.div
+            key={activeSection}
+            {...sectionFade}
+            className="px-4 py-6 md:px-6 md:py-8 pb-24 md:pb-8"
+          >
+            {activeSection === 'itinerary' && (
+              <ItineraryTab
+                trip={trip}
+                itinerary={itinerary}
+                items={items}
+                setItems={setItems}
+                onExpenseChange={handleExpenseChange}
+                accommodations={initialStays}
+                wishlistPlaces={effectiveWishlist}
+                onWishlistAdd={handleWishlistAdd}
+              />
+            )}
+            {activeSection === 'notes' && (
+              <DiarySection
+                tripId={trip.id}
+                tripTitle={trip.title}
+                destination={trip.destinations.map(d => d.city).filter(Boolean).join(', ') || trip.title}
+                initialEntries={initialDiary}
+                itinerary={itinerary}
+              />
+            )}
+            {activeSection === 'stays' && (
+              <StaysSection tripId={trip.id} initialStays={initialStays} />
+            )}
+            {activeSection === 'flights' && (
+              <FlightsSection tripId={trip.id} initialFlights={initialFlights} />
+            )}
+            {activeSection === 'wishlist' && (
+              <WishlistSection
+                tripId={trip.id}
+                initialWishlist={initialWishlist}
+                itinerary={itinerary}
+                onAssignedToDay={handleAssignedToDay}
+              />
+            )}
+            {activeSection === 'budget' && (
+              <BudgetTab
+                trip={trip}
+                itinerary={itinerary}
+                items={items}
+                onCurrencyChange={setTripCurrency}
+              />
+            )}
+            {activeSection === 'people' && (
+              <EmptySection icon={Users} label="Colaboradores" description="Invita a otras personas a ver o editar este viaje." comingSoon />
+            )}
+          </motion.div>
+        </AnimatePresence>
+      </div>
+
+      {/* Mobile bottom nav */}
+      <TripBottomNav activeSection={activeSection} onSectionChange={setActiveSection} />
+    </CurrencyContext.Provider>
+  )
+}
+
+// ─── Itinerary section ────────────────────────────────────────────────────────
+
+interface ItineraryTabProps {
+  trip: TripWithStatus
+  itinerary: DayWithPlaces[]
+  items: PlaceMap
+  setItems: React.Dispatch<React.SetStateAction<PlaceMap>>
+  onExpenseChange: (placeId: string, cost: number | null, isShared: boolean, splitCount: number) => void
+  accommodations: Accommodation[]
+  wishlistPlaces: Place[]
+  onWishlistAdd: (place: Place) => void
+}
+
+function ItineraryTab({ trip, itinerary, items, setItems, onExpenseChange, accommodations, wishlistPlaces, onWishlistAdd }: ItineraryTabProps) {
+  const [segmentModes,     setSegmentModes]     = useState<Record<string, TravelMode>>({})
+  const [segmentDurations, setSegmentDurations] = useState<Record<string, number | null>>({})
+  const focusKeyRef  = useRef(0)
+  const [focusRequest, setFocusRequest] = useState<{ place: Place; key: number } | null>(null)
+
+  const handleSegmentModeChange = useCallback((fromId: string, toId: string, mode: TravelMode) => {
+    setSegmentModes(prev => ({ ...prev, [`${fromId}-${toId}`]: mode }))
+    setSegmentDurations(prev => ({ ...prev, [`${fromId}-${toId}`]: null }))
+  }, [])
+
+  const handleDurationsComputed = useCallback((durations: Record<string, number>) => {
+    setSegmentDurations(prev => ({ ...prev, ...durations }))
+  }, [])
+
+  const handlePlaceFocus = useCallback((place: Place) => {
+    setFocusRequest({ place, key: ++focusKeyRef.current })
+  }, [])
+
+  const daysForMap = useMemo<DayWithPlaces[]>(
+    () => itinerary.map(d => ({ ...d, places: items[d.id] ?? [] })),
+    [itinerary, items],
+  )
+
+  const allPlaces = useMemo(() => daysForMap.flatMap(d => d.places), [daysForMap])
+
+  const handlePlaceAdded = useCallback((dayId: string, place: Place) => {
+    setItems(prev => ({ ...prev, [dayId]: [...(prev[dayId] ?? []), place] }))
+  }, [setItems])
+
+  const defaultCenter = useMemo(() => {
+    const dest = trip.destinations.find(d => d.lat && d.lng)
+    return dest ? { lat: dest.lat!, lng: dest.lng! } : undefined
+  }, [trip.destinations])
+
+  const destination = useMemo(
+    () => trip.destinations.map(d => d.city).filter(Boolean).join(', ') || trip.title,
+    [trip.destinations, trip.title],
+  )
+
+  if (!trip.start_date || !trip.end_date) {
+    return <EmptySection icon={Calendar} label="Sin itinerario aún" description="Añade fechas al viaje para ver el itinerario día a día." />
+  }
+  if (itinerary.length === 0) {
+    return <EmptySection icon={Calendar} label="Generando días…" description="Los días aparecerán en cuanto se sincronicen con la base de datos." />
+  }
+
+  return (
+    <div className="flex gap-5 items-start">
+      <div className="w-full md:w-[400px] flex-shrink-0">
+        <ItineraryBoard
+          days={itinerary}
+          tripId={trip.id}
+          tripTitle={trip.title}
+          destination={destination}
+          items={items}
+          setItems={setItems}
+          segmentModes={segmentModes}
+          segmentDurations={segmentDurations}
+          onSegmentModeChange={handleSegmentModeChange}
+          onPlaceFocus={handlePlaceFocus}
+          onExpenseChange={onExpenseChange}
+          accommodations={accommodations}
+          wishlistPlaces={wishlistPlaces}
+        />
+      </div>
+
+      {/* Map — sticky, fills remaining space */}
+      <div className="hidden md:block flex-1 min-w-0 sticky top-0 h-screen -mt-[var(--hero-h,0px)]">
+        <MapPanel
+          tripId={trip.id}
+          days={daysForMap}
+          places={allPlaces}
+          defaultCenter={defaultCenter}
+          onPlaceAdded={handlePlaceAdded}
+          focusRequest={focusRequest}
+          segmentModes={segmentModes}
+          onDurationsComputed={handleDurationsComputed}
+          wishlistPlaces={wishlistPlaces}
+          onWishlistAdd={onWishlistAdd}
+        />
+      </div>
+    </div>
+  )
+}
+
+// ─── Shared ───────────────────────────────────────────────────────────────────
+
+function EmptySection({
+  icon: Icon, label, description, comingSoon,
+}: {
+  icon: React.ElementType
+  label: string
+  description: string
+  comingSoon?: boolean
+}) {
+  return (
+    <div className="flex flex-col items-center text-center py-16 max-w-xs mx-auto">
+      <div className="w-14 h-14 rounded-2xl bg-surface-subtle flex items-center justify-center mb-4">
+        <Icon size={24} className="text-ink-faint" />
+      </div>
+      <p className="font-display text-display-xs text-ink font-semibold">{label}</p>
+      <p className="text-ink-muted text-sm mt-2 text-balance">{description}</p>
+      {comingSoon && (
+        <span className="mt-4 text-[11px] font-medium px-3 py-1 rounded-full bg-surface-subtle text-ink-faint">
+          Próximamente
+        </span>
+      )}
+    </div>
+  )
+}

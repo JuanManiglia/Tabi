@@ -7,33 +7,88 @@ export type Json =
   | Json[]
 
 export type Database = {
-  graphql_public: {
-    Tables: {
-      [_ in never]: never
-    }
-    Views: {
-      [_ in never]: never
-    }
-    Functions: {
-      graphql: {
-        Args: {
-          extensions?: Json
-          operationName?: string
-          query?: string
-          variables?: Json
-        }
-        Returns: Json
-      }
-    }
-    Enums: {
-      [_ in never]: never
-    }
-    CompositeTypes: {
-      [_ in never]: never
-    }
+  // Allows to automatically instantiate createClient with right options
+  // instead of createClient<Database, { PostgrestVersion: 'XX' }>(URL, KEY)
+  __InternalSupabase: {
+    PostgrestVersion: "14.5"
   }
   public: {
     Tables: {
+      places: {
+        Row: {
+          address: string | null
+          category: string | null
+          cost: number | null
+          created_at: string | null
+          duration_min: number | null
+          end_time: string | null
+          google_place_id: string | null
+          id: string
+          lat: number | null
+          lng: number | null
+          notes: string | null
+          photo_url: string | null
+          sort_order: number | null
+          start_time: string | null
+          title: string
+          trip_day_id: string | null
+          trip_id: string
+        }
+        Insert: {
+          address?: string | null
+          category?: string | null
+          cost?: number | null
+          created_at?: string | null
+          duration_min?: number | null
+          end_time?: string | null
+          google_place_id?: string | null
+          id?: string
+          lat?: number | null
+          lng?: number | null
+          notes?: string | null
+          photo_url?: string | null
+          sort_order?: number | null
+          start_time?: string | null
+          title: string
+          trip_day_id?: string | null
+          trip_id: string
+        }
+        Update: {
+          address?: string | null
+          category?: string | null
+          cost?: number | null
+          created_at?: string | null
+          duration_min?: number | null
+          end_time?: string | null
+          google_place_id?: string | null
+          id?: string
+          lat?: number | null
+          lng?: number | null
+          notes?: string | null
+          photo_url?: string | null
+          sort_order?: number | null
+          start_time?: string | null
+          title?: string
+          trip_day_id?: string | null
+          trip_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "places_trip_day_id_fkey"
+            columns: ["trip_day_id"]
+            isOneToOne: false
+            referencedRelation: "trip_days"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "places_trip_id_fkey"
+            columns: ["trip_id"]
+            isOneToOne: false
+            referencedRelation: "trips"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       trip_collaborators: {
         Row: {
           accepted_at: string | null
@@ -293,7 +348,11 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
-      [_ in never]: never
+      is_trip_admin: { Args: { p_trip_id: string }; Returns: boolean }
+      is_trip_collaborator: { Args: { p_trip_id: string }; Returns: boolean }
+      is_trip_editor: { Args: { p_trip_id: string }; Returns: boolean }
+      is_trip_owner: { Args: { p_trip_id: string }; Returns: boolean }
+      is_trip_public: { Args: { p_trip_id: string }; Returns: boolean }
     }
     Enums: {
       [_ in never]: never
@@ -422,11 +481,7 @@ export type CompositeTypes<
     : never
 
 export const Constants = {
-  graphql_public: {
-    Enums: {},
-  },
   public: {
     Enums: {},
   },
 } as const
-

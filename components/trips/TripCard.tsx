@@ -1,41 +1,97 @@
+'use client'
 import Link from 'next/link'
+import { motion } from 'framer-motion'
+import { MapPin, Calendar } from 'lucide-react'
 import { type TripWithStatus } from '@/lib/trips/queries'
+import { cn } from '@/lib/utils'
 
-const STATUS_LABELS = {
-  planning: 'Planificando',
-  active: 'En curso',
-  past: 'Pasado',
-}
+const STATUS_LABELS = { planning: 'Planificando', active: 'En curso', past: 'Pasado' }
 
 const STATUS_COLORS = {
-  planning: 'bg-blue-100 text-blue-700',
-  active: 'bg-green-100 text-green-700',
-  past: 'bg-slate-100 text-slate-600',
+  planning: 'bg-sky-50 text-sky-600 ring-1 ring-sky-200',
+  active:   'bg-emerald-50 text-emerald-600 ring-1 ring-emerald-200',
+  past:     'bg-surface-subtle text-ink-faint ring-1 ring-ink/[0.07]',
 }
 
-export function TripCard({ trip }: { trip: TripWithStatus }) {
-  const cityList = trip.destinations.map(d => d.city).join(', ')
+function getDaysUntil(startDate: string): number {
+  const today = new Date()
+  today.setHours(0, 0, 0, 0)
+  return Math.round((new Date(startDate + 'T00:00:00').getTime() - today.getTime()) / 86400000)
+}
+
+interface TripCardProps {
+  trip: TripWithStatus
+  priority?: boolean
+}
+
+export function TripCard({ trip, priority }: TripCardProps) {
+  const cityList  = trip.destinations.map(d => d.city).join(' · ')
   const dateRange = trip.start_date && trip.end_date
-    ? `${new Date(trip.start_date).toLocaleDateString('es-ES', { day: 'numeric', month: 'short' })} — ${new Date(trip.end_date).toLocaleDateString('es-ES', { day: 'numeric', month: 'short', year: 'numeric' })}`
+    ? `${new Date(trip.start_date + 'T00:00:00').toLocaleDateString('es-ES', { day: 'numeric', month: 'short' })} — ${new Date(trip.end_date + 'T00:00:00').toLocaleDateString('es-ES', { day: 'numeric', month: 'short', year: 'numeric' })}`
     : 'Sin fechas'
 
+  const daysUntil = trip.start_date && trip.status !== 'past' ? getDaysUntil(trip.start_date) : null
+  const countdownLabel =
+    daysUntil === null    ? null
+    : daysUntil <= 0      ? 'Hoy'
+    : daysUntil === 1     ? 'Mañana'
+    : daysUntil <= 30     ? `En ${daysUntil} días`
+    : null
+
   return (
-    <Link href={`/trips/${trip.id}`}>
-      <article className="bg-white rounded-2xl border border-slate-100 overflow-hidden hover:shadow-md transition-shadow">
-        <div className="h-36 bg-gradient-to-br from-slate-200 to-slate-300 relative">
-          {trip.cover_url && (
-            <img src={trip.cover_url} alt={trip.title} className="w-full h-full object-cover" />
+    <Link href={`/trips/${trip.id}`} className="block group">
+      <motion.article
+        whileHover={{ y: -3 }}
+        transition={{ duration: 0.2, ease: [0.4, 0, 0.2, 1] }}
+        className="bg-white rounded-2xl overflow-hidden shadow-card group-hover:shadow-card-hover transition-shadow duration-250"
+      >
+        {/* Photo — 16:9 */}
+        <div className="relative overflow-hidden" style={{ aspectRatio: '16/9' }}>
+          {trip.cover_url ? (
+            <motion.img
+              src={trip.cover_url}
+              alt={trip.title}
+              className="w-full h-full object-cover"
+              whileHover={{ scale: 1.05 }}
+              transition={{ duration: 0.5, ease: [0.4, 0, 0.2, 1] }}
+              loading={priority ? 'eager' : 'lazy'}
+            />
+          ) : (
+            <div className="w-full h-full bg-gradient-to-br from-brand-100 via-brand-200 to-brand-300" />
           )}
-          <span className={`absolute top-3 right-3 text-xs font-medium px-2.5 py-1 rounded-full ${STATUS_COLORS[trip.status]}`}>
-            {STATUS_LABELS[trip.status]}
-          </span>
+
+          {countdownLabel && (
+            <span className="absolute top-2.5 right-2.5 text-[10px] font-bold px-2 py-0.5 rounded-full bg-brand-400/90 text-white backdrop-blur-sm">
+              {countdownLabel}
+            </span>
+          )}
         </div>
-        <div className="p-4">
-          <h3 className="font-semibold text-slate-900">{trip.title}</h3>
-          {cityList && <p className="text-sm text-slate-500 mt-0.5">{cityList}</p>}
-          <p className="text-xs text-slate-400 mt-1">{dateRange}</p>
+
+        {/* Info — white area below photo */}
+        <div className="px-3.5 py-3">
+          <div className="flex items-start justify-between gap-2">
+            <h3 className="font-display text-sm font-semibold text-ink leading-snug line-clamp-1 flex-1">
+              {trip.title}
+            </h3>
+            <span className={cn('flex-shrink-0 text-[10px] font-semibold px-2 py-0.5 rounded-full', STATUS_COLORS[trip.status])}>
+              {STATUS_LABELS[trip.status]}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-3 mt-1.5 text-[11px] text-ink-faint">
+            {cityList && (
+              <span className="flex items-center gap-1 truncate">
+                <MapPin size={10} className="flex-shrink-0" />
+                {cityList}
+              </span>
+            )}
+            <span className="flex items-center gap-1 flex-shrink-0">
+              <Calendar size={10} />
+              {dateRange}
+            </span>
+          </div>
         </div>
-      </article>
+      </motion.article>
     </Link>
   )
 }

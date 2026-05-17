@@ -1,3 +1,62 @@
+@import 'react-day-picker/dist/style.css';
+@import url('https://fonts.googleapis.com/css2?family=Yuji+Syuku&display=swap');
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+@layer base {
+  :root {
+    --sidebar-width: 240px;
+    --bottom-nav-height: 64px;
+  }
+
+  html {
+    font-feature-settings: 'cv11', 'ss01';
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  body {
+    background-color: #f8f7f5;
+    color: #1a1714;
+  }
+
+  ::selection {
+    background-color: rgba(255, 107, 107, 0.2);
+    color: #c30a0a;
+  }
+
+  :focus-visible {
+    outline: 2px solid #FF6B6B;
+    outline-offset: 2px;
+    border-radius: 4px;
+  }
+}
+
+@layer utilities {
+  .skeleton {
+    background: linear-gradient(
+      90deg,
+      #f1ede8 25%,
+      #f8f7f5 50%,
+      #f1ede8 75%
+    );
+    background-size: 200% 100%;
+    border-radius: 8px;
+    animation: shimmer 1.8s ease-in-out infinite;
+  }
+
+  .glass {
+    backdrop-filter: blur(12px) saturate(1.5);
+    background: rgba(255, 255, 255, 0.85);
+  }
+
+  .text-balance {
+    text-wrap: balance;
+  }
+}
+
+@keyframes shimmer {
+  0%   { background-position: -200% 0; }
+  100% { background-position: 200% 0; }
+}

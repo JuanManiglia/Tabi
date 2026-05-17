@@ -10,11 +10,12 @@ export type TripWithStatus = {
   end_date: string | null
   currency: string | null
   budget: number | null
+  notes: string | null
   is_public: boolean | null
   share_token: string | null
   created_at: string | null
   status: TripStatus
-  destinations: Array<{ city: string; country: string }>
+  destinations: Array<{ city: string; country: string; lat: number | null; lng: number | null }>
 }
 
 export async function getTrips(): Promise<TripWithStatus[]> {
@@ -26,7 +27,7 @@ export async function getTrips(): Promise<TripWithStatus[]> {
     .from('trips')
     .select(`
       *,
-      destinations:trip_destinations(city, country)
+      destinations:trip_destinations(city, country, lat, lng)
     `)
     .eq('owner_id', user.id)
     .order('created_at', { ascending: false })
@@ -46,7 +47,7 @@ export async function getTripById(id: string): Promise<TripWithStatus | null> {
     .from('trips')
     .select(`
       *,
-      destinations:trip_destinations(city, country)
+      destinations:trip_destinations(city, country, lat, lng)
     `)
     .eq('id', id)
     .single()

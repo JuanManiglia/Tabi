@@ -1,0 +1,334 @@
+'use client'
+import { useState } from 'react'
+import { PencilLine, Check, Wallet, BadgePercent } from 'lucide-react'
+import { toast } from 'sonner'
+import { cn } from '@/lib/utils'
+import { type TripWithStatus } from '@/lib/trips/queries'
+import { type DayWithPlaces } from '@/lib/trips/places'
+import { type PlaceMap } from '@/components/itinerary/ItineraryBoard'
+import { CATEGORY_CONFIG } from '@/components/itinerary/categoryConfig'
+import { updateTripBudget } from '@/app/actions/trips'
+import { useCurrency, currencySymbol, CURRENCIES } from '@/lib/context/CurrencyContext'
+
+interface Props {
+  trip: TripWithStatus
+  itinerary: DayWithPlaces[]
+  items: PlaceMap
+  onCurrencyChange: (currency: string) => void
+}
+
+const fmt = (n: number) =>
+  new Intl.NumberFormat('es-ES', { minimumFractionDigits: 0, maximumFractionDigits: 0 }).format(n)
+
+// Standard VAT rates for tax-free tourist shopping (refundable at departure)
+const TAX_FREE_RATES: Record<string, { rate: number; name: string }> = {
+  'Spain':            { rate: 0.21, name: 'España' },
+  'España':           { rate: 0.21, name: 'España' },
+  'France':           { rate: 0.20, name: 'Francia' },
+  'Francia':          { rate: 0.20, name: 'Francia' },
+  'Germany':          { rate: 0.19, name: 'Alemania' },
+  'Alemania':         { rate: 0.19, name: 'Alemania' },
+  'Italy':            { rate: 0.22, name: 'Italia' },
+  'Italia':           { rate: 0.22, name: 'Italia' },
+  'Portugal':         { rate: 0.23, name: 'Portugal' },
+  'Netherlands':      { rate: 0.21, name: 'Países Bajos' },
+  'Países Bajos':     { rate: 0.21, name: 'Países Bajos' },
+  'Belgium':          { rate: 0.21, name: 'Bélgica' },
+  'Bélgica':          { rate: 0.21, name: 'Bélgica' },
+  'Austria':          { rate: 0.20, name: 'Austria' },
+  'Switzerland':      { rate: 0.077, name: 'Suiza' },
+  'Suiza':            { rate: 0.077, name: 'Suiza' },
+  'Japan':            { rate: 0.10, name: 'Japón' },
+  'Japón':            { rate: 0.10, name: 'Japón' },
+  'South Korea':      { rate: 0.10, name: 'Corea del Sur' },
+  'Corea del Sur':    { rate: 0.10, name: 'Corea del Sur' },
+  'Singapore':        { rate: 0.09, name: 'Singapur' },
+  'Singapur':         { rate: 0.09, name: 'Singapur' },
+  'United Arab Emirates': { rate: 0.05, name: 'Emiratos Árabes' },
+  'Emiratos Árabes Unidos': { rate: 0.05, name: 'Emiratos Árabes' },
+  'Australia':        { rate: 0.10, name: 'Australia' },
+  'Norway':           { rate: 0.25, name: 'Noruega' },
+  'Noruega':          { rate: 0.25, name: 'Noruega' },
+  'Sweden':           { rate: 0.25, name: 'Suecia' },
+  'Suecia':           { rate: 0.25, name: 'Suecia' },
+  'Denmark':          { rate: 0.25, name: 'Dinamarca' },
+  'Dinamarca':        { rate: 0.25, name: 'Dinamarca' },
+}
+
+export function BudgetTab({ trip, itinerary, items, onCurrencyChange }: Props) {
+  const currency  = useCurrency()
+  const symbol    = currencySymbol(currency)
+
+  const [budget,        setBudget]        = useState<number | null>(trip.budget)
+  const [editingBudget, setEditingBudget] = useState(false)
+  const [budgetInput,   setBudgetInput]   = useState(String(trip.budget ?? ''))
+  const [currencyInput, setCurrencyInput] = useState(currency)
+  const [saving,        setSaving]        = useState(false)
+
+  // Live totals from shared items state
+  const allPlaces = itinerary.flatMap(d => items[d.id] ?? [])
+
+  let personalTotal = 0
+  let groupTotal    = 0
+  let myGroupShare  = 0
+  for (const p of allPlaces) {
+    if (p.cost == null) continue
+    if (p.is_shared) {
+      groupTotal   += p.cost
+      myGroupShare += p.cost / Math.max(1, p.split_count ?? 1)
+    } else {
+      personalTotal += p.cost
+    }
+  }
+  const totalSpent = personalTotal + groupTotal   // full trip spend
+  const myTotal    = personalTotal + myGroupShare // what I actually pay
+  const hasBudget  = budget != null && budget > 0
+  const remaining  = hasBudget ? budget - myTotal : null
+  const pct        = hasBudget ? Math.min(myTotal / budget, 1) : 0
+  const isOver     = hasBudget && myTotal > budget
+
+  // By category
+  const byCat = new Map<string, number>()
+  for (const p of allPlaces) {
+    if (p.cost != null && p.cost > 0) byCat.set(p.category, (byCat.get(p.category) ?? 0) + p.cost)
+  }
+  const sortedCats = Array.from(byCat.entries()).sort((a, b) => b[1] - a[1])
+  const maxCat     = sortedCats[0]?.[1] ?? 1
+
+  // Tax Free: shopping expenses + first destination with known VAT rate
+  const shoppingTotal = allPlaces
+    .filter(p => p.category === 'shopping' && p.cost != null && p.cost > 0)
+    .reduce((s, p) => s + (p.cost ?? 0), 0)
+
+  const taxFreeInfo = (() => {
+    for (const dest of trip.destinations) {
+      const info = TAX_FREE_RATES[dest.country]
+      if (info) return info
+    }
+    return null
+  })()
+
+  // VAT content of price-inclusive amount: spend * rate / (1 + rate)
+  const taxFreeRefund = taxFreeInfo
+    ? Math.round(shoppingTotal * taxFreeInfo.rate / (1 + taxFreeInfo.rate))
+    : 0
+
+  // By day
+  const byDay = itinerary.map(d => ({
+    day:   d,
+    total: (items[d.id] ?? []).reduce((s, p) => s + (p.cost ?? 0), 0),
+  }))
+
+  const openEdit = () => {
+    setBudgetInput(budget != null ? String(budget) : '')
+    setCurrencyInput(currency)
+    setEditingBudget(true)
+  }
+
+  const saveBudget = async () => {
+    setSaving(true)
+    const newBudget   = budgetInput ? parseFloat(budgetInput) : null
+    const newCurrency = currencyInput
+    try {
+      await updateTripBudget(trip.id, newBudget, newCurrency)
+      setBudget(newBudget)
+      if (newCurrency !== currency) onCurrencyChange(newCurrency)
+      setEditingBudget(false)
+      toast.success('Presupuesto guardado')
+    } catch {
+      toast.error('No se pudo guardar')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <div className="max-w-xl space-y-4">
+
+      {/* ── Budget summary card ─────────────────────────────────────────── */}
+      <div className="bg-surface rounded-2xl border border-ink/[0.06] shadow-card p-5 space-y-4">
+        <div className="flex items-center justify-between">
+          <p className="text-sm font-semibold text-ink">Presupuesto total</p>
+          {!editingBudget && (
+            <button
+              onClick={openEdit}
+              className="flex items-center gap-1.5 text-xs text-ink-muted hover:text-brand-400 transition-colors"
+            >
+              <PencilLine size={12} />
+              {hasBudget ? `${symbol} ${fmt(budget)}` : 'Establecer presupuesto'}
+            </button>
+          )}
+        </div>
+
+        {editingBudget ? (
+          <div className="space-y-3">
+            <div className="flex gap-2">
+              <select
+                value={currencyInput}
+                onChange={e => setCurrencyInput(e.target.value)}
+                className="w-24 px-2 py-2 text-sm bg-surface-subtle border border-ink/[0.08] rounded-xl focus:outline-none focus:ring-2 focus:ring-brand-400/30"
+              >
+                {CURRENCIES.map(c => <option key={c} value={c}>{c}</option>)}
+              </select>
+              <input
+                type="number"
+                min="0"
+                value={budgetInput}
+                onChange={e => setBudgetInput(e.target.value)}
+                onKeyDown={e => { if (e.key === 'Enter') saveBudget(); if (e.key === 'Escape') setEditingBudget(false) }}
+                placeholder="Importe"
+                autoFocus
+                className="flex-1 px-3 py-2 text-sm bg-surface-subtle border border-ink/[0.08] rounded-xl focus:outline-none focus:ring-2 focus:ring-brand-400/30"
+              />
+            </div>
+            <div className="flex gap-2">
+              <button
+                onClick={saveBudget}
+                disabled={saving}
+                className="flex items-center gap-1.5 px-4 py-2 bg-brand-400 text-white text-xs font-semibold rounded-xl hover:bg-brand-500 disabled:opacity-60 transition-colors"
+              >
+                {saving
+                  ? <span className="w-3 h-3 rounded-full border-2 border-white/30 border-t-white animate-spin" />
+                  : <><Check size={13} />Guardar</>}
+              </button>
+              <button
+                onClick={() => setEditingBudget(false)}
+                className="px-3 py-2 text-xs text-ink-muted hover:text-ink rounded-xl hover:bg-surface-subtle transition-colors"
+              >
+                Cancelar
+              </button>
+            </div>
+          </div>
+        ) : (
+          <>
+            <div className="flex items-end justify-between">
+              <div>
+                <p className="text-2xl font-bold text-ink font-display">
+                  {symbol} {fmt(totalSpent)}
+                </p>
+                <p className="text-xs text-ink-faint mt-0.5">
+                  {hasBudget
+                    ? isOver
+                      ? <span className="text-red-500">{symbol} {fmt(Math.abs(remaining!))} sobre el presupuesto</span>
+                      : `${symbol} ${fmt(remaining!)} disponibles`
+                    : 'gastado hasta ahora'}
+                </p>
+              </div>
+              {hasBudget && (
+                <p className="text-sm text-ink-muted">de {symbol} {fmt(budget)}</p>
+              )}
+            </div>
+
+            {hasBudget && (
+              <div className="h-2 bg-surface-subtle rounded-full overflow-hidden">
+                <div
+                  className={cn('h-full rounded-full transition-all duration-500', isOver ? 'bg-red-400' : 'bg-brand-400')}
+                  style={{ width: `${pct * 100}%` }}
+                />
+              </div>
+            )}
+          </>
+        )}
+      </div>
+
+      {/* ── Category breakdown ──────────────────────────────────────────── */}
+      {sortedCats.length > 0 && (
+        <div className="bg-surface rounded-2xl border border-ink/[0.06] shadow-card p-5 space-y-4">
+          <p className="text-sm font-semibold text-ink">Por categoría</p>
+          <div className="space-y-3">
+            {sortedCats.map(([cat, amount]) => {
+              const config  = CATEGORY_CONFIG[cat as keyof typeof CATEGORY_CONFIG]
+              if (!config) return null
+              const Icon    = config.icon
+              const barPct  = (amount / maxCat) * 100
+              const sharePct = totalSpent > 0 ? Math.round((amount / totalSpent) * 100) : 0
+              return (
+                <div key={cat} className="space-y-1.5">
+                  <div className="flex items-center justify-between text-xs">
+                    <div className="flex items-center gap-2">
+                      <div className={cn('w-6 h-6 rounded-lg flex items-center justify-center flex-shrink-0', config.bg)}>
+                        <Icon size={12} className={config.text} />
+                      </div>
+                      <span className="font-medium text-ink">{config.label}</span>
+                    </div>
+                    <div className="flex items-center gap-3">
+                      <span className="text-ink-faint">{sharePct}%</span>
+                      <span className="font-semibold text-ink tabular-nums w-16 text-right">{symbol} {fmt(amount)}</span>
+                    </div>
+                  </div>
+                  <div className="h-1.5 bg-surface-subtle rounded-full overflow-hidden ml-8">
+                    <div
+                      className="h-full bg-brand-400/60 rounded-full transition-all duration-500"
+                      style={{ width: `${barPct}%` }}
+                    />
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* ── By day ─────────────────────────────────────────────────────── */}
+      {byDay.length > 0 && byDay.some(d => d.total > 0) && (
+        <div className="bg-surface rounded-2xl border border-ink/[0.06] shadow-card p-5 space-y-3">
+          <p className="text-sm font-semibold text-ink">Por día</p>
+          <div className="divide-y divide-ink/[0.04]">
+            {byDay.map(({ day, total }) => {
+              const label = day.date
+                ? new Date(day.date + 'T00:00:00').toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long' })
+                : `Día ${day.day_number}`
+              return (
+                <div key={day.id} className="flex items-center justify-between py-2.5 first:pt-0 last:pb-0">
+                  <p className="text-sm text-ink capitalize">{label}</p>
+                  <p className={cn('text-sm font-semibold tabular-nums', total > 0 ? 'text-ink' : 'text-ink-faint')}>
+                    {total > 0 ? `${symbol} ${fmt(total)}` : '—'}
+                  </p>
+                </div>
+              )
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* ── Tax Free ───────────────────────────────────────────────────── */}
+      {shoppingTotal > 0 && taxFreeInfo && taxFreeRefund > 0 && (
+        <div className="bg-surface rounded-2xl border border-ink/[0.06] shadow-card p-5 space-y-3">
+          <div className="flex items-center gap-2">
+            <div className="w-6 h-6 rounded-lg bg-emerald-100 flex items-center justify-center flex-shrink-0">
+              <BadgePercent size={13} className="text-emerald-600" />
+            </div>
+            <p className="text-sm font-semibold text-ink">Tax Free estimado</p>
+          </div>
+          <div className="bg-emerald-50/60 rounded-xl p-4 space-y-2.5">
+            <div className="flex justify-between items-center">
+              <p className="text-xs text-ink-muted">Compras en {taxFreeInfo.name}</p>
+              <p className="text-xs font-semibold text-ink">{symbol} {fmt(shoppingTotal)}</p>
+            </div>
+            <div className="h-px bg-emerald-200/60" />
+            <div className="flex justify-between items-center">
+              <p className="text-xs text-ink-muted">IVA recuperable ({Math.round(taxFreeInfo.rate * 100)}%)</p>
+              <p className="text-base font-bold text-emerald-600">≈ {symbol} {fmt(taxFreeRefund)}</p>
+            </div>
+          </div>
+          <p className="text-[10px] text-ink-faint leading-relaxed">
+            Válido para residentes fuera de {taxFreeInfo.name}. Solicita el formulario en el comercio y preséntalo en la aduana al salir. El reembolso final puede variar según la gestora.
+          </p>
+        </div>
+      )}
+
+      {/* ── Empty state ─────────────────────────────────────────────────── */}
+      {totalSpent === 0 && (
+        <div className="flex flex-col items-center text-center py-10 max-w-xs mx-auto">
+          <div className="w-14 h-14 rounded-2xl bg-surface-subtle flex items-center justify-center mb-4">
+            <Wallet size={24} className="text-ink-faint" />
+          </div>
+          <p className="font-display text-display-xs text-ink font-semibold">Sin gastos aún</p>
+          <p className="text-ink-muted text-sm mt-2 text-balance">
+            Añade el coste de cada actividad directamente desde el itinerario para ver el resumen aquí.
+          </p>
+        </div>
+      )}
+    </div>
+  )
+}

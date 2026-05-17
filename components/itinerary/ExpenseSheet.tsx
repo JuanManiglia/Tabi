@@ -1,0 +1,226 @@
+'use client'
+import { useState, useEffect, useRef } from 'react'
+import { createPortal } from 'react-dom'
+import { motion, AnimatePresence } from 'framer-motion'
+import { X, User, Users, ScanLine } from 'lucide-react'
+import { cn } from '@/lib/utils'
+import { useCurrency, currencySymbol } from '@/lib/context/CurrencyContext'
+import { scanReceipt } from '@/app/actions/ai'
+import { toast } from 'sonner'
+
+interface Props {
+  open: boolean
+  placeTitle: string
+  initialCost: number | null
+  initialIsShared: boolean
+  initialSplitCount: number
+  saving?: boolean
+  onClose: () => void
+  onSave: (cost: number | null, isShared: boolean, splitCount: number) => void
+}
+
+async function resizeToBase64(file: File, maxPx = 1200): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file)
+    const img = new Image()
+    img.onload = () => {
+      URL.revokeObjectURL(url)
+      const scale = Math.min(1, maxPx / Math.max(img.width, img.height))
+      const canvas = document.createElement('canvas')
+      canvas.width  = Math.round(img.width  * scale)
+      canvas.height = Math.round(img.height * scale)
+      canvas.getContext('2d')!.drawImage(img, 0, 0, canvas.width, canvas.height)
+      resolve(canvas.toDataURL('image/jpeg', 0.85).split(',')[1])
+    }
+    img.onerror = reject
+    img.src = url
+  })
+}
+
+export function ExpenseSheet({
+  open, placeTitle, initialCost, initialIsShared, initialSplitCount,
+  saving, onClose, onSave,
+}: Props) {
+  const currency = useCurrency()
+  const symbol   = currencySymbol(currency)
+
+  const [amount,    setAmount]    = useState('')
+  const [isShared,  setIsShared]  = useState(false)
+  const [split,     setSplit]     = useState(2)
+  const [scanning,  setScanning]  = useState(false)
+  const [mounted,   setMounted]   = useState(false)
+
+  const fileRef  = useRef<HTMLInputElement>(null)
+  const inputRef = useRef<HTMLInputElement>(null)
+
+  useEffect(() => { setMounted(true) }, [])
+
+  useEffect(() => {
+    if (!open) return
+    setAmount(initialCost != null ? String(initialCost) : '')
+    setIsShared(initialIsShared)
+    setSplit(Math.max(2, initialSplitCount))
+    setTimeout(() => inputRef.current?.focus(), 120)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open])
+
+  const cost      = amount.trim() ? parseFloat(amount) : null
+  const perPerson = cost != null && isShared && split > 1 ? cost / split : null
+
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    if (!file) return
+    e.target.value = ''
+    setScanning(true)
+    try {
+      const base64 = await resizeToBase64(file)
+      const result  = await scanReceipt(base64)
+      if (result.amount != null) {
+        setAmount(String(result.amount))
+        toast.success('Importe detectado')
+      } else {
+        toast.error('No se detectó el importe en el ticket')
+      }
+    } catch {
+      toast.error('Error al escanear el ticket')
+    } finally {
+      setScanning(false)
+    }
+  }
+
+  const sheet = (
+    <AnimatePresence>
+      {open && (
+        <>
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 bg-black/40 z-40"
+            onClick={onClose}
+          />
+          <motion.div
+            initial={{ y: '100%' }}
+            animate={{ y: 0 }}
+            exit={{ y: '100%' }}
+            transition={{ type: 'spring', damping: 30, stiffness: 320 }}
+            className="fixed bottom-0 inset-x-0 z-50 bg-surface rounded-t-3xl shadow-hero px-5 pt-3 pb-10 max-w-xl mx-auto"
+          >
+            {/* Handle */}
+            <div className="w-10 h-1 bg-ink/10 rounded-full mx-auto mb-4" />
+
+            {/* Header */}
+            <div className="flex items-center justify-between mb-6">
+              <p className="font-semibold text-ink truncate flex-1 mr-3">{placeTitle}</p>
+              <button
+                onClick={onClose}
+                className="p-1.5 rounded-full hover:bg-surface-subtle text-ink-faint transition-colors"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            {/* Amount input */}
+            <div className="flex items-baseline gap-3 mb-6 px-1">
+              <span className="text-3xl font-bold text-ink-muted">{symbol}</span>
+              <input
+                ref={inputRef}
+                type="number"
+                inputMode="decimal"
+                min="0"
+                step="0.01"
+                value={amount}
+                onChange={e => setAmount(e.target.value)}
+                placeholder="0"
+                className="flex-1 text-5xl font-bold text-ink bg-transparent border-none outline-none focus:ring-0 placeholder:text-ink/15 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+              />
+            </div>
+
+            {/* Personal / Grupal */}
+            <div className="grid grid-cols-2 gap-2 mb-3">
+              {([
+                { value: false, label: 'Personal', Icon: User  },
+                { value: true,  label: 'Grupal',   Icon: Users },
+              ] as const).map(({ value, label, Icon }) => (
+                <button
+                  key={label}
+                  onClick={() => { setIsShared(value); if (value && split < 2) setSplit(2) }}
+                  className={cn(
+                    'flex items-center justify-center gap-2 py-3.5 rounded-2xl font-semibold text-sm transition-all',
+                    isShared === value
+                      ? 'bg-brand-400 text-white shadow-sm'
+                      : 'bg-surface-subtle text-ink-muted hover:bg-surface-subtle/80'
+                  )}
+                >
+                  <Icon size={16} />
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            {/* Split count */}
+            {isShared && (
+              <div className="flex items-center justify-between bg-surface-subtle rounded-2xl px-5 py-3.5 mb-3">
+                <p className="text-sm font-medium text-ink">Personas</p>
+                <div className="flex items-center gap-5">
+                  <button
+                    onClick={() => setSplit(c => Math.max(2, c - 1))}
+                    className="w-9 h-9 rounded-full bg-surface flex items-center justify-center text-xl font-bold text-ink-muted hover:bg-white shadow-sm transition-colors"
+                  >−</button>
+                  <span className="text-2xl font-bold text-ink w-8 text-center tabular-nums">{split}</span>
+                  <button
+                    onClick={() => setSplit(c => Math.min(20, c + 1))}
+                    className="w-9 h-9 rounded-full bg-surface flex items-center justify-center text-xl font-bold text-ink-muted hover:bg-white shadow-sm transition-colors"
+                  >+</button>
+                </div>
+              </div>
+            )}
+
+            {/* Per-person preview */}
+            {perPerson != null && (
+              <p className="text-center text-sm text-ink-muted mb-3">
+                {symbol} {perPerson.toFixed(2)} por persona
+              </p>
+            )}
+
+            {/* Scan receipt */}
+            <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={handleFileChange} />
+            <button
+              onClick={() => fileRef.current?.click()}
+              disabled={scanning}
+              className="w-full flex items-center justify-center gap-2 py-3 mb-3 rounded-2xl border border-ink/[0.08] text-sm text-ink-muted hover:bg-surface-subtle transition-colors disabled:opacity-50"
+            >
+              {scanning
+                ? <span className="w-4 h-4 rounded-full border-2 border-brand-400/30 border-t-brand-400 animate-spin" />
+                : <ScanLine size={16} />}
+              {scanning ? 'Leyendo ticket…' : 'Escanear ticket'}
+            </button>
+
+            {/* Save */}
+            <button
+              onClick={() => onSave(cost, isShared, isShared ? split : 1)}
+              disabled={saving}
+              className="w-full py-4 bg-brand-400 text-white font-semibold rounded-2xl hover:bg-brand-500 disabled:opacity-60 transition-colors text-base"
+            >
+              {saving ? 'Guardando…' : 'Guardar gasto'}
+            </button>
+
+            {/* Delete — only when there's an existing expense */}
+            {initialCost != null && (
+              <button
+                onClick={() => onSave(null, false, 1)}
+                disabled={saving}
+                className="w-full py-3 text-sm text-red-400 hover:text-red-500 transition-colors disabled:opacity-50"
+              >
+                Eliminar gasto
+              </button>
+            )}
+          </motion.div>
+        </>
+      )}
+    </AnimatePresence>
+  )
+
+  if (!mounted) return null
+  return createPortal(sheet, document.body)
+}

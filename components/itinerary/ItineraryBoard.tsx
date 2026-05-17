@@ -1,0 +1,172 @@
+'use client'
+import { useState, useCallback } from 'react'
+import {
+  DndContext,
+  DragOverlay,
+  PointerSensor,
+  TouchSensor,
+  KeyboardSensor,
+  useSensor,
+  useSensors,
+  closestCorners,
+  type DragStartEvent,
+  type DragOverEvent,
+  type DragEndEvent,
+} from '@dnd-kit/core'
+import { arrayMove, sortableKeyboardCoordinates } from '@dnd-kit/sortable'
+import { toast } from 'sonner'
+import { type DayWithPlaces, type Place } from '@/lib/trips/places'
+import { type Accommodation } from '@/lib/trips/accommodations'
+import { type TravelMode } from '@/lib/trips/routes'
+import { reorderPlaces } from '@/app/actions/places'
+import { DayColumn } from './DayColumn'
+import { PlaceItem } from './PlaceItem'
+
+export type PlaceMap = Record<string, Place[]>
+
+export function buildMap(days: DayWithPlaces[]): PlaceMap {
+  return Object.fromEntries(days.map(d => [d.id, [...d.places]]))
+}
+
+function findContainer(map: PlaceMap, id: string): string | undefined {
+  if (id in map) return id
+  return Object.keys(map).find(key => map[key].some(p => p.id === id))
+}
+
+interface Props {
+  days: DayWithPlaces[]
+  tripId: string
+  tripTitle: string
+  destination: string
+  items: PlaceMap
+  setItems: React.Dispatch<React.SetStateAction<PlaceMap>>
+  segmentModes: Record<string, TravelMode>
+  segmentDurations: Record<string, number | null>
+  onSegmentModeChange: (fromId: string, toId: string, mode: TravelMode) => void
+  onPlaceFocus?: (place: Place) => void
+  onExpenseChange?: (placeId: string, cost: number | null, isShared: boolean, splitCount: number) => void
+  accommodations?: Accommodation[]
+  wishlistPlaces?: Place[]
+}
+
+export function ItineraryBoard({ days, tripId, tripTitle, destination, items, setItems, segmentModes, segmentDurations, onSegmentModeChange, onPlaceFocus, onExpenseChange, accommodations, wishlistPlaces }: Props) {
+  const handlePlaceDeleted = useCallback((dayId: string, placeId: string) => {
+    setItems(prev => ({ ...prev, [dayId]: (prev[dayId] ?? []).filter(p => p.id !== placeId) }))
+  }, [setItems])
+  const [activePlace, setActivePlace] = useState<Place | null>(null)
+
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(TouchSensor,   { activationConstraint: { delay: 200, tolerance: 8 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
+  )
+
+  const handleDragStart = useCallback(({ active }: DragStartEvent) => {
+    const containerId = findContainer(items, active.id as string)
+    if (!containerId) return
+    const place = items[containerId].find(p => p.id === active.id)
+    setActivePlace(place ?? null)
+  }, [items])
+
+  const handleDragOver = useCallback(({ active, over }: DragOverEvent) => {
+    if (!over) return
+    const activeId = active.id as string
+    const overId = over.id as string
+    const activeContainer = findContainer(items, activeId)
+    const overContainer = findContainer(items, overId)
+    if (!activeContainer || !overContainer || activeContainer === overContainer) return
+
+    setItems(prev => {
+      const activeItems = [...prev[activeContainer]]
+      const overItems   = [...prev[overContainer]]
+      const activeIdx   = activeItems.findIndex(p => p.id === activeId)
+      const overIdx     = overItems.findIndex(p => p.id === overId)
+      const [moved]     = activeItems.splice(activeIdx, 1)
+      const insertAt    = overIdx >= 0 ? overIdx : overItems.length
+      overItems.splice(insertAt, 0, { ...moved, trip_day_id: overContainer })
+      return { ...prev, [activeContainer]: activeItems, [overContainer]: overItems }
+    })
+  }, [items])
+
+  const handleDragEnd = useCallback(async ({ active, over }: DragEndEvent) => {
+    setActivePlace(null)
+    if (!over) return
+
+    const activeId = active.id as string
+    const overId   = over.id as string
+    const activeContainer = findContainer(items, activeId)
+    const overContainer   = findContainer(items, overId)
+    if (!activeContainer || !overContainer) return
+
+    let nextItems = items
+
+    if (activeContainer === overContainer) {
+      const arr      = [...items[activeContainer]]
+      const oldIdx   = arr.findIndex(p => p.id === activeId)
+      const newIdx   = arr.findIndex(p => p.id === overId)
+      if (oldIdx !== newIdx) {
+        nextItems = { ...items, [activeContainer]: arrayMove(arr, oldIdx, newIdx) }
+        setItems(nextItems)
+      }
+    }
+
+    // Persist only the affected days
+    const affectedDays = new Set([activeContainer, overContainer])
+    const moves = Array.from(affectedDays).flatMap(dayId =>
+      (nextItems[dayId] ?? []).map((place, idx) => ({
+        placeId: place.id,
+        dayId,
+        sortOrder: idx,
+      }))
+    )
+
+    try {
+      await reorderPlaces({ tripId, moves })
+    } catch {
+      toast.error('No se pudo guardar el orden')
+      // Revert to server state — next page load will fix
+    }
+  }, [items, tripId])
+
+  const handlePlaceAdded = useCallback((dayId: string, place: Place) => {
+    setItems(prev => ({ ...prev, [dayId]: [...(prev[dayId] ?? []), place] }))
+  }, [setItems])
+
+  return (
+    <DndContext
+      sensors={sensors}
+      collisionDetection={closestCorners}
+      onDragStart={handleDragStart}
+      onDragOver={handleDragOver}
+      onDragEnd={handleDragEnd}
+    >
+      <div className="space-y-4 max-w-2xl">
+        {days.map((day, i) => (
+          <div key={day.id} id={`day-${day.id}`}>
+          <DayColumn
+            day={day}
+            dayIndex={i}
+            places={items[day.id] ?? []}
+            tripId={tripId}
+            tripTitle={tripTitle}
+            destination={destination}
+            segmentModes={segmentModes}
+            segmentDurations={segmentDurations}
+            onPlaceAdded={handlePlaceAdded}
+            onPlaceDeleted={handlePlaceDeleted}
+            onSegmentModeChange={onSegmentModeChange}
+            onPlaceFocus={onPlaceFocus}
+            onExpenseChange={onExpenseChange}
+            accommodations={accommodations}
+            wishlistPlaces={wishlistPlaces}
+          />
+          </div>
+        ))}
+      </div>
+
+      <DragOverlay dropAnimation={{ duration: 180, easing: 'cubic-bezier(0.18, 0.67, 0.6, 1.22)' }}>
+        {activePlace && <PlaceItem place={activePlace} tripId={tripId} overlay />}
+      </DragOverlay>
+    </DndContext>
+  )
+}

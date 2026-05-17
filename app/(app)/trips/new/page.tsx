@@ -1,11 +1,7 @@
-import { createTrip } from '@/lib/trips/mutations'
-import { TripForm } from '@/components/trips/TripForm'
+import { redirect } from 'next/navigation'
 
+// The create flow now lives in the multi-step modal (CreateTripModal).
+// This route exists only for legacy links; redirect to the dashboard.
 export default function NewTripPage() {
-  return (
-    <div className="space-y-6">
-      <h1 className="text-2xl font-bold text-slate-900">Nuevo viaje</h1>
-      <TripForm action={createTrip} submitLabel="Crear viaje" />
-    </div>
-  )
+  redirect('/trips')
 }

@@ -1,0 +1,744 @@
+'use client'
+import { useState, useRef, useEffect, useCallback, useMemo } from 'react'
+import { APIProvider, Map, useMap, useMapsLibrary, type MapMouseEvent } from '@vis.gl/react-google-maps'
+import { motion, AnimatePresence } from 'framer-motion'
+import { Search, X, Plus, ChevronDown, Star, Phone, Globe, MapPin, Heart } from 'lucide-react'
+import { toast } from 'sonner'
+import { cn } from '@/lib/utils'
+import { type DayWithPlaces, type Place, type PlaceCategory } from '@/lib/trips/places'
+import { type TravelMode, DAY_COLORS } from '@/lib/trips/routes'
+import { createPlace } from '@/app/actions/places'
+import { addToWishlist } from '@/app/actions/wishlist'
+import { computeRoute, type PlaceLocation } from '@/app/actions/routes'
+import { categoryFromGoogleTypes } from '@/lib/trips/placeCategories'
+import { CATEGORY_CONFIG } from '@/components/itinerary/categoryConfig'
+
+const API_KEY = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY!
+
+interface SelectedPlace {
+  googlePlaceId: string
+  name: string
+  address: string
+  lat: number
+  lng: number
+  types: string[]
+  category: PlaceCategory
+  photoUrl: string | null
+  rating: number | null
+  ratingCount: number | null
+  description: string | null
+  phone: string | null
+  website: string | null
+  googleMapsUrl: string | null
+}
+
+interface Props {
+  tripId: string
+  days: DayWithPlaces[]
+  places: Place[]
+  defaultCenter?: { lat: number; lng: number }
+  onPlaceAdded: (dayId: string, place: Place) => void
+  focusRequest?: { place: Place; key: number } | null
+  segmentModes: Record<string, TravelMode>
+  onDurationsComputed: (durations: Record<string, number>) => void
+  wishlistPlaces?: Place[]
+  onWishlistAdd?: (place: Place) => void
+}
+
+export function MapPanel(props: Props) {
+  const [mapsError, setMapsError] = useState(false)
+
+  if (mapsError) {
+    return (
+      <div className="h-full rounded-2xl border border-ink/[0.06] bg-surface-subtle flex flex-col items-center justify-center gap-3 p-6 text-center">
+        <div className="w-12 h-12 rounded-2xl bg-surface flex items-center justify-center text-2xl">🗺️</div>
+        <p className="font-semibold text-ink text-sm">Mapa no disponible</p>
+        <p className="text-xs text-ink-faint max-w-xs">
+          Activa la <strong>Maps JavaScript API</strong> y la <strong>Directions API</strong> en Google Cloud Console, y asegúrate de tener facturación configurada.
+        </p>
+      </div>
+    )
+  }
+
+  return (
+    <APIProvider apiKey={API_KEY} libraries={['places']} onError={() => setMapsError(true)}>
+      <MapPanelInner {...props} />
+    </APIProvider>
+  )
+}
+
+function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focusRequest, segmentModes, onDurationsComputed, wishlistPlaces, onWishlistAdd }: Props) {
+  const [selected, setSelected]           = useState<SelectedPlace | null>(null)
+  const [selectedDayId, setSelectedDayId] = useState<string>(days[0]?.id ?? '')
+  const [adding, setAdding]               = useState(false)
+  const [loadingPoi, setLoadingPoi]       = useState(false)
+  const [wishedIds, setWishedIds] = useState<Set<string>>(() => {
+    const ids = new Set<string>()
+    wishlistPlaces?.forEach(p => { if (p.google_place_id) ids.add(p.google_place_id) })
+    return ids
+  })
+  const [wishing, setWishing]    = useState(false)
+
+  const wished = selected
+    ? (wishedIds.has(selected.googlePlaceId) || (wishlistPlaces?.some(w => w.google_place_id === selected.googlePlaceId) ?? false))
+    : false
+
+  useEffect(() => { setWishing(false) }, [selected])
+  const map            = useMap()
+  const placesLib      = useMapsLibrary('places')
+  const hasFitBounds   = useRef(false)
+
+  // Fit map to all existing places on first load
+  useEffect(() => {
+    if (!map || hasFitBounds.current) return
+    const withCoords = places.filter(p => p.lat != null && p.lng != null)
+    if (withCoords.length === 0) return
+    hasFitBounds.current = true
+    if (withCoords.length === 1) {
+      map.panTo({ lat: withCoords[0].lat!, lng: withCoords[0].lng! })
+      map.setZoom(15)
+      return
+    }
+    const bounds = new google.maps.LatLngBounds()
+    withCoords.forEach(p => bounds.extend({ lat: p.lat!, lng: p.lng! }))
+    map.fitBounds(bounds, 60)
+  }, [map, places])
+
+  // Pan to place clicked in itinerary — focusRequest always has a new key, so same place re-triggers
+  useEffect(() => {
+    if (!map || !focusRequest?.place.lat || !focusRequest?.place.lng) return
+    map.panTo({ lat: focusRequest.place.lat, lng: focusRequest.place.lng })
+    map.setZoom(16)
+  }, [map, focusRequest])
+
+  useEffect(() => {
+    if (selected && map) {
+      map.panTo({ lat: selected.lat, lng: selected.lng })
+      map.setZoom(15)
+    }
+  }, [selected, map])
+
+  const handleWishlistMarkerSelect = useCallback((place: Place) => {
+    setSelected({
+      googlePlaceId: place.google_place_id ?? `wishlist-${place.id}`,
+      name:          place.title,
+      address:       place.address ?? '',
+      lat:           place.lat!,
+      lng:           place.lng!,
+      types:         [],
+      category:      place.category,
+      photoUrl:      place.photo_url,
+      rating:        null,
+      ratingCount:   null,
+      description:   place.notes,
+      phone:         null,
+      website:       null,
+      googleMapsUrl: null,
+    })
+  }, [])
+
+  const handleMapClick = useCallback(async (event: MapMouseEvent) => {
+    const placeId = event.detail.placeId
+    if (!placeId || !placesLib) return
+    event.stop()
+    setLoadingPoi(true)
+    try {
+      const place = new placesLib.Place({ id: placeId })
+      await place.fetchFields({
+        fields: [
+          'displayName', 'formattedAddress', 'location', 'types',
+          'photos', 'rating', 'userRatingCount',
+          'editorialSummary', 'internationalPhoneNumber', 'websiteURI', 'googleMapsURI',
+        ],
+      })
+      if (!place.location) return
+      setSelected({
+        googlePlaceId: placeId,
+        name:          place.displayName ?? '',
+        address:       place.formattedAddress ?? '',
+        lat:           place.location.lat(),
+        lng:           place.location.lng(),
+        types:         place.types ?? [],
+        category:      categoryFromGoogleTypes(place.types ?? []),
+        photoUrl:      place.photos?.[0]?.getURI({ maxWidth: 600, maxHeight: 300 }) ?? null,
+        rating:        place.rating ?? null,
+        ratingCount:   place.userRatingCount ?? null,
+        description:   place.editorialSummary ?? null,
+        phone:         place.internationalPhoneNumber ?? null,
+        website:       place.websiteURI ?? null,
+        googleMapsUrl: place.googleMapsURI ?? null,
+      })
+    } catch {
+      toast.error('No se pudo obtener información del lugar')
+    } finally {
+      setLoadingPoi(false)
+    }
+  }, [placesLib])
+
+  const handleWishlist = async () => {
+    if (!selected || wished || wishing) return
+    setWishing(true)
+    try {
+      const { id, sort_order } = await addToWishlist({
+        tripId,
+        title:        selected.name,
+        category:     selected.category,
+        notes:        selected.description,
+        address:      selected.address,
+        lat:          selected.lat,
+        lng:          selected.lng,
+        googlePlaceId: selected.googlePlaceId,
+        photoUrl:     selected.photoUrl,
+      })
+      setWishedIds(prev => new Set(prev).add(selected.googlePlaceId))
+      onWishlistAdd?.({
+        id,
+        trip_id:         tripId,
+        trip_day_id:     null,
+        title:           selected.name,
+        category:        selected.category,
+        notes:           selected.description,
+        address:         selected.address,
+        lat:             selected.lat,
+        lng:             selected.lng,
+        google_place_id: selected.googlePlaceId,
+        photo_url:       selected.photoUrl,
+        start_time: null, end_time: null, duration_min: null,
+        cost: null, is_shared: false, split_count: 1, segment_note: null,
+        sort_order,
+      })
+      toast.success(`"${selected.name}" guardado en lista de deseos`)
+    } catch {
+      toast.error('No se pudo guardar en lista de deseos')
+    } finally {
+      setWishing(false)
+    }
+  }
+
+  const handleAdd = async () => {
+    if (!selected || !selectedDayId) return
+    setAdding(true)
+    const day     = days.find(d => d.id === selectedDayId)
+    const maxSort = day ? Math.max(0, ...day.places.map(p => p.sort_order)) : 0
+    try {
+      const { id } = await createPlace({
+        tripId,
+        dayId:        selectedDayId,
+        title:        selected.name,
+        category:     selected.category,
+        address:      selected.address,
+        lat:          selected.lat,
+        lng:          selected.lng,
+        googlePlaceId: selected.googlePlaceId,
+        photoUrl:     selected.photoUrl ?? undefined,
+        maxSortOrder: maxSort,
+      })
+      onPlaceAdded(selectedDayId, {
+        id,
+        trip_id:         tripId,
+        trip_day_id:     selectedDayId,
+        title:           selected.name,
+        category:        selected.category,
+        address:         selected.address,
+        lat:             selected.lat,
+        lng:             selected.lng,
+        google_place_id: selected.googlePlaceId,
+        photo_url:       selected.photoUrl,
+        notes: null, start_time: null, end_time: null,
+        duration_min: null, cost: null,
+        is_shared: false, split_count: 1, segment_note: null,
+        sort_order: maxSort + 1,
+      })
+      toast.success(`"${selected.name}" añadido al día ${days.findIndex(d => d.id === selectedDayId) + 1}`)
+      setSelected(null)
+    } catch {
+      toast.error('No se pudo añadir el lugar')
+    } finally {
+      setAdding(false)
+    }
+  }
+
+  const center = defaultCenter ?? { lat: 40.4168, lng: -3.7038 }
+
+  return (
+    <div className="relative flex flex-col h-full rounded-2xl overflow-hidden border border-ink/[0.06] shadow-card">
+      {/* Search bar — se estrecha cuando el panel está abierto */}
+      <div className={cn(
+        'absolute top-3 left-3 z-10 transition-all duration-300',
+        selected ? 'right-[308px]' : 'right-3'
+      )}>
+        <PlaceSearchInput onSelect={setSelected} />
+      </div>
+
+      {/* POI loading pill */}
+      <AnimatePresence>
+        {loadingPoi && (
+          <motion.div
+            initial={{ opacity: 0, y: -4 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -4 }}
+            className="absolute top-[120px] left-1/2 -translate-x-1/2 z-10 bg-surface/90 backdrop-blur-sm px-3 py-1.5 rounded-full shadow-card border border-ink/10 flex items-center gap-2 whitespace-nowrap"
+          >
+            <span className="w-3 h-3 rounded-full border-2 border-brand-400/30 border-t-brand-400 animate-spin" />
+            <span className="text-xs text-ink-muted">Cargando lugar…</span>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Map */}
+      <Map
+        mapId="DEMO_MAP_ID"
+        defaultCenter={center}
+        defaultZoom={12}
+        gestureHandling="greedy"
+        disableDefaultUI={false}
+        mapTypeControl={false}
+        streetViewControl={false}
+        fullscreenControl={false}
+        className="w-full h-full"
+        style={{ width: '100%', height: '100%' }}
+        onClick={handleMapClick}
+      >
+        {days.map((day, i) => (
+          <DayRouteLayer
+            key={day.id}
+            dayIndex={i}
+            places={day.places}
+            segmentModes={segmentModes}
+            onDurationsComputed={onDurationsComputed}
+          />
+        ))}
+        <UserLocationMarker />
+        {wishlistPlaces?.filter(p => p.lat && p.lng).map(p => (
+          <WishlistMarker key={p.id} place={p} onSelect={handleWishlistMarkerSelect} />
+        ))}
+        {selected && (
+          <SelectedMarker lat={selected.lat} lng={selected.lng} name={selected.name} />
+        )}
+      </Map>
+
+      {/* ── Rich detail panel (slides in from right) ───────────────────── */}
+      <AnimatePresence>
+        {selected && (
+          <motion.div
+            initial={{ x: '100%' }}
+            animate={{ x: 0 }}
+            exit={{ x: '100%' }}
+            transition={{ duration: 0.28, ease: [0.4, 0, 0.2, 1] }}
+            className="absolute inset-y-0 right-0 w-[300px] bg-surface/97 backdrop-blur-xl z-20 border-l border-ink/[0.06] shadow-modal flex flex-col overflow-hidden"
+          >
+            {/* Photo header */}
+            <div className="relative flex-shrink-0">
+              {selected.photoUrl ? (
+                <div className="relative h-44">
+                  <img
+                    src={selected.photoUrl}
+                    alt={selected.name}
+                    className="w-full h-full object-cover"
+                  />
+                  <div className="absolute inset-0 bg-gradient-to-t from-surface/80 via-transparent to-transparent" />
+                  {/* Actions row over photo */}
+                  <div className="absolute top-3 right-3 flex items-center gap-1.5">
+                    <button
+                      onClick={handleWishlist}
+                      disabled={wishing}
+                      title={wished ? 'Guardado en lista de deseos' : 'Guardar en lista de deseos'}
+                      className={cn(
+                        'w-7 h-7 bg-ink/40 backdrop-blur-sm rounded-full flex items-center justify-center transition-colors',
+                        wished ? 'text-brand-400 bg-white/80' : 'text-white hover:bg-ink/60',
+                      )}
+                    >
+                      {wishing
+                        ? <span className="w-3 h-3 rounded-full border-2 border-white/30 border-t-white animate-spin" />
+                        : <Heart size={13} className={cn(wished && 'fill-brand-400')} />
+                      }
+                    </button>
+                    <button
+                      onClick={() => setSelected(null)}
+                      className="w-7 h-7 bg-ink/40 backdrop-blur-sm rounded-full flex items-center justify-center text-white hover:bg-ink/60 transition-colors"
+                    >
+                      <X size={14} />
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="flex items-center justify-between px-4 pt-4 pb-2">
+                  <div className={cn('w-10 h-10 rounded-xl flex items-center justify-center', CATEGORY_CONFIG[selected.category].bg)}>
+                    {(() => { const Icon = CATEGORY_CONFIG[selected.category].icon; return <Icon size={18} className={CATEGORY_CONFIG[selected.category].text} /> })()}
+                  </div>
+                  <div className="flex items-center gap-1">
+                    <button
+                      onClick={handleWishlist}
+                      disabled={wishing}
+                      title={wished ? 'Guardado en lista de deseos' : 'Guardar en lista de deseos'}
+                      className={cn(
+                        'w-7 h-7 rounded-full flex items-center justify-center transition-colors',
+                        wished ? 'text-brand-400 bg-brand-50' : 'text-ink-faint hover:text-brand-400 hover:bg-brand-50',
+                      )}
+                    >
+                      {wishing
+                        ? <span className="w-3 h-3 rounded-full border-2 border-brand-400/30 border-t-brand-400 animate-spin" />
+                        : <Heart size={14} className={cn(wished && 'fill-brand-400')} />
+                      }
+                    </button>
+                    <button
+                      onClick={() => setSelected(null)}
+                      className="p-1.5 text-ink-faint hover:text-ink rounded-lg transition-colors"
+                    >
+                      <X size={16} />
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Scrollable content */}
+            <div className="flex-1 overflow-y-auto px-4 pb-4">
+              {/* Category + rating */}
+              <div className="flex items-center gap-2 mt-3 mb-1.5 flex-wrap">
+                {(() => {
+                  const cfg  = CATEGORY_CONFIG[selected.category]
+                  const Icon = cfg.icon
+                  return (
+                    <span className={cn('inline-flex items-center gap-1 text-xs font-medium px-2 py-0.5 rounded-full', cfg.bg, cfg.text)}>
+                      <Icon size={10} />{cfg.label}
+                    </span>
+                  )
+                })()}
+                {selected.rating != null && (
+                  <span className="inline-flex items-center gap-1 text-xs text-amber-500 font-medium">
+                    <Star size={10} fill="currentColor" />
+                    {selected.rating.toFixed(1)}
+                    {selected.ratingCount != null && (
+                      <span className="text-ink-faint font-normal">({selected.ratingCount.toLocaleString('es-ES')})</span>
+                    )}
+                  </span>
+                )}
+              </div>
+
+              {/* Name + address */}
+              <h3 className="font-display font-semibold text-ink text-base leading-snug">{selected.name}</h3>
+              {selected.address && (
+                <p className="text-xs text-ink-faint mt-0.5 mb-3 line-clamp-2">{selected.address}</p>
+              )}
+
+              {/* Description */}
+              {selected.description && (
+                <p className="text-xs text-ink-muted leading-relaxed mb-3 line-clamp-4">{selected.description}</p>
+              )}
+
+              {/* Contact info */}
+              {(selected.phone || selected.website) && (
+                <div className="space-y-2 mb-3">
+                  {selected.phone && (
+                    <a
+                      href={`tel:${selected.phone}`}
+                      className="flex items-center gap-2 text-xs text-ink-muted hover:text-brand-400 transition-colors"
+                    >
+                      <Phone size={12} className="text-ink-faint flex-shrink-0" />
+                      <span>{selected.phone}</span>
+                    </a>
+                  )}
+                  {selected.website && (
+                    <a
+                      href={selected.website}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex items-center gap-2 text-xs text-ink-muted hover:text-brand-400 transition-colors"
+                    >
+                      <Globe size={12} className="text-ink-faint flex-shrink-0" />
+                      <span className="truncate">
+                        {(() => { try { return new URL(selected.website).hostname } catch { return selected.website } })()}
+                      </span>
+                    </a>
+                  )}
+                </div>
+              )}
+
+              {/* External links */}
+              <div className="flex gap-2 mb-4 flex-wrap">
+                {selected.googleMapsUrl && (
+                  <a
+                    href={selected.googleMapsUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 text-xs px-2.5 py-1.5 rounded-lg bg-surface-subtle hover:bg-brand-50 text-ink-muted hover:text-brand-500 border border-ink/10 transition-colors"
+                  >
+                    <MapPin size={11} />
+                    Google Maps
+                  </a>
+                )}
+              </div>
+
+              {/* Divider */}
+              <div className="border-t border-ink/[0.06] pt-3">
+                <p className="text-xs font-medium text-ink-faint mb-2">Añadir al itinerario</p>
+                <div className="flex items-center gap-2">
+                  <div className="relative flex-1">
+                    <select
+                      value={selectedDayId}
+                      onChange={e => setSelectedDayId(e.target.value)}
+                      className="w-full appearance-none pl-3 pr-7 py-2 text-xs bg-surface-subtle border border-ink/10 rounded-xl text-ink focus:outline-none focus:ring-2 focus:ring-brand-400/30"
+                    >
+                      {days.map((day, i) => (
+                        <option key={day.id} value={day.id}>
+                          Día {i + 1}{day.date ? ` · ${new Date(day.date + 'T00:00:00').toLocaleDateString('es-ES', { day: 'numeric', month: 'short' })}` : ''}
+                        </option>
+                      ))}
+                    </select>
+                    <ChevronDown size={12} className="absolute right-2 top-1/2 -translate-y-1/2 text-ink-faint pointer-events-none" />
+                  </div>
+                  <button
+                    onClick={handleAdd}
+                    disabled={adding}
+                    className="flex items-center gap-1 px-3 py-2 bg-brand-400 text-white text-xs font-semibold rounded-xl shadow-floating hover:bg-brand-500 disabled:opacity-60 transition-colors flex-shrink-0"
+                  >
+                    {adding
+                      ? <span className="w-3.5 h-3.5 rounded-full border-2 border-white/30 border-t-white animate-spin" />
+                      : <><Plus size={13} />Añadir</>
+                    }
+                  </button>
+                </div>
+              </div>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+    </div>
+  )
+}
+
+// ─── Place search input ────────────────────────────────────────────────────────
+
+function PlaceSearchInput({ onSelect }: { onSelect: (p: SelectedPlace | null) => void }) {
+  const inputRef  = useRef<HTMLInputElement>(null)
+  const placesLib = useMapsLibrary('places')
+  const [value, setValue] = useState('')
+
+  useEffect(() => {
+    if (!placesLib || !inputRef.current) return
+    const ac = new placesLib.Autocomplete(inputRef.current, {
+      fields: ['place_id', 'name', 'formatted_address', 'geometry', 'types'],
+    })
+    ac.addListener('place_changed', () => {
+      const place = ac.getPlace()
+      if (!place.geometry?.location) return
+      onSelect({
+        googlePlaceId: place.place_id ?? '',
+        name:          place.name ?? '',
+        address:       place.formatted_address ?? '',
+        lat:           place.geometry.location.lat(),
+        lng:           place.geometry.location.lng(),
+        types:         place.types ?? [],
+        category:      categoryFromGoogleTypes(place.types ?? []),
+        photoUrl: null, rating: null, ratingCount: null,
+        description: null, phone: null, website: null, googleMapsUrl: null,
+      })
+      setValue(place.name ?? '')
+    })
+    return () => google.maps.event.clearInstanceListeners(ac)
+  }, [placesLib, onSelect])
+
+  return (
+    <div className="relative">
+      <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-ink-faint pointer-events-none z-10" />
+      <input
+        ref={inputRef}
+        type="text"
+        value={value}
+        onChange={e => setValue(e.target.value)}
+        placeholder="Buscar restaurante, atracción, hotel…"
+        className="w-full pl-9 pr-9 py-3 bg-surface/95 backdrop-blur-sm border border-ink/10 rounded-xl text-sm text-ink placeholder:text-ink-faint shadow-card focus:outline-none focus:ring-2 focus:ring-brand-400/30 focus:border-brand-400 transition-colors"
+      />
+      {value && (
+        <button
+          onClick={() => { setValue(''); onSelect(null) }}
+          className="absolute right-3 top-1/2 -translate-y-1/2 text-ink-faint hover:text-ink"
+        >
+          <X size={14} />
+        </button>
+      )}
+    </div>
+  )
+}
+
+// ─── Day route layer ──────────────────────────────────────────────────────────
+
+type RouteSegment = { path: google.maps.LatLngLiteral[]; durationMin: number | null; fallback: boolean }
+
+function DayRouteLayer({ dayIndex, places, segmentModes, onDurationsComputed }: {
+  dayIndex: number
+  places: Place[]
+  segmentModes: Record<string, TravelMode>
+  onDurationsComputed: (durations: Record<string, number>) => void
+}) {
+  const map = useMap()
+  const [segments, setSegments]   = useState<RouteSegment[]>([])
+  const [computing, setComputing] = useState(false)
+
+  const color   = DAY_COLORS[dayIndex % DAY_COLORS.length]
+  const ordered = useMemo(
+    () => places.filter(p => p.lat != null && p.lng != null),
+    [places]
+  )
+
+  useEffect(() => {
+    if (!map || ordered.length < 2) { setSegments([]); return }
+    let cancelled = false
+    setComputing(true)
+
+    ;(async () => {
+      const promises = ordered.slice(0, -1).map(async (from, idx) => {
+        const to     = ordered[idx + 1]
+        const segKey = `${from.id}-${to.id}`
+        const mode   = (segmentModes[segKey] ?? 'WALKING') as 'WALKING' | 'BICYCLING' | 'TRANSIT' | 'DRIVING'
+        const origin: PlaceLocation = { lat: from.lat!, lng: from.lng!, googlePlaceId: from.google_place_id }
+        const dest:   PlaceLocation = { lat: to.lat!,   lng: to.lng!,   googlePlaceId: to.google_place_id   }
+
+        const result = await computeRoute(origin, dest, mode)
+        if (result) return { path: result.path as google.maps.LatLngLiteral[], durationMin: result.durationMin, fallback: false }
+
+        // Preferred mode failed — use WALKING for a street-following fallback path
+        const walk = mode !== 'WALKING' ? await computeRoute(origin, dest, 'WALKING') : null
+        return {
+          path: (walk?.path ?? [origin, dest]) as google.maps.LatLngLiteral[],
+          durationMin: null,
+          fallback: true,
+        }
+      })
+
+      const results = await Promise.all(promises)
+      if (cancelled) return
+
+      setSegments(results)
+      setComputing(false)
+      const durations: Record<string, number> = {}
+      results.forEach((r, i) => {
+        if (!r.fallback && r.durationMin != null)
+          durations[`${ordered[i].id}-${ordered[i + 1].id}`] = r.durationMin
+      })
+      onDurationsComputed(durations)
+    })()
+
+    return () => { cancelled = true; setComputing(false) }
+  }, [map, ordered, segmentModes, onDurationsComputed])
+
+  return (
+    <>
+      {computing && ordered.length >= 2 && <StraightPolyline places={ordered} color={color} />}
+      {!computing && segments.map((seg, i) =>
+        seg.fallback
+          ? <FallbackPolyline key={i} path={seg.path} color={color} />
+          : <RoutePolyline    key={i} path={seg.path} color={color} />
+      )}
+      {ordered.map((place, i) => (
+        <NumberedMarker key={place.id} place={place} index={i + 1} color={color} />
+      ))}
+    </>
+  )
+}
+
+function RoutePolyline({ path, color }: { path: google.maps.LatLngLiteral[]; color: string }) {
+  const map = useMap()
+  useEffect(() => {
+    if (!map || path.length < 2) return
+    const line = new google.maps.Polyline({ path, geodesic: true, strokeColor: color, strokeOpacity: 0.8, strokeWeight: 3, map })
+    return () => { line.setMap(null) }
+  }, [map, path, color])
+  return null
+}
+
+function StraightPolyline({ places, color }: { places: Place[]; color: string }) {
+  const map = useMap()
+  useEffect(() => {
+    if (!map || places.length < 2) return
+    const line = new google.maps.Polyline({ path: places.map(p => ({ lat: p.lat!, lng: p.lng! })), geodesic: true, strokeColor: color, strokeOpacity: 0.35, strokeWeight: 2, map })
+    return () => { line.setMap(null) }
+  }, [map, places, color])
+  return null
+}
+
+function FallbackPolyline({ path, color }: { path: google.maps.LatLngLiteral[]; color: string }) {
+  const map = useMap()
+  useEffect(() => {
+    if (!map || path.length < 2) return
+    const line = new google.maps.Polyline({
+      path,
+      geodesic: true,
+      strokeColor: color,
+      strokeOpacity: 0,
+      icons: [{ icon: { path: 'M 0,-1 0,1', strokeOpacity: 0.5, scale: 3 }, offset: '0', repeat: '12px' }],
+      map,
+    })
+    return () => { line.setMap(null) }
+  }, [map, path, color])
+  return null
+}
+
+function NumberedMarker({ place, index, color }: { place: Place; index: number; color: string }) {
+  const map     = useMap()
+  const mapsLib = useMapsLibrary('marker')
+  useEffect(() => {
+    if (!map || !mapsLib || !place.lat || !place.lng) return
+    const el = document.createElement('div')
+    el.style.cssText = `width:26px;height:26px;background:${color};border:2px solid white;border-radius:50%;display:flex;align-items:center;justify-content:center;color:white;font-size:11px;font-weight:700;box-shadow:0 2px 8px rgba(0,0,0,.25);cursor:pointer;font-family:Inter,sans-serif;`
+    el.textContent = String(index)
+    const marker = new mapsLib.AdvancedMarkerElement({ map, position: { lat: place.lat!, lng: place.lng! }, content: el, title: place.title })
+    return () => { marker.map = null }
+  }, [map, mapsLib, place, index, color])
+  return null
+}
+
+function UserLocationMarker() {
+  const map     = useMap()
+  const mapsLib = useMapsLibrary('marker')
+  const [location, setLocation] = useState<{ lat: number; lng: number } | null>(null)
+
+  useEffect(() => {
+    if (!navigator.geolocation) return
+    navigator.geolocation.getCurrentPosition(
+      pos => setLocation({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
+      () => {},
+    )
+  }, [])
+
+  useEffect(() => {
+    if (!map || !mapsLib || !location) return
+    const el = document.createElement('div')
+    el.style.cssText = `width:16px;height:16px;background:#4285F4;border:3px solid white;border-radius:50%;box-shadow:0 2px 8px rgba(66,133,244,0.5);`
+    const marker = new mapsLib.AdvancedMarkerElement({ map, position: location, content: el, title: 'Tu ubicación' })
+    return () => { marker.map = null }
+  }, [map, mapsLib, location])
+
+  return null
+}
+
+function SelectedMarker({ lat, lng, name }: { lat: number; lng: number; name: string }) {
+  const map     = useMap()
+  const mapsLib = useMapsLibrary('marker')
+  useEffect(() => {
+    if (!map || !mapsLib) return
+    const el = document.createElement('div')
+    el.style.cssText = `background:#FF6B6B;color:white;padding:6px 10px;border-radius:20px;font-size:12px;font-weight:600;white-space:nowrap;box-shadow:0 4px 12px rgba(255,107,107,.4);border:2px solid white;max-width:160px;overflow:hidden;text-overflow:ellipsis;font-family:Inter,sans-serif;`
+    el.textContent = name
+    const marker = new mapsLib.AdvancedMarkerElement({ map, position: { lat, lng }, content: el, title: name })
+    return () => { marker.map = null }
+  }, [map, mapsLib, lat, lng, name])
+  return null
+}
+
+function WishlistMarker({ place, onSelect }: { place: Place; onSelect: (p: Place) => void }) {
+  const map     = useMap()
+  const mapsLib = useMapsLibrary('marker')
+  useEffect(() => {
+    if (!map || !mapsLib || !place.lat || !place.lng) return
+    const el = document.createElement('div')
+    el.style.cssText = `width:28px;height:28px;background:white;border:2.5px solid #f43f5e;border-radius:50%;display:flex;align-items:center;justify-content:center;cursor:pointer;box-shadow:0 2px 8px rgba(244,63,94,.3);`
+    el.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="#f43f5e" stroke="none"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>'
+    el.addEventListener('click', e => { e.stopPropagation(); onSelect(place) })
+    const marker = new mapsLib.AdvancedMarkerElement({ map, position: { lat: place.lat!, lng: place.lng! }, content: el, title: place.title })
+    return () => { marker.map = null }
+  }, [map, mapsLib, place, onSelect])
+  return null
+}

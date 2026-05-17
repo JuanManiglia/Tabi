@@ -1,0 +1,348 @@
+'use server'
+import Anthropic from '@anthropic-ai/sdk'
+import { type PlaceCategory } from '@/lib/trips/places'
+
+export interface SuggestedPlace {
+  title: string
+  category: PlaceCategory
+  description: string
+}
+
+const VALID_CATEGORIES: PlaceCategory[] = [
+  'attraction', 'nature', 'food', 'hotel', 'transport', 'event', 'shopping',
+  'nightlife', 'sport', 'wellness', 'custom',
+]
+
+export async function suggestPlaces(payload: {
+  destination: string
+  dayNumber: number
+  tripTitle: string
+  existingPlaces: string[]
+  lastPlace?: { name: string; lat?: number; lng?: number } | null
+}): Promise<SuggestedPlace[]> {
+  const client = new Anthropic()
+
+  const existing = payload.existingPlaces.length > 0
+    ? `Already in this day's itinerary: ${payload.existingPlaces.join(', ')}.`
+    : 'This day is empty.'
+
+  const proximityHint = payload.lastPlace
+    ? `The last place added is "${payload.lastPlace.name}". Start by suggesting places within walking distance of it (300–700 m), then expand to nearby (1–2 km), then to the wider area only if needed for variety.`
+    : `Suggest a good opening selection spread across the most iconic areas of ${payload.destination}.`
+
+  const prompt = `You are an expert travel planner. Suggest exactly 6 must-visit places in ${payload.destination} for day ${payload.dayNumber} of the trip "${payload.tripTitle}".
+
+${existing}
+${proximityHint}
+
+Respond ONLY with a valid JSON array — no markdown, no extra text:
+[
+  {
+    "title": "Exact place name",
+    "category": "attraction|nature|food|hotel|transport|event|shopping|nightlife|sport|wellness",
+    "description": "One engaging sentence on why to visit."
+  }
+]
+
+Category rules — pick the BEST fit, never leave blank:
+- attraction: museums, monuments, viewpoints, galleries, experiences, historic sites
+- nature: parks, beaches, lakes, mountains, gardens, forests, waterfalls
+- food: restaurants, cafes, bars, tapas, street food, markets
+- hotel: hotels, hostels, apartments, accommodation
+- transport: airports, train stations, bus terminals, ferry ports, transfers
+- event: concerts, shows, festivals, sports events, tours
+- shopping: shops, malls, markets, outlets, souvenirs
+- nightlife: bars de noche, cocktail bars, clubs, discotecas, live music venues
+- sport: senderismo, surf, esquí, buceo, ciclismo, kayak, escalada, actividades de aventura, fitness
+- wellness: spa, masajes, termas, baños termales, hammam, centros de bienestar, yoga
+
+Other rules:
+- Mix categories (no more than 2 of the same type)
+- Use real, well-known places in ${payload.destination}
+- Never duplicate places already in the itinerary
+- Prioritize walkable proximity to the last place, then quality and authenticity`
+
+  const message = await client.messages.create({
+    model: 'claude-haiku-4-5-20251001',
+    max_tokens: 1024,
+    messages: [{ role: 'user', content: prompt }],
+  })
+
+  const text = message.content[0].type === 'text' ? message.content[0].text : '[]'
+  const match = text.match(/\[[\s\S]*\]/)
+  if (!match) return []
+
+  const raw: unknown[] = JSON.parse(match[0])
+  return (raw as SuggestedPlace[]).filter(
+    s =>
+      typeof s.title === 'string' &&
+      typeof s.description === 'string' &&
+      VALID_CATEGORIES.includes(s.category) &&
+      s.category !== 'custom',
+  )
+}
+
+export async function scanReceipt(
+  imageBase64: string,
+  mediaType: 'image/jpeg' | 'image/png' | 'image/webp' | 'image/gif' = 'image/jpeg',
+): Promise<{ amount: number | null; currency: string | null }> {
+  const client = new Anthropic()
+  const msg = await client.messages.create({
+    model: 'claude-haiku-4-5-20251001',
+    max_tokens: 128,
+    messages: [{
+      role: 'user',
+      content: [
+        { type: 'image', source: { type: 'base64', media_type: mediaType, data: imageBase64 } },
+        { type: 'text', text: 'Extract the final TOTAL amount from this receipt or invoice. Reply ONLY with JSON (no other text): {"amount":25.50,"currency":"EUR"} — or {"amount":null,"currency":null} if not found.' },
+      ],
+    }],
+  })
+  const text  = msg.content[0].type === 'text' ? msg.content[0].text : '{}'
+  const match = text.match(/\{[\s\S]*?\}/)
+  if (!match) return { amount: null, currency: null }
+  try { return JSON.parse(match[0]) as { amount: number | null; currency: string | null } }
+  catch { return { amount: null, currency: null } }
+}
+
+// ─── Influencer script generator ─────────────────────────────────────────────
+
+export interface DiaryEntryInput {
+  dayNumber: number | null
+  dayDate: string | null
+  placeTitle: string | null
+  content: string
+}
+
+export async function generateInfluencerScript(payload: {
+  tripTitle: string
+  destination: string
+  entries: DiaryEntryInput[]
+}): Promise<string> {
+  const client = new Anthropic()
+
+  const entriesText = payload.entries
+    .filter(e => e.content.trim())
+    .map(e => {
+      const ctx = [
+        e.dayNumber != null ? `Día ${e.dayNumber}` : null,
+        e.dayDate ? new Date(e.dayDate + 'T00:00:00').toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long' }) : null,
+        e.placeTitle ? `📍 ${e.placeTitle}` : null,
+      ].filter(Boolean).join(' · ')
+      return `${ctx ? `[${ctx}]\n` : ''}${e.content}`
+    })
+    .join('\n\n---\n\n')
+
+  const msg = await client.messages.create({
+    model: 'claude-sonnet-4-6',
+    max_tokens: 2048,
+    messages: [{
+      role: 'user',
+      content: `Eres un experto en creación de contenido para viajeros influencers en Instagram y YouTube.
+A partir de las notas de viaje a continuación, crea un guion completo y atractivo en español para un vídeo o reel sobre el viaje "${payload.tripTitle}" por ${payload.destination}.
+
+NOTAS DEL VIAJE:
+${entriesText}
+
+FORMATO DEL GUION (usa exactamente estas secciones):
+
+## 🎬 HOOK (primeros 5 segundos)
+[Frase de impacto que enganche al espectador — algo visual, emocional o sorprendente]
+
+## 🗺️ INTRO
+[Presentación del viaje: destino, duración, por qué merece la pena]
+
+## 📅 HIGHLIGHTS POR DÍA
+[Narra los mejores momentos de cada día de forma cinematográfica, en primera persona, con detalle sensorial. Incluye el nombre de los lugares.]
+
+## ✨ MOMENTO ESTRELLA
+[El momento más especial o inesperado del viaje — el que hay que destacar]
+
+## 💬 CIERRE + CTA
+[Frase emotiva de cierre + llamada a la acción (suscríbete, comenta, guarda el vídeo)]
+
+## #️⃣ HASHTAGS
+[15-20 hashtags relevantes en español e inglés]
+
+Escribe en un tono cercano, apasionado y auténtico. Que parezca que lo cuenta alguien que realmente vivió el viaje.`,
+    }],
+  })
+
+  return msg.content[0].type === 'text' ? msg.content[0].text : ''
+}
+
+// ─── Accommodation email parser ───────────────────────────────────────────────
+
+export interface ParsedAccommodation {
+  name: string | null
+  address: string | null
+  check_in_date: string | null   // YYYY-MM-DD
+  check_out_date: string | null  // YYYY-MM-DD
+  check_in_time: string | null   // HH:MM
+  check_out_time: string | null  // HH:MM
+  confirmation_no: string | null
+  cost: number | null
+}
+
+const EMPTY_ACCOMMODATION: ParsedAccommodation = {
+  name: null, address: null, check_in_date: null, check_out_date: null,
+  check_in_time: null, check_out_time: null, confirmation_no: null, cost: null,
+}
+
+export async function parseAccommodationEmail(emailText: string): Promise<ParsedAccommodation> {
+  const client = new Anthropic()
+  const today  = new Date().toISOString().split('T')[0]
+  const msg = await client.messages.create({
+    model: 'claude-haiku-4-5-20251001',
+    max_tokens: 512,
+    messages: [{
+      role: 'user',
+      content: `Extract hotel/accommodation booking details from this email. Today is ${today}. Reply ONLY with JSON (no other text):
+{"name":"Hotel Name","address":"Full address or null","check_in_date":"YYYY-MM-DD or null","check_out_date":"YYYY-MM-DD or null","check_in_time":"HH:MM or null","check_out_time":"HH:MM or null","confirmation_no":"CODE or null","cost":123.45}
+
+Email:
+${emailText.slice(0, 4000)}`,
+    }],
+  })
+  const text  = msg.content[0].type === 'text' ? msg.content[0].text : '{}'
+  const match = text.match(/\{[\s\S]*\}/)
+  if (!match) return EMPTY_ACCOMMODATION
+  try { return { ...EMPTY_ACCOMMODATION, ...JSON.parse(match[0]) } }
+  catch { return EMPTY_ACCOMMODATION }
+}
+
+// ─── Flight email parser ──────────────────────────────────────────────────────
+
+export interface ParsedFlight {
+  airline: string | null
+  flightNumber: string | null
+  departureAirport: string | null
+  departureCity: string | null
+  departureDate: string | null
+  departureTime: string | null
+  arrivalAirport: string | null
+  arrivalCity: string | null
+  arrivalDate: string | null
+  arrivalTime: string | null
+  confirmationNo: string | null
+  cost: number | null
+}
+
+const EMPTY_FLIGHT: ParsedFlight = {
+  airline: null, flightNumber: null,
+  departureAirport: null, departureCity: null, departureDate: null, departureTime: null,
+  arrivalAirport: null, arrivalCity: null, arrivalDate: null, arrivalTime: null,
+  confirmationNo: null, cost: null,
+}
+
+export async function parseFlightEmail(emailText: string): Promise<ParsedFlight[]> {
+  const client = new Anthropic()
+  const today  = new Date().toISOString().split('T')[0]
+  const msg = await client.messages.create({
+    model: 'claude-haiku-4-5-20251001',
+    max_tokens: 1024,
+    messages: [{
+      role: 'user',
+      content: `Extract all flight segments from this booking confirmation email. Today is ${today}.
+Return each segment (outbound, return, connecting, etc.) as a separate object.
+Reply ONLY with a JSON array — no markdown, no other text:
+[{"airline":"Iberia","flightNumber":"IB6251","departureAirport":"MAD","departureCity":"Madrid","departureDate":"YYYY-MM-DD","departureTime":"HH:MM","arrivalAirport":"NRT","arrivalCity":"Tokyo","arrivalDate":"YYYY-MM-DD","arrivalTime":"HH:MM","confirmationNo":"ABC123","cost":450.00}]
+Rules:
+- Use null for any field not found in the email
+- cost: total booking price on first segment only, null on subsequent segments
+- Times in 24h format HH:MM
+- Dates as YYYY-MM-DD
+
+Email:
+${emailText.slice(0, 4000)}`,
+    }],
+  })
+  const text  = msg.content[0].type === 'text' ? msg.content[0].text : '[]'
+  const match = text.match(/\[[\s\S]*\]/)
+  if (!match) return [{ ...EMPTY_FLIGHT }]
+  try {
+    const raw = JSON.parse(match[0])
+    if (!Array.isArray(raw) || raw.length === 0) return [{ ...EMPTY_FLIGHT }]
+    return raw.map(f => ({ ...EMPTY_FLIGHT, ...f }))
+  } catch {
+    return [{ ...EMPTY_FLIGHT }]
+  }
+}
+
+// ─── Place detail lookup via Google Places API (New) ──────────────────────────
+
+export interface PlaceDetails {
+  googlePlaceId: string
+  name: string
+  address: string
+  lat: number
+  lng: number
+  photoUrl: string | null
+  rating: number | null
+  ratingCount: number | null
+  description: string | null
+  isOpenNow: boolean | null
+  todayHours: string | null
+}
+
+export async function searchPlaceDetails(
+  title: string,
+  destination: string,
+  bias?: { lat: number; lng: number },
+): Promise<PlaceDetails | null> {
+  const apiKey = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY!
+
+  const body: Record<string, unknown> = { textQuery: `${title} ${destination}`, maxResultCount: 1 }
+  if (bias) {
+    body.locationBias = { circle: { center: { latitude: bias.lat, longitude: bias.lng }, radius: 5000 } }
+  }
+
+  const res = await fetch('https://places.googleapis.com/v1/places:searchText', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Goog-Api-Key': apiKey,
+      'X-Goog-FieldMask': [
+        'places.id',
+        'places.displayName',
+        'places.formattedAddress',
+        'places.location',
+        'places.rating',
+        'places.userRatingCount',
+        'places.photos',
+        'places.editorialSummary',
+        'places.regularOpeningHours',
+      ].join(','),
+    },
+    body: JSON.stringify(body),
+  })
+
+  if (!res.ok) return null
+  const data = await res.json()
+  if (!data.places?.length) return null
+
+  const p = data.places[0]
+  const photoName = p.photos?.[0]?.name ?? null
+  const photoUrl = photoName
+    ? `https://places.googleapis.com/v1/${photoName}/media?maxWidthPx=800&key=${apiKey}`
+    : null
+
+  // weekdayDescriptions is Mon–Sun (index 0=Mon). JS getDay() 0=Sun → convert with (day+6)%7
+  const weekdays: string[] = p.regularOpeningHours?.weekdayDescriptions ?? []
+  const todayIdx = (new Date().getDay() + 6) % 7
+  const todayHours = weekdays[todayIdx]?.replace(/^[^:]+:\s*/, '') ?? null
+
+  return {
+    googlePlaceId: p.id,
+    name:          p.displayName?.text ?? title,
+    address:       p.formattedAddress ?? '',
+    lat:           p.location?.latitude ?? 0,
+    lng:           p.location?.longitude ?? 0,
+    photoUrl,
+    rating:        p.rating ?? null,
+    ratingCount:   p.userRatingCount ?? null,
+    description:   p.editorialSummary?.text ?? null,
+    isOpenNow:     p.regularOpeningHours?.openNow ?? null,
+    todayHours,
+  }
+}

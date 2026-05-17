@@ -11,11 +11,12 @@ const mockTrip = {
   end_date: '2026-09-16',
   currency: 'EUR',
   budget: 3000,
+  notes: null,
   is_public: false,
   share_token: 'abc123',
   created_at: '2026-01-01',
   status: 'planning' as const,
-  destinations: [{ city: 'Tokyo', country: 'Japan' }],
+  destinations: [{ city: 'Tokyo', country: 'Japan', lat: null, lng: null }],
 }
 
 describe('TripCard', () => {
