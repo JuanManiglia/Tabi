@@ -78,7 +78,7 @@ export function TripDetailView({ trip, itinerary, initialStays, initialWishlist,
       <TripSidebar trip={trip} activeSection={activeSection} onSectionChange={setActiveSection} itinerary={itinerary} />
 
       {/* Content — offset by sidebar on desktop */}
-      <div className="md:pl-[240px] min-h-screen bg-surface-muted">
+      <div className="md:pl-[240px] min-h-screen bg-white">
         <TripDetailHeader trip={trip} />
 
         <AnimatePresence mode="wait">
