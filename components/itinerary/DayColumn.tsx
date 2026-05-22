@@ -2,7 +2,7 @@
 import { Fragment, useState } from 'react'
 import { useDroppable } from '@dnd-kit/core'
 import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable'
-import { BedDouble, ChevronDown, Plus } from 'lucide-react'
+import { BedDouble, ChevronDown } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { type DayWithPlaces, type Place, type PlaceCategory } from '@/lib/trips/places'
 import { type Accommodation, getStayForDay, getCheckInForDay } from '@/lib/trips/accommodations'
@@ -69,45 +69,54 @@ export function DayColumn({
   return (
     <div
       className={cn(
-        'rounded-2xl overflow-hidden bg-white transition-all duration-200',
+        'rounded-2xl bg-white transition-shadow duration-200 overflow-hidden',
         isOver ? 'shadow-card-hover' : 'shadow-card',
       )}
       style={isOver ? { outline: `2px solid ${dayColor}`, outlineOffset: 0 } : undefined}
     >
+      {/* ── Accent top line ─── */}
+      <div className="h-[3px]" style={{ background: dayColor }} />
+
       {/* ── Header ─────────────────────────────────────── */}
       <button
         onClick={() => setCollapsed(v => !v)}
-        className="w-full text-left relative overflow-hidden"
+        className="w-full text-left group"
       >
-        <div className="absolute top-0 left-0 right-0 h-0.5" style={{ background: dayColor }} />
-        <div className="absolute inset-0" style={{ background: `linear-gradient(135deg, ${dayColor}18 0%, transparent 60%)` }} />
+        <div className="flex items-center gap-3.5 px-4 py-3.5">
 
-        <div className="relative flex items-center gap-3 px-4 py-4">
-          {/* Date badge */}
-          <div
-            className="flex-shrink-0 flex flex-col items-center justify-center w-12 h-12 rounded-2xl shadow-sm"
-            style={{ background: dayColor }}
-          >
-            <span className="text-[9px] font-bold text-white/70 uppercase tracking-widest leading-none capitalize">{weekday}</span>
-            {dayNum != null && <span className="text-[20px] font-bold text-white leading-none">{dayNum}</span>}
+          {/* Day number block — typographic, no colored bg */}
+          <div className="flex-shrink-0 w-10 text-center">
+            <p
+              className="text-[9px] font-bold uppercase tracking-widest capitalize leading-none mb-0.5"
+              style={{ color: dayColor }}
+            >
+              {weekday}
+            </p>
+            <p className="text-[26px] font-bold text-ink leading-none tabular-nums">
+              {dayNum ?? day.day_number}
+            </p>
           </div>
 
+          {/* Divider */}
+          <div className="w-px self-stretch bg-ink/[0.08] flex-shrink-0" />
+
+          {/* Date + stats */}
           <div className="flex-1 min-w-0">
-            <p className="text-[13px] font-bold text-ink capitalize leading-snug">{dateLabel}</p>
+            <p className="text-[13px] font-semibold text-ink capitalize leading-snug">{dateLabel}</p>
             <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
-              <span className="text-xs text-ink-faint">
+              <span className="text-[11px] text-ink-faint">
                 {places.length} {places.length === 1 ? 'parada' : 'paradas'}
               </span>
               {hasDuration && totalDurationMin > 0 && (
                 <>
-                  <span className="text-ink-faint/40 text-[10px]">·</span>
-                  <span className="text-xs text-ink-faint">~{fmtDur(totalDurationMin)}</span>
+                  <span className="text-ink-faint/30">·</span>
+                  <span className="text-[11px] text-ink-faint">~{fmtDur(totalDurationMin)}</span>
                 </>
               )}
               {hasCost && (
                 <>
-                  <span className="text-ink-faint/40 text-[10px]">·</span>
-                  <span className="text-xs font-semibold" style={{ color: dayColor }}>
+                  <span className="text-ink-faint/30">·</span>
+                  <span className="text-[11px] font-semibold" style={{ color: dayColor }}>
                     {symbol} {totalCost.toLocaleString('es-ES')}
                   </span>
                 </>
@@ -116,56 +125,48 @@ export function DayColumn({
           </div>
 
           <ChevronDown
-            size={16}
-            className={cn('text-ink-faint flex-shrink-0 transition-transform duration-200', collapsed && 'rotate-180')}
+            size={14}
+            className={cn(
+              'text-ink-faint/50 flex-shrink-0 transition-all duration-200 group-hover:text-ink-faint',
+              collapsed && 'rotate-180',
+            )}
           />
         </div>
       </button>
 
       {/* ── Body ───────────────────────────────────────── */}
       {!collapsed && (
-        <div className="px-4 pb-4 pt-2">
+        <div className="px-4 pb-5 pt-2">
 
           {/* Check-in banner */}
           {checkInDay && (
-            <div className="flex items-center gap-2.5 px-3 py-2.5 mb-3 rounded-xl bg-emerald-50 border border-emerald-200">
-              <div className="w-7 h-7 rounded-lg bg-emerald-100 flex items-center justify-center flex-shrink-0">
-                <BedDouble size={14} className="text-emerald-600" />
-              </div>
+            <div className="flex items-center gap-2.5 px-3 py-2 mb-3 rounded-xl bg-surface-muted border border-ink/[0.06]">
+              <BedDouble size={13} className="text-ink-faint flex-shrink-0" />
               <div className="flex-1 min-w-0">
-                <p className="text-[11px] font-semibold text-emerald-800">Check-in</p>
-                <p className="text-[11px] text-emerald-700 truncate">{checkInDay.name}</p>
+                <span className="text-[11px] font-semibold text-ink-muted">Check-in · </span>
+                <span className="text-[11px] text-ink-muted truncate">{checkInDay.name}</span>
               </div>
             </div>
           )}
 
-          {/* No-accommodation nudge — like Wanderlog */}
+          {/* No-accommodation nudge */}
           {!stayForDay && !checkInDay && places.length > 0 && (
-            <div className="flex items-center gap-2.5 px-3 py-2.5 mb-3 rounded-xl bg-blue-50 border border-blue-200">
-              <div className="w-7 h-7 rounded-lg bg-blue-100 flex items-center justify-center flex-shrink-0">
-                <BedDouble size={14} className="text-blue-500" />
-              </div>
-              <p className="text-[11px] text-blue-700 flex-1">
-                Sin alojamiento para esta noche
-              </p>
-              <button
-                onClick={() => {/* nav to stays tab */}}
-                className="text-[11px] font-semibold text-blue-600 hover:text-blue-700 bg-white border border-blue-200 rounded-lg px-2.5 py-1 flex-shrink-0 transition-colors"
-              >
-                Añadir hotel
+            <div className="flex items-center gap-2 px-3 py-2 mb-3 rounded-xl bg-surface-muted border border-ink/[0.06]">
+              <BedDouble size={13} className="text-ink-faint/60 flex-shrink-0" />
+              <p className="text-[11px] text-ink-faint flex-1">Sin alojamiento esta noche</p>
+              <button className="text-[11px] font-semibold text-brand-400 hover:text-brand-500 transition-colors flex-shrink-0">
+                Añadir
               </button>
             </div>
           )}
 
           {/* Stay banner */}
           {stayForDay && (
-            <div className="flex items-center gap-2.5 px-3 py-2.5 mb-3 rounded-xl bg-blue-50 border border-blue-200">
-              <div className="w-7 h-7 rounded-lg bg-blue-100 flex items-center justify-center flex-shrink-0">
-                <BedDouble size={14} className="text-blue-500" />
-              </div>
+            <div className="flex items-center gap-2.5 px-3 py-2 mb-3 rounded-xl bg-surface-muted border border-ink/[0.06]">
+              <BedDouble size={13} className="text-ink-faint flex-shrink-0" />
               <div className="flex-1 min-w-0">
-                <p className="text-[11px] font-semibold text-blue-800">Pernoctaste en</p>
-                <p className="text-[11px] text-blue-700 truncate font-medium">{stayForDay.name}</p>
+                <span className="text-[11px] font-semibold text-ink-muted">Alojamiento · </span>
+                <span className="text-[11px] text-ink-muted truncate">{stayForDay.name}</span>
               </div>
             </div>
           )}
@@ -216,8 +217,12 @@ export function DayColumn({
             </SortableContext>
 
             {places.length === 0 && (
-              <div className="flex flex-col items-center justify-center py-8 rounded-2xl border-2 border-dashed border-ink/[0.07]">
-                <p className="text-xs text-ink-faint">Arrastra actividades aquí</p>
+              <div className="flex flex-col items-center justify-center py-10 rounded-xl border border-dashed border-ink/[0.10] bg-surface-muted/40">
+                <div className="w-8 h-8 rounded-full flex items-center justify-center mb-2" style={{ background: `${dayColor}18` }}>
+                  <div className="w-2 h-2 rounded-full" style={{ background: dayColor }} />
+                </div>
+                <p className="text-[12px] font-medium text-ink-faint">Sin actividades</p>
+                <p className="text-[11px] text-ink-faint/60 mt-0.5">Arrastra o añade lugares aquí</p>
               </div>
             )}
           </div>

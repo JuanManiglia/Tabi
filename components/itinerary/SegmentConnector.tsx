@@ -38,30 +38,30 @@ export function SegmentConnector({ mode, durationMin, onModeChange, mapsUrl, not
 
   return (
     /* Left pad = dot width (32px) + gap (12px) = 44px to align with card */
-    <div className="pl-11 py-1 select-none">
-      <div className="flex items-center gap-2">
-        {/* Mode selector pills */}
-        <div className="flex items-center gap-0.5 bg-surface-subtle rounded-full px-1 py-0.5">
+    <div className="pl-11 py-0.5 select-none">
+      <div className="flex items-center gap-2 py-1">
+        {/* Mode selector pills — minimal, refined */}
+        <div className="flex items-center gap-0.5 bg-surface-muted rounded-full px-1 py-0.5 border border-ink/[0.05]">
           {TRAVEL_MODE_CONFIG.map(({ id, icon: Icon, label, shortLabel }) => (
             <button
               key={id}
               onClick={() => onModeChange(id)}
               title={label}
               className={cn(
-                'inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium transition-all',
+                'inline-flex items-center gap-1 px-2 py-[3px] rounded-full text-[10px] font-semibold transition-all',
                 mode === id
                   ? 'bg-white text-ink shadow-sm'
-                  : 'text-ink-faint hover:text-ink-muted',
+                  : 'text-ink-faint/60 hover:text-ink-muted',
               )}
             >
-              <Icon size={11} />
-              {mode === id && <span>{shortLabel}</span>}
+              <Icon size={10} />
+              {mode === id && <span className="tracking-tight">{shortLabel}</span>}
             </button>
           ))}
         </div>
 
         {durationMin != null && (
-          <span className="text-[11px] tabular-nums text-ink-faint font-medium">
+          <span className="text-[11px] tabular-nums text-ink-faint/80 font-medium">
             {durationMin >= 60
               ? `${Math.floor(durationMin / 60)}h ${durationMin % 60 > 0 ? `${durationMin % 60}min` : ''}`
               : `${durationMin} min`}
@@ -73,10 +73,9 @@ export function SegmentConnector({ mode, durationMin, onModeChange, mapsUrl, not
             href={mapsUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-0.5 text-[11px] text-brand-400 hover:text-brand-500 transition-colors"
+            className="inline-flex items-center gap-0.5 text-[10px] text-ink-faint/50 hover:text-brand-400 transition-colors"
           >
-            <Map size={11} />
-            <span className="hidden sm:inline">Maps</span>
+            <Map size={10} />
           </a>
         )}
 
@@ -84,9 +83,9 @@ export function SegmentConnector({ mode, durationMin, onModeChange, mapsUrl, not
           <button
             onClick={() => setEditing(true)}
             title="Añadir nota de trayecto"
-            className="p-0.5 text-ink-faint/50 hover:text-ink-muted transition-colors"
+            className="p-0.5 text-ink-faint/40 hover:text-ink-muted transition-colors"
           >
-            <MessageSquare size={11} />
+            <MessageSquare size={10} />
           </button>
         )}
       </div>
