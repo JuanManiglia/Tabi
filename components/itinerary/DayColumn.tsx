@@ -45,10 +45,17 @@ export function DayColumn({
   const currency    = useCurrency()
   const symbol      = currencySymbol(currency)
 
-  const maxSortOrder = places.length > 0 ? Math.max(...places.map(p => p.sort_order)) : 0
-  const lastPlace    = places.length > 0 ? places[places.length - 1] : null
-  const totalCost    = places.reduce((s, p) => s + (p.cost ?? 0), 0)
-  const hasCost      = places.some(p => p.cost != null)
+  const maxSortOrder   = places.length > 0 ? Math.max(...places.map(p => p.sort_order)) : 0
+  const lastPlace      = places.length > 0 ? places[places.length - 1] : null
+  const totalCost      = places.reduce((s, p) => s + (p.cost ?? 0), 0)
+  const hasCost        = places.some(p => p.cost != null)
+  const totalDurationMin = places.reduce((s, p) => s + (p.duration_min ?? 0), 0)
+  const hasDuration    = places.some(p => p.duration_min != null)
+
+  const fmtDur = (min: number) =>
+    min >= 60
+      ? `${Math.floor(min / 60)}h${min % 60 > 0 ? ` ${min % 60}min` : ''}`
+      : `${min} min`
 
   const dateLabel = day.date
     ? new Date(day.date + 'T00:00:00').toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long' })
@@ -87,13 +94,19 @@ export function DayColumn({
 
           <div className="flex-1 min-w-0">
             <p className="text-[13px] font-bold text-ink capitalize leading-snug">{dateLabel}</p>
-            <div className="flex items-center gap-2 mt-0.5">
+            <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
               <span className="text-xs text-ink-faint">
                 {places.length} {places.length === 1 ? 'parada' : 'paradas'}
               </span>
+              {hasDuration && totalDurationMin > 0 && (
+                <>
+                  <span className="text-ink-faint/40 text-[10px]">·</span>
+                  <span className="text-xs text-ink-faint">~{fmtDur(totalDurationMin)}</span>
+                </>
+              )}
               {hasCost && (
                 <>
-                  <span className="text-ink-faint/40 text-xs">·</span>
+                  <span className="text-ink-faint/40 text-[10px]">·</span>
                   <span className="text-xs font-semibold" style={{ color: dayColor }}>
                     {symbol} {totalCost.toLocaleString('es-ES')}
                   </span>

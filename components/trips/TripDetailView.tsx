@@ -78,7 +78,7 @@ export function TripDetailView({ trip, itinerary, initialStays, initialWishlist,
       <TripSidebar trip={trip} activeSection={activeSection} onSectionChange={setActiveSection} itinerary={itinerary} />
 
       {/* Content — offset by sidebar on desktop */}
-      <div className="md:pl-[240px]">
+      <div className="md:pl-[240px] min-h-screen bg-surface-muted">
         <TripDetailHeader trip={trip} />
 
         <AnimatePresence mode="wait">
@@ -205,7 +205,7 @@ function ItineraryTab({ trip, itinerary, items, setItems, onExpenseChange, accom
 
   return (
     <div className="flex gap-5 items-start">
-      <div className="w-full md:w-[400px] flex-shrink-0">
+      <div className="w-full md:w-[460px] flex-shrink-0">
         <ItineraryBoard
           days={itinerary}
           tripId={trip.id}

@@ -140,7 +140,7 @@ export function ItineraryBoard({ days, tripId, tripTitle, destination, items, se
       onDragOver={handleDragOver}
       onDragEnd={handleDragEnd}
     >
-      <div className="space-y-4 max-w-2xl">
+      <div className="space-y-5 max-w-2xl">
         {days.map((day, i) => (
           <div key={day.id} id={`day-${day.id}`}>
           <DayColumn
