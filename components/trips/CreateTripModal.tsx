@@ -3,7 +3,7 @@ import { useState, useCallback, useRef } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
-import { X, Plus, ChevronRight, ChevronLeft, MapPin, Calendar, Image, Check } from 'lucide-react'
+import { X, Plus, ChevronRight, ChevronLeft, MapPin, Calendar, Image as ImageIcon, Check } from 'lucide-react'
 import { DayPicker } from 'react-day-picker'
 import { format, differenceInDays } from 'date-fns'
 import { es } from 'date-fns/locale'
@@ -19,7 +19,7 @@ interface Props {
 const STEPS = [
   { id: 'destinations', label: 'Destinos',  icon: MapPin },
   { id: 'dates',        label: 'Fechas',    icon: Calendar },
-  { id: 'cover',        label: 'Portada',   icon: Image },
+  { id: 'cover',        label: 'Portada',   icon: ImageIcon},
 ] as const
 
 type StepId = typeof STEPS[number]['id']
@@ -377,7 +377,7 @@ function StepCover({ photos, loading, selected, onSelect }: {
   if (photos.length === 0) {
     return (
       <div className="text-center py-8 text-ink-muted">
-        <Image size={32} className="mx-auto mb-3 opacity-30" />
+        <ImageIcon size={32} className="mx-auto mb-3 opacity-30" />
         <p className="text-sm">No se encontraron fotos para este destino.</p>
         <p className="text-xs mt-1">Puedes añadir una portada más tarde.</p>
       </div>

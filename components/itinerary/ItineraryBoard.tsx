@@ -86,7 +86,7 @@ export function ItineraryBoard({ days, tripId, tripTitle, destination, items, se
       overItems.splice(insertAt, 0, { ...moved, trip_day_id: overContainer })
       return { ...prev, [activeContainer]: activeItems, [overContainer]: overItems }
     })
-  }, [items])
+  }, [items, setItems])
 
   const handleDragEnd = useCallback(async ({ active, over }: DragEndEvent) => {
     setActivePlace(null)
@@ -126,7 +126,7 @@ export function ItineraryBoard({ days, tripId, tripTitle, destination, items, se
       toast.error('No se pudo guardar el orden')
       // Revert to server state — next page load will fix
     }
-  }, [items, tripId])
+  }, [items, tripId, setItems])
 
   const handlePlaceAdded = useCallback((dayId: string, place: Place) => {
     setItems(prev => ({ ...prev, [dayId]: [...(prev[dayId] ?? []), place] }))
