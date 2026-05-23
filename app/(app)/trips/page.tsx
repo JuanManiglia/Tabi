@@ -1,16 +1,26 @@
+import { createClient } from '@/lib/supabase/server'
 import { getTrips } from '@/lib/trips/queries'
 import { HeroTrip } from '@/components/trips/HeroTrip'
 import { TripGrid } from '@/components/trips/TripGrid'
 import { EmptyState } from '@/components/trips/EmptyState'
 import { DashboardHeader } from '@/components/trips/DashboardHeader'
+import { OnboardingBanner } from '@/components/trips/OnboardingBanner'
 
 export default async function TripsPage() {
+  const supabase = await createClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  const { data: profile } = user
+    ? await supabase.from('users').select('name').eq('id', user.id).maybeSingle()
+    : { data: null }
+
   const trips = await getTrips()
+
+  const userName = profile?.name ?? undefined
 
   if (trips.length === 0) {
     return (
       <div className="px-4 py-8 md:px-8 space-y-8">
-        <DashboardHeader tripCount={0} />
+        <DashboardHeader trips={[]} userName={userName} />
         <EmptyState />
       </div>
     )
@@ -22,7 +32,10 @@ export default async function TripsPage() {
 
   return (
     <div className="px-4 py-8 md:px-8 space-y-6">
-      <DashboardHeader tripCount={trips.length} />
+      <DashboardHeader trips={trips} userName={userName} />
+
+      {/* Onboarding banner — visible until user has 2+ trips */}
+      <OnboardingBanner tripCount={trips.length} />
 
       {/* Featured trip */}
       <HeroTrip trip={heroTrip} />

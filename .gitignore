@@ -46,3 +46,13 @@ next-env.d.ts
 
 # project tooling
 .claude/
+.gstack/
+
+# Android
+*.jks
+*.keystore
+
+# temp/design files
+/public/design-options.html
+
+.vercel

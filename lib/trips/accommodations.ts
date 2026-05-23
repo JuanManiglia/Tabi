@@ -27,3 +27,9 @@ export function getCheckInForDay(accommodations: Accommodation[], dayDate: strin
   if (!dayDate) return null
   return accommodations.find(a => a.check_in_date === dayDate) ?? null
 }
+
+/** Returns the accommodation being checked out of on `dayDate`. */
+export function getCheckOutForDay(accommodations: Accommodation[], dayDate: string | null): Accommodation | null {
+  if (!dayDate) return null
+  return accommodations.find(a => a.check_out_date === dayDate) ?? null
+}

@@ -1,16 +1,20 @@
 'use client'
-import { Fragment, useState } from 'react'
+import { Fragment, useState, useRef, useEffect } from 'react'
 import { useDroppable } from '@dnd-kit/core'
 import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { BedDouble, ChevronDown } from 'lucide-react'
+import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { type DayWithPlaces, type Place, type PlaceCategory } from '@/lib/trips/places'
-import { type Accommodation, getStayForDay, getCheckInForDay } from '@/lib/trips/accommodations'
+import { type Accommodation, getStayForDay, getCheckInForDay, getCheckOutForDay } from '@/lib/trips/accommodations'
 import { type TravelMode, DAY_COLORS } from '@/lib/trips/routes'
+import { createPlace } from '@/app/actions/places'
+import { updateDayTitle } from '@/app/actions/trips'
 import { PlaceItem } from './PlaceItem'
 import { AddPlaceInline } from './AddPlaceInline'
 import { SuggestPlacesButton } from './SuggestPlacesButton'
 import { SegmentConnector } from './SegmentConnector'
+import { HotelPinnedItem } from './HotelPinnedItem'
 import { useCurrency, currencySymbol } from '@/lib/context/CurrencyContext'
 
 interface Props {
@@ -29,19 +33,21 @@ interface Props {
   onExpenseChange?: (placeId: string, cost: number | null, isShared: boolean, splitCount: number) => void
   accommodations?: Accommodation[]
   wishlistPlaces?: import('@/lib/trips/places').Place[]
+  allTripPlaces?: string[]
 }
 
 export function DayColumn({
   day, dayIndex, places, tripId, tripTitle, destination,
   segmentModes, segmentDurations,
   onPlaceAdded, onPlaceDeleted, onSegmentModeChange, onPlaceFocus, onExpenseChange,
-  accommodations, wishlistPlaces,
+  accommodations, wishlistPlaces, allTripPlaces,
 }: Props) {
   const dayColor   = DAY_COLORS[dayIndex % DAY_COLORS.length]
   const [collapsed, setCollapsed] = useState(false)
   const { setNodeRef, isOver }    = useDroppable({ id: day.id })
-  const stayForDay  = getStayForDay(accommodations ?? [], day.date)
-  const checkInDay  = getCheckInForDay(accommodations ?? [], day.date)
+  const stayForDay    = getStayForDay(accommodations ?? [], day.date)
+  const checkInDay    = getCheckInForDay(accommodations ?? [], day.date)
+  const checkOutDay   = getCheckOutForDay(accommodations ?? [], day.date)
   const currency    = useCurrency()
   const symbol      = currencySymbol(currency)
 
@@ -69,7 +75,7 @@ export function DayColumn({
   return (
     <div
       className={cn(
-        'rounded-2xl bg-white transition-shadow duration-200 overflow-hidden',
+        'rounded-2xl bg-surface transition-shadow duration-200 overflow-hidden',
         isOver ? 'shadow-card-hover' : 'shadow-card',
       )}
       style={isOver ? { outline: `2px solid ${dayColor}`, outlineOffset: 0 } : undefined}
@@ -103,6 +109,7 @@ export function DayColumn({
           {/* Date + stats */}
           <div className="flex-1 min-w-0">
             <p className="text-[13px] font-semibold text-ink capitalize leading-snug">{dateLabel}</p>
+            <DayTitleEditor dayId={day.id} tripId={tripId} initialTitle={day.title} dayColor={dayColor} />
             <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
               <span className="text-[11px] text-ink-faint">
                 {places.length} {places.length === 1 ? 'parada' : 'paradas'}
@@ -138,7 +145,7 @@ export function DayColumn({
       {!collapsed && (
         <div className="px-4 pb-5 pt-2">
 
-          {/* Check-in banner */}
+          {/* Check-in banner (arrival day — keep as compact notice above timeline) */}
           {checkInDay && (
             <div className="flex items-center gap-2.5 px-3 py-2 mb-3 rounded-xl bg-surface-muted border border-ink/[0.06]">
               <BedDouble size={13} className="text-ink-faint flex-shrink-0" />
@@ -149,39 +156,28 @@ export function DayColumn({
             </div>
           )}
 
-          {/* No-accommodation nudge */}
-          {!stayForDay && !checkInDay && places.length > 0 && (
-            <div className="flex items-center gap-2 px-3 py-2 mb-3 rounded-xl bg-surface-muted border border-ink/[0.06]">
-              <BedDouble size={13} className="text-ink-faint/60 flex-shrink-0" />
-              <p className="text-[11px] text-ink-faint flex-1">Sin alojamiento esta noche</p>
-              <button className="text-[11px] font-semibold text-brand-400 hover:text-brand-500 transition-colors flex-shrink-0">
-                Añadir
-              </button>
-            </div>
-          )}
-
-          {/* Stay banner */}
-          {stayForDay && (
-            <div className="flex items-center gap-2.5 px-3 py-2 mb-3 rounded-xl bg-surface-muted border border-ink/[0.06]">
-              <BedDouble size={13} className="text-ink-faint flex-shrink-0" />
-              <div className="flex-1 min-w-0">
-                <span className="text-[11px] font-semibold text-ink-muted">Alojamiento · </span>
-                <span className="text-[11px] text-ink-muted truncate">{stayForDay.name}</span>
-              </div>
-            </div>
-          )}
-
           {/* ── Timeline ───────────────────────────────── */}
           <div
             ref={setNodeRef}
             className="relative"
           >
             {/* Vertical line — behind everything */}
-            {places.length > 0 && (
+            {(places.length > 0 || stayForDay || checkOutDay) && (
               <div
                 className="absolute left-4 top-4 bottom-4 w-0.5 rounded-full z-0"
                 style={{ background: `${dayColor}30` }}
               />
+            )}
+
+            {/* Hotel pinned as first item when user is already checked in */}
+            {(stayForDay || checkOutDay) && (
+              <div className="mb-1">
+                <HotelPinnedItem
+                  accommodation={(checkOutDay ?? stayForDay)!}
+                  dayColor={dayColor}
+                  isCheckOut={!!checkOutDay}
+                />
+              </div>
             )}
 
             <SortableContext items={places.map(p => p.id)} strategy={verticalListSortingStrategy}>
@@ -227,6 +223,17 @@ export function DayColumn({
             )}
           </div>
 
+          {/* ── Volver al hotel ────────────────────────── */}
+          {(stayForDay || checkInDay || checkOutDay) && (
+            <ReturnToHotelButton
+              accommodation={(checkOutDay ?? checkInDay ?? stayForDay)!}
+              tripId={tripId}
+              dayId={day.id}
+              maxSortOrder={maxSortOrder}
+              onAdded={place => onPlaceAdded(day.id, place)}
+            />
+          )}
+
           {/* ── Add buttons ────────────────────────────── */}
           <div className="mt-3 space-y-2 pl-11">
             <SuggestPlacesButton
@@ -239,6 +246,7 @@ export function DayColumn({
               lastPlace={lastPlace}
               onAdded={place => onPlaceAdded(day.id, place)}
               wishlistPlaces={wishlistPlaces}
+              allTripPlaces={allTripPlaces}
             />
             <AddPlaceInline
               tripId={tripId}
@@ -257,6 +265,146 @@ export function DayColumn({
         </div>
       )}
     </div>
+  )
+}
+
+// ─── Return to hotel button ───────────────────────────────────────────────────
+
+function ReturnToHotelButton({
+  accommodation, tripId, dayId, maxSortOrder, onAdded,
+}: {
+  accommodation: Accommodation
+  tripId: string
+  dayId: string
+  maxSortOrder: number
+  onAdded: (place: Place) => void
+}) {
+  const [loading, setLoading] = useState(false)
+
+  const handleClick = async () => {
+    setLoading(true)
+    try {
+      const { id } = await createPlace({
+        tripId,
+        dayId,
+        title:      accommodation.name,
+        category:   'hotel',
+        maxSortOrder,
+        address:    accommodation.address ?? undefined,
+        lat:        accommodation.lat ?? undefined,
+        lng:        accommodation.lng ?? undefined,
+      })
+      onAdded({
+        id,
+        trip_id:        tripId,
+        trip_day_id:    dayId,
+        title:          accommodation.name,
+        category:       'hotel',
+        notes:          null,
+        address:        accommodation.address,
+        start_time:     null,
+        end_time:       null,
+        duration_min:   null,
+        cost:           null,
+        is_shared:      false,
+        split_count:    1,
+        segment_note:   null,
+        lat:            accommodation.lat,
+        lng:            accommodation.lng,
+        google_place_id: null,
+        photo_url:      null,
+        sort_order:     maxSortOrder + 1,
+      })
+      toast.success('Hotel añadido al itinerario')
+    } catch {
+      toast.error('No se pudo añadir el hotel')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  return (
+    <div className="mt-2 pl-11">
+      <button
+        onClick={handleClick}
+        disabled={loading}
+        className="flex items-center gap-2 w-full px-3 py-2 text-sm text-blue-500 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-950/20 rounded-xl transition-colors"
+      >
+        {loading ? (
+          <span className="w-3.5 h-3.5 flex-shrink-0 block rounded-full border-2 border-blue-300 border-t-blue-500 animate-spin" />
+        ) : (
+          <BedDouble size={14} className="flex-shrink-0" />
+        )}
+        <span className="truncate">Volver al hotel · {accommodation.name}</span>
+      </button>
+    </div>
+  )
+}
+
+// ─── Day title inline editor ──────────────────────────────────────────────────
+
+function DayTitleEditor({
+  dayId, tripId, initialTitle, dayColor,
+}: {
+  dayId: string
+  tripId: string
+  initialTitle: string | null
+  dayColor: string
+}) {
+  const [editing, setEditing] = useState(false)
+  const [title,   setTitle]   = useState(initialTitle ?? '')
+  const [saved,   setSaved]   = useState(initialTitle ?? '')
+  const inputRef = useRef<HTMLInputElement>(null)
+
+  useEffect(() => { if (editing) inputRef.current?.focus() }, [editing])
+
+  const commit = async () => {
+    setEditing(false)
+    const trimmed = title.trim()
+    if (trimmed === saved) return
+    setSaved(trimmed)
+    try { await updateDayTitle(dayId, tripId, trimmed || null) }
+    catch { setSaved(saved); setTitle(saved) }
+  }
+
+  if (editing) {
+    return (
+      <div
+        className="mt-0.5"
+        onClick={e => e.stopPropagation()}
+        onMouseDown={e => e.stopPropagation()}
+      >
+        <input
+          ref={inputRef}
+          value={title}
+          onChange={e => setTitle(e.target.value)}
+          onBlur={commit}
+          onKeyDown={e => {
+            if (e.key === 'Enter')  { e.preventDefault(); commit() }
+            if (e.key === 'Escape') { setEditing(false); setTitle(saved) }
+            e.stopPropagation()
+          }}
+          placeholder="Añadir título al día…"
+          maxLength={80}
+          className="w-full text-[11px] font-medium bg-transparent border-0 border-b focus:outline-none text-ink-muted placeholder:text-ink-faint/50 pb-0.5"
+          style={{ borderBottomColor: dayColor + '60' }}
+        />
+      </div>
+    )
+  }
+
+  return (
+    <button
+      onClick={e => { e.stopPropagation(); setEditing(true) }}
+      onMouseDown={e => e.stopPropagation()}
+      className="mt-0.5 block text-left text-[11px] font-medium transition-colors"
+    >
+      {saved ? (
+        <span className="text-ink-muted hover:text-ink">{saved}</span>
+      ) : (
+        <span className="text-ink-faint/40 hover:text-ink-faint">+ Título</span>
+      )}
+    </button>
   )
 }
 

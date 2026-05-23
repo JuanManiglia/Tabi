@@ -1,13 +1,13 @@
 'use client'
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useRef, useCallback } from 'react'
 import { createPortal } from 'react-dom'
 import { AnimatePresence, motion } from 'framer-motion'
-import { Plane, Plus, X, Trash2, ArrowRight, Loader2, Sparkles, ChevronRight } from 'lucide-react'
+import { Plane, Plus, X, Trash2, ArrowRight, Loader2, Sparkles, ChevronRight, MapPin } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { type Flight } from '@/lib/trips/flights'
 import { createFlight, deleteFlight, type FlightInput } from '@/app/actions/flights'
-import { parseFlightEmail, type ParsedFlight } from '@/app/actions/ai'
+import { parseFlightEmail, type ParsedFlight, searchCitySuggestions, type CitySuggestion } from '@/app/actions/ai'
 import { useCurrency, currencySymbol } from '@/lib/context/CurrencyContext'
 
 interface Props {
@@ -380,9 +380,14 @@ function AddFlightSheet({ open, tripId, onClose, onCreated }: {
                   <Separator label="Salida" />
 
                   <div className="grid grid-cols-2 gap-3">
-                    <Field label="Ciudad">
-                      <input type="text" value={form.departureCity} onChange={setField('departureCity')} placeholder="Madrid" />
-                    </Field>
+                    <div className="space-y-1">
+                      <span className="text-xs font-medium text-ink-muted">Ciudad</span>
+                      <CityInput
+                        value={form.departureCity}
+                        onChange={v => setForm(prev => ({ ...prev, departureCity: v }))}
+                        placeholder="Madrid"
+                      />
+                    </div>
                     <Field label="Aeropuerto">
                       <input type="text" value={form.departureAirport} onChange={setField('departureAirport')} placeholder="MAD" maxLength={4} />
                     </Field>
@@ -399,9 +404,14 @@ function AddFlightSheet({ open, tripId, onClose, onCreated }: {
                   <Separator label="Llegada" />
 
                   <div className="grid grid-cols-2 gap-3">
-                    <Field label="Ciudad">
-                      <input type="text" value={form.arrivalCity} onChange={setField('arrivalCity')} placeholder="Tokyo" />
-                    </Field>
+                    <div className="space-y-1">
+                      <span className="text-xs font-medium text-ink-muted">Ciudad</span>
+                      <CityInput
+                        value={form.arrivalCity}
+                        onChange={v => setForm(prev => ({ ...prev, arrivalCity: v }))}
+                        placeholder="Tokyo"
+                      />
+                    </div>
                     <Field label="Aeropuerto">
                       <input type="text" value={form.arrivalAirport} onChange={setField('arrivalAirport')} placeholder="NRT" maxLength={4} />
                     </Field>
@@ -487,5 +497,87 @@ function Field({ label, children }: { label: string; children: React.ReactElemen
         ),
       })}
     </label>
+  )
+}
+
+// ─── City autocomplete ────────────────────────────────────────────────────────
+
+function CityInput({ value, onChange, placeholder }: {
+  value: string
+  onChange: (v: string) => void
+  placeholder: string
+}) {
+  const [suggestions, setSuggestions] = useState<CitySuggestion[]>([])
+  const [open,    setOpen]    = useState(false)
+  const [loading, setLoading] = useState(false)
+  const debounce = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const wrapRef  = useRef<HTMLDivElement>(null)
+
+  const search = useCallback(async (q: string) => {
+    if (!q.trim()) { setSuggestions([]); setOpen(false); return }
+    setLoading(true)
+    try {
+      const results = await searchCitySuggestions(q)
+      setSuggestions(results)
+      setOpen(results.length > 0)
+    } finally {
+      setLoading(false)
+    }
+  }, [])
+
+  const handleChange = (v: string) => {
+    onChange(v)
+    if (debounce.current) clearTimeout(debounce.current)
+    debounce.current = setTimeout(() => search(v), 400)
+  }
+
+  useEffect(() => {
+    const handler = (e: MouseEvent) => {
+      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) setOpen(false)
+    }
+    document.addEventListener('mousedown', handler)
+    return () => document.removeEventListener('mousedown', handler)
+  }, [])
+
+  return (
+    <div ref={wrapRef} className="relative">
+      <div className="relative">
+        <input
+          type="text"
+          value={value}
+          onChange={e => handleChange(e.target.value)}
+          placeholder={placeholder}
+          autoComplete="off"
+          className="w-full px-3 py-2.5 text-sm bg-surface-subtle border border-ink/[0.08] rounded-xl focus:outline-none focus:ring-2 focus:ring-brand-400/30 text-ink placeholder:text-ink-faint"
+        />
+        {loading && (
+          <div className="absolute right-2.5 top-1/2 -translate-y-1/2">
+            <Loader2 size={12} className="animate-spin text-ink-faint" />
+          </div>
+        )}
+      </div>
+
+      {open && suggestions.length > 0 && (
+        <div className="absolute top-full left-0 right-0 z-50 mt-1 bg-surface rounded-xl border border-ink/[0.08] shadow-hero overflow-hidden">
+          {suggestions.map((s, i) => (
+            <button
+              key={i}
+              type="button"
+              onMouseDown={e => {
+                e.preventDefault()
+                onChange(s.city)
+                setOpen(false)
+                setSuggestions([])
+              }}
+              className="w-full flex items-center gap-2 px-3 py-2 text-left hover:bg-surface-subtle transition-colors"
+            >
+              <MapPin size={11} className="flex-shrink-0 text-brand-400" />
+              <span className="text-sm text-ink truncate">{s.city}</span>
+              {s.country && <span className="text-[11px] text-ink-faint ml-auto flex-shrink-0">{s.country}</span>}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
   )
 }

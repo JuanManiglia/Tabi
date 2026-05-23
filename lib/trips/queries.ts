@@ -12,6 +12,8 @@ export type TripWithStatus = {
   budget: number | null
   notes: string | null
   is_public: boolean | null
+  is_template: boolean | null
+  template_description: string | null
   share_token: string | null
   created_at: string | null
   status: TripStatus
@@ -35,6 +37,24 @@ export async function getTrips(): Promise<TripWithStatus[]> {
   if (error) throw error
 
   return (data ?? []).map(trip => ({
+    ...trip,
+    status: deriveStatus(trip.start_date, trip.end_date),
+  }))
+}
+
+export async function getPublicTemplates(): Promise<TripWithStatus[]> {
+  const supabase = await createClient()
+
+  const { data, error } = await (supabase as any)
+    .from('trips')
+    .select(`*, destinations:trip_destinations(city, country, lat, lng)`)
+    .eq('is_template', true)
+    .eq('is_public', true)
+    .order('created_at', { ascending: false })
+
+  if (error) throw error
+
+  return (data ?? []).map((trip: any) => ({
     ...trip,
     status: deriveStatus(trip.start_date, trip.end_date),
   }))

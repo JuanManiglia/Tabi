@@ -19,6 +19,7 @@ interface Props {
   lastPlace: Place | null
   onAdded: (place: Place) => void
   wishlistPlaces?: Place[]
+  allTripPlaces?: string[]
 }
 
 type PreviewState =
@@ -26,7 +27,7 @@ type PreviewState =
   | { status: 'loading' }
   | { status: 'ready'; details: PlaceDetails }
 
-export function SuggestPlacesButton({ tripId, dayId, dayNumber, tripTitle, destination, places, lastPlace, onAdded, wishlistPlaces }: Props) {
+export function SuggestPlacesButton({ tripId, dayId, dayNumber, tripTitle, destination, places, lastPlace, onAdded, wishlistPlaces, allTripPlaces }: Props) {
   const [open, setOpen]               = useState(false)
   const [fetching, setFetching]       = useState(false)
   const [suggestions, setSuggestions] = useState<SuggestedPlace[]>([])
@@ -78,6 +79,8 @@ export function SuggestPlacesButton({ tripId, dayId, dayNumber, tripTitle, desti
         dayNumber,
         tripTitle,
         existingPlaces: places.map(p => p.title),
+        allTripPlaces,
+        wishlistNames: wishlistPlaces?.map(p => p.title),
         lastPlace: lastPlace
           ? { name: lastPlace.title, lat: lastPlace.lat ?? undefined, lng: lastPlace.lng ?? undefined }
           : null,

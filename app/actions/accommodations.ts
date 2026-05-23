@@ -7,6 +7,8 @@ export type AccommodationInput = {
   tripId: string
   name: string
   address?: string | null
+  lat?: number | null
+  lng?: number | null
   checkInDate: string
   checkOutDate: string
   checkInTime?: string | null
@@ -25,6 +27,8 @@ export async function createAccommodation(input: AccommodationInput): Promise<Ac
       trip_id:         input.tripId,
       name:            input.name,
       address:         input.address ?? null,
+      lat:             input.lat ?? null,
+      lng:             input.lng ?? null,
       check_in_date:   input.checkInDate,
       check_out_date:  input.checkOutDate,
       check_in_time:   input.checkInTime ?? null,

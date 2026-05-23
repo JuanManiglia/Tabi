@@ -1,12 +1,13 @@
 'use client'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { Map, Compass, User, LogOut, PlusCircle } from 'lucide-react'
+import { Map, Compass, User, LogOut, PlusCircle, Search } from 'lucide-react'
 import { motion } from 'framer-motion'
 import { cn } from '@/lib/utils'
 import { createClient } from '@/lib/supabase/client'
 import { useRouter } from 'next/navigation'
 import { useTripCreate } from '@/lib/context/TripCreateContext'
+import { useSearch } from '@/lib/context/SearchContext'
 import { TabiLogo } from '@/components/ui/TabiLogo'
 
 interface SidebarProps {
@@ -25,6 +26,7 @@ export default function Sidebar({ userEmail, userName, userAvatar }: SidebarProp
   const pathname = usePathname()
   const router = useRouter()
   const { openCreateModal } = useTripCreate()
+  const { setOpen: openSearch } = useSearch()
 
   const handleSignOut = async () => {
     await createClient().auth.signOut()
@@ -55,6 +57,18 @@ export default function Sidebar({ userEmail, userName, userAvatar }: SidebarProp
         >
           <PlusCircle size={16} />
           Nuevo viaje
+        </button>
+      </div>
+
+      {/* Search trigger */}
+      <div className="px-3 mb-2">
+        <button
+          onClick={() => openSearch(true)}
+          className="w-full flex items-center gap-2 px-3 py-2 rounded-xl text-ink-faint hover:text-ink hover:bg-surface-subtle transition-colors text-sm border border-ink/[0.08]"
+        >
+          <Search size={14} />
+          <span className="flex-1 text-left">Buscar…</span>
+          <kbd className="text-[10px] font-mono border border-ink/[0.1] rounded px-1 py-0.5 leading-none">⌘K</kbd>
         </button>
       </div>
 

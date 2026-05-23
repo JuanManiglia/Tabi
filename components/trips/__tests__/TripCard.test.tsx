@@ -13,6 +13,8 @@ const mockTrip = {
   budget: 3000,
   notes: null,
   is_public: false,
+  is_template: false,
+  template_description: null,
   share_token: 'abc123',
   created_at: '2026-01-01',
   status: 'planning' as const,

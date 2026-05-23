@@ -85,3 +85,17 @@ export async function deleteTrip(id: string) {
   revalidatePath('/trips')
   redirect('/trips')
 }
+
+export async function toggleTripPublic(id: string, isPublic: boolean) {
+  const supabase = await createClient()
+
+  const { error } = await supabase
+    .from('trips')
+    .update({ is_public: isPublic })
+    .eq('id', id)
+
+  if (error) throw error
+
+  revalidatePath(`/trips/${id}/settings`)
+  revalidatePath(`/share`)
+}

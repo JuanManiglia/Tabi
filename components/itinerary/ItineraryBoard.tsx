@@ -132,6 +132,8 @@ export function ItineraryBoard({ days, tripId, tripTitle, destination, items, se
     setItems(prev => ({ ...prev, [dayId]: [...(prev[dayId] ?? []), place] }))
   }, [setItems])
 
+  const allTripPlaceNames = Object.values(items).flat().map(p => p.title)
+
   return (
     <DndContext
       sensors={sensors}
@@ -159,6 +161,7 @@ export function ItineraryBoard({ days, tripId, tripTitle, destination, items, se
             onExpenseChange={onExpenseChange}
             accommodations={accommodations}
             wishlistPlaces={wishlistPlaces}
+            allTripPlaces={allTripPlaceNames}
           />
           </div>
         ))}

@@ -18,6 +18,8 @@ export async function suggestPlaces(payload: {
   dayNumber: number
   tripTitle: string
   existingPlaces: string[]
+  allTripPlaces?: string[]
+  wishlistNames?: string[]
   lastPlace?: { name: string; lat?: number; lng?: number } | null
 }): Promise<SuggestedPlace[]> {
   const client = new Anthropic()
@@ -26,6 +28,16 @@ export async function suggestPlaces(payload: {
     ? `Already in this day's itinerary: ${payload.existingPlaces.join(', ')}.`
     : 'This day is empty.'
 
+  const otherDaySet = new Set(payload.existingPlaces)
+  const otherDayPlaces = (payload.allTripPlaces ?? []).filter(p => !otherDaySet.has(p))
+  const otherDaysHint = otherDayPlaces.length > 0
+    ? `Already planned on other days (do NOT repeat): ${otherDayPlaces.join(', ')}.`
+    : ''
+
+  const wishlistHint = payload.wishlistNames?.length
+    ? `User's wishlist for this trip (prioritize including these if they fit the day's route): ${payload.wishlistNames.join(', ')}.`
+    : ''
+
   const proximityHint = payload.lastPlace
     ? `The last place added is "${payload.lastPlace.name}". Start by suggesting places within walking distance of it (300–700 m), then expand to nearby (1–2 km), then to the wider area only if needed for variety.`
     : `Suggest a good opening selection spread across the most iconic areas of ${payload.destination}.`
@@ -33,6 +45,8 @@ export async function suggestPlaces(payload: {
   const prompt = `You are an expert travel planner. Suggest exactly 6 must-visit places in ${payload.destination} for day ${payload.dayNumber} of the trip "${payload.tripTitle}".
 
 ${existing}
+${otherDaysHint}
+${wishlistHint}
 ${proximityHint}
 
 Respond ONLY with a valid JSON array — no markdown, no extra text:
@@ -336,7 +350,7 @@ export async function searchPlaceDetails(
     googlePlaceId: p.id,
     name:          p.displayName?.text ?? title,
     address:       p.formattedAddress ?? '',
-    lat:           p.location?.latitude ?? 0,
+    lat:           p.location?.latitude  ?? 0,
     lng:           p.location?.longitude ?? 0,
     photoUrl,
     rating:        p.rating ?? null,
@@ -345,4 +359,69 @@ export async function searchPlaceDetails(
     isOpenNow:     p.regularOpeningHours?.openNow ?? null,
     todayHours,
   }
+}
+
+// ─── City / airport search ────────────────────────────────────────────────────
+
+export interface CitySuggestion {
+  city: string
+  country: string
+  description: string
+}
+
+export async function searchCitySuggestions(query: string): Promise<CitySuggestion[]> {
+  if (!query.trim()) return []
+  const apiKey = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY!
+  const res = await fetch('https://places.googleapis.com/v1/places:searchText', {
+    method: 'POST',
+    headers: {
+      'Content-Type':    'application/json',
+      'X-Goog-Api-Key':  apiKey,
+      'X-Goog-FieldMask': 'places.id,places.displayName,places.formattedAddress,places.addressComponents',
+    },
+    body: JSON.stringify({ textQuery: query, maxResultCount: 5, includedType: 'locality' }),
+  })
+  if (!res.ok) return []
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const data = await res.json() as { places?: any[] }
+  return (data.places ?? []).map((p: any) => {
+    const comps: any[] = p.addressComponents ?? []
+    const country = comps.find((c: any) => c.types?.includes('country'))?.longText ?? ''
+    const city    = p.displayName?.text ?? query
+    return { city, country, description: p.formattedAddress ?? city }
+  })
+}
+
+// ─── Hotel search suggestions ─────────────────────────────────────────────────
+
+export interface HotelSuggestion {
+  placeId: string
+  name: string
+  address: string
+  lat: number
+  lng: number
+}
+
+export async function searchHotelSuggestions(query: string): Promise<HotelSuggestion[]> {
+  if (!query.trim()) return []
+  const apiKey = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY!
+  const res = await fetch('https://places.googleapis.com/v1/places:searchText', {
+    method: 'POST',
+    headers: {
+      'Content-Type':    'application/json',
+      'X-Goog-Api-Key':  apiKey,
+      'X-Goog-FieldMask': 'places.id,places.displayName,places.formattedAddress,places.location',
+    },
+    body: JSON.stringify({ textQuery: query, maxResultCount: 5, includedType: 'lodging' }),
+  })
+  if (!res.ok) return []
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const data = await res.json() as { places?: any[] }
+  return (data.places ?? []).map((p: any) => ({
+    placeId: p.id,
+    name:    p.displayName?.text ?? query,
+    address: p.formattedAddress ?? '',
+    lat:     p.location?.latitude  ?? 0,
+    lng:     p.location?.longitude ?? 0,
+  }))
 }

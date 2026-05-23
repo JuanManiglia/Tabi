@@ -6,6 +6,7 @@ const config: Config = {
     './components/**/*.{js,ts,jsx,tsx,mdx}',
     './app/**/*.{js,ts,jsx,tsx,mdx}',
   ],
+  darkMode: 'class',
   theme: {
     extend: {
       colors: {
@@ -23,14 +24,14 @@ const config: Config = {
           950: '#490404',
         },
         surface: {
-          DEFAULT: '#ffffff',
-          muted:   '#f8f7f5',
-          subtle:  '#f1ede8',
+          DEFAULT: 'rgb(var(--surface) / <alpha-value>)',
+          muted:   'rgb(var(--surface-muted) / <alpha-value>)',
+          subtle:  'rgb(var(--surface-subtle) / <alpha-value>)',
         },
         ink: {
-          DEFAULT: '#1a1714',
-          muted:   '#6b6560',
-          faint:   '#a09890',
+          DEFAULT: 'rgb(var(--ink) / <alpha-value>)',
+          muted:   'rgb(var(--ink-muted) / <alpha-value>)',
+          faint:   'rgb(var(--ink-faint) / <alpha-value>)',
         },
       },
       fontFamily: {
@@ -46,11 +47,11 @@ const config: Config = {
         'display-xs':  ['1.5rem',  { lineHeight: '1.3' }],
       },
       boxShadow: {
-        card:     '0 2px 8px 0 rgba(26,23,20,0.06), 0 0 0 1px rgba(26,23,20,0.04)',
-        'card-hover': '0 8px 24px 0 rgba(26,23,20,0.12), 0 0 0 1px rgba(26,23,20,0.04)',
-        hero:     '0 20px 60px 0 rgba(26,23,20,0.15)',
-        floating: '0 8px 32px 0 rgba(255,107,107,0.35)',
-        modal:    '0 24px 80px 0 rgba(26,23,20,0.2)',
+        card:         'var(--shadow-card)',
+        'card-hover': 'var(--shadow-card-hover)',
+        hero:         '0 20px 60px 0 rgba(26,23,20,0.15)',
+        floating:     '0 8px 32px 0 rgba(255,107,107,0.35)',
+        modal:        '0 24px 80px 0 rgba(26,23,20,0.2)',
       },
       borderRadius: {
         '4xl': '2rem',

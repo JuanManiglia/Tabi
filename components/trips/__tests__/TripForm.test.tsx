@@ -25,7 +25,8 @@ describe('TripForm', () => {
     const trip = {
       id: '1', title: 'Japón 2026', start_date: '2026-09-01', end_date: '2026-09-16',
       currency: 'EUR', budget: 3000, notes: null, cover_url: null, cover_attribution: null,
-      is_public: false, share_token: 'abc', created_at: '2026-01-01',
+      is_public: false, is_template: false, template_description: null,
+      share_token: 'abc', created_at: '2026-01-01',
       status: 'planning' as const, destinations: [],
     }
     render(<TripForm action={noopAction} trip={trip} />)

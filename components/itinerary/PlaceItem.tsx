@@ -96,7 +96,7 @@ export function PlaceItem({
       {/* ── Timeline dot ── */}
       <div className="flex-shrink-0 pt-3 flex flex-col items-center">
         <div
-          className="relative z-10 w-8 h-8 rounded-full flex items-center justify-center shadow-sm ring-[3px] ring-white"
+          className="relative z-10 w-8 h-8 rounded-full flex items-center justify-center shadow-sm ring-[3px] ring-surface"
           style={{ background: accent }}
         >
           <span className="text-[11px] font-bold text-white leading-none">{orderNumber ?? '·'}</span>
@@ -106,7 +106,7 @@ export function PlaceItem({
       {/* ── Card ── */}
       <div
         className={cn(
-          'flex-1 min-w-0 bg-white rounded-2xl overflow-hidden group transition-shadow duration-200',
+          'flex-1 min-w-0 bg-surface rounded-2xl overflow-hidden group transition-shadow duration-200',
           overlay ? 'shadow-modal rotate-1 cursor-grabbing' : 'shadow-sm hover:shadow-md border border-ink/[0.07]',
         )}
       >

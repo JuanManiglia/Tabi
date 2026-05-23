@@ -1,5 +1,6 @@
 'use client'
 import { useState, useCallback, useMemo, useRef } from 'react'
+import { useRealtimeItinerary } from '@/hooks/useRealtimeItinerary'
 import { AnimatePresence, motion } from 'framer-motion'
 import { Calendar, Users, FileText, BedDouble, Plane, Heart } from 'lucide-react'
 import { TripDetailHeader } from './TripDetailHeader'
@@ -9,15 +10,19 @@ import { StaysSection } from './StaysSection'
 import { WishlistSection } from './WishlistSection'
 import { FlightsSection } from './FlightsSection'
 import { DiarySection } from './DiarySection'
+import { NotesSection } from './NotesSection'
 import { type TripWithStatus } from '@/lib/trips/queries'
 import { type DayWithPlaces, type Place } from '@/lib/trips/places'
 import { type Accommodation } from '@/lib/trips/accommodations'
 import { type Flight } from '@/lib/trips/flights'
 import { type DiaryEntry } from '@/lib/trips/diary'
+import { type Collaborator } from '@/lib/trips/collaborators'
 import { ItineraryBoard, buildMap, type PlaceMap } from '@/components/itinerary/ItineraryBoard'
 import { MapPanel } from '@/components/map/MapPanel'
 import { type TravelMode } from '@/lib/trips/routes'
 import { CurrencyContext } from '@/lib/context/CurrencyContext'
+import { CollaboratorsSection } from './CollaboratorsSection'
+import { cn } from '@/lib/utils'
 
 interface Props {
   trip: TripWithStatus
@@ -26,6 +31,7 @@ interface Props {
   initialWishlist: Place[]
   initialFlights: Flight[]
   initialDiary: DiaryEntry[]
+  initialCollaborators: Collaborator[]
 }
 
 const sectionFade = {
@@ -35,11 +41,14 @@ const sectionFade = {
   transition: { duration: 0.18 },
 }
 
-export function TripDetailView({ trip, itinerary, initialStays, initialWishlist, initialFlights, initialDiary }: Props) {
+export function TripDetailView({ trip, itinerary, initialStays, initialWishlist, initialFlights, initialDiary, initialCollaborators }: Props) {
   const [activeSection, setActiveSection] = useState<TripSection>('itinerary')
+  const [notesTab, setNotesTab]           = useState<'notes' | 'diary'>('diary')
   const [items, setItems]                 = useState<PlaceMap>(() => buildMap(itinerary))
   const [tripCurrency, setTripCurrency]   = useState(trip.currency ?? 'EUR')
   const [sessionWishlist, setSessionWishlist] = useState<Place[]>([])
+
+  const { isLive } = useRealtimeItinerary(trip.id, setItems)
 
   const effectiveWishlist = useMemo(
     () => [...initialWishlist, ...sessionWishlist],
@@ -72,6 +81,13 @@ export function TripDetailView({ trip, itinerary, initialStays, initialWishlist,
     })
   }, [])
 
+  const handleMobilePlaceAdded = useCallback((dayId: string, place: Place) => {
+    setItems(prev => ({
+      ...prev,
+      [dayId]: [...(prev[dayId] ?? []), place],
+    }))
+  }, [])
+
   return (
     <CurrencyContext.Provider value={tripCurrency}>
       {/* Desktop sidebar */}
@@ -81,11 +97,23 @@ export function TripDetailView({ trip, itinerary, initialStays, initialWishlist,
       <div className="md:pl-[240px] min-h-screen bg-surface-muted">
         <TripDetailHeader trip={trip} />
 
+        {/* Mobile full-screen map — bypasses the padded content wrapper */}
+        {activeSection === 'map' && (
+          <MobileMapSection
+            trip={trip}
+            itinerary={itinerary}
+            items={items}
+            wishlistPlaces={effectiveWishlist}
+            onWishlistAdd={handleWishlistAdd}
+            onPlaceAdded={handleMobilePlaceAdded}
+          />
+        )}
+
         <AnimatePresence mode="wait">
           <motion.div
             key={activeSection}
             {...sectionFade}
-            className="px-4 py-6 md:px-6 md:py-8 pb-24 md:pb-8"
+            className={cn('px-4 py-6 md:px-6 md:py-8 pb-24 md:pb-8', activeSection === 'map' && 'hidden')}
           >
             {activeSection === 'itinerary' && (
               <ItineraryTab
@@ -97,16 +125,40 @@ export function TripDetailView({ trip, itinerary, initialStays, initialWishlist,
                 accommodations={initialStays}
                 wishlistPlaces={effectiveWishlist}
                 onWishlistAdd={handleWishlistAdd}
+                isLive={isLive}
               />
             )}
             {activeSection === 'notes' && (
-              <DiarySection
-                tripId={trip.id}
-                tripTitle={trip.title}
-                destination={trip.destinations.map(d => d.city).filter(Boolean).join(', ') || trip.title}
-                initialEntries={initialDiary}
-                itinerary={itinerary}
-              />
+              <div>
+                {/* Sub-tab picker */}
+                <div className="flex gap-1 mb-5 bg-surface-subtle rounded-xl p-1">
+                  {([['diary', 'Diario'], ['notes', 'Notas del viaje']] as const).map(([tab, label]) => (
+                    <button
+                      key={tab}
+                      onClick={() => setNotesTab(tab)}
+                      className={cn(
+                        'flex-1 py-1.5 rounded-lg text-xs font-semibold transition-colors',
+                        notesTab === tab ? 'bg-surface shadow-sm text-ink' : 'text-ink-faint hover:text-ink-muted',
+                      )}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+
+                {notesTab === 'diary' && (
+                  <DiarySection
+                    tripId={trip.id}
+                    tripTitle={trip.title}
+                    destination={trip.destinations.map(d => d.city).filter(Boolean).join(', ') || trip.title}
+                    initialEntries={initialDiary}
+                    itinerary={itinerary}
+                  />
+                )}
+                {notesTab === 'notes' && (
+                  <NotesSection tripId={trip.id} initialNotes={trip.notes} />
+                )}
+              </div>
             )}
             {activeSection === 'stays' && (
               <StaysSection tripId={trip.id} initialStays={initialStays} />
@@ -131,7 +183,10 @@ export function TripDetailView({ trip, itinerary, initialStays, initialWishlist,
               />
             )}
             {activeSection === 'people' && (
-              <EmptySection icon={Users} label="Colaboradores" description="Invita a otras personas a ver o editar este viaje." comingSoon />
+              <CollaboratorsSection
+                trip={trip}
+                initialCollaborators={initialCollaborators}
+              />
             )}
           </motion.div>
         </AnimatePresence>
@@ -154,9 +209,10 @@ interface ItineraryTabProps {
   accommodations: Accommodation[]
   wishlistPlaces: Place[]
   onWishlistAdd: (place: Place) => void
+  isLive: boolean
 }
 
-function ItineraryTab({ trip, itinerary, items, setItems, onExpenseChange, accommodations, wishlistPlaces, onWishlistAdd }: ItineraryTabProps) {
+function ItineraryTab({ trip, itinerary, items, setItems, onExpenseChange, accommodations, wishlistPlaces, onWishlistAdd, isLive }: ItineraryTabProps) {
   const [segmentModes,     setSegmentModes]     = useState<Record<string, TravelMode>>({})
   const [segmentDurations, setSegmentDurations] = useState<Record<string, number | null>>({})
   const focusKeyRef  = useRef(0)
@@ -206,6 +262,12 @@ function ItineraryTab({ trip, itinerary, items, setItems, onExpenseChange, accom
   return (
     <div className="flex gap-5 items-start">
       <div className="w-full md:w-[460px] flex-shrink-0">
+        {isLive && (
+          <div className="flex items-center gap-1.5 mb-3 text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+            En vivo
+          </div>
+        )}
         <ItineraryBoard
           days={itinerary}
           tripId={trip.id}
@@ -238,6 +300,45 @@ function ItineraryTab({ trip, itinerary, items, setItems, onExpenseChange, accom
           onWishlistAdd={onWishlistAdd}
         />
       </div>
+    </div>
+  )
+}
+
+// ─── Mobile map section ───────────────────────────────────────────────────────
+
+interface MobileMapProps {
+  trip: TripWithStatus
+  itinerary: DayWithPlaces[]
+  items: PlaceMap
+  wishlistPlaces: Place[]
+  onWishlistAdd: (place: Place) => void
+  onPlaceAdded: (dayId: string, place: Place) => void
+}
+
+function MobileMapSection({ trip, itinerary, items, wishlistPlaces, onWishlistAdd, onPlaceAdded }: MobileMapProps) {
+  const daysForMap = useMemo(
+    () => itinerary.map(d => ({ ...d, places: items[d.id] ?? [] })),
+    [itinerary, items],
+  )
+  const allPlaces = useMemo(() => daysForMap.flatMap(d => d.places), [daysForMap])
+  const defaultCenter = useMemo(() => {
+    const dest = trip.destinations.find(d => d.lat && d.lng)
+    return dest ? { lat: dest.lat!, lng: dest.lng! } : undefined
+  }, [trip.destinations])
+
+  return (
+    <div className="md:hidden fixed inset-0 z-10 top-0">
+      <MapPanel
+        tripId={trip.id}
+        days={daysForMap}
+        places={allPlaces}
+        defaultCenter={defaultCenter}
+        onPlaceAdded={onPlaceAdded}
+        segmentModes={{}}
+        onDurationsComputed={() => {}}
+        wishlistPlaces={wishlistPlaces}
+        onWishlistAdd={onWishlistAdd}
+      />
     </div>
   )
 }

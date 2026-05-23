@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { motion, AnimatePresence } from 'framer-motion'
-import { ArrowLeft, Settings, Share2, MapPin, Calendar } from 'lucide-react'
+import { ArrowLeft, Settings, Share2, MapPin, Calendar, BedDouble } from 'lucide-react'
 import { toast } from 'sonner'
 import { type TripWithStatus } from '@/lib/trips/queries'
 
@@ -28,15 +28,26 @@ export function TripDetailHeader({ trip }: Props) {
     return () => window.removeEventListener('scroll', onScroll)
   }, [])
 
-  const cityList  = trip.destinations.map(d => d.city).join(' · ')
+  const cityList  = trip.destinations.map(d => d.city).filter(Boolean).join(' · ')
   const dateRange = trip.start_date && trip.end_date
     ? `${new Date(trip.start_date + 'T00:00:00').toLocaleDateString('es-ES', { day: 'numeric', month: 'short' })} — ${new Date(trip.end_date + 'T00:00:00').toLocaleDateString('es-ES', { day: 'numeric', month: 'short', year: 'numeric' })}`
     : null
+  const duration = trip.start_date && trip.end_date
+    ? Math.round((new Date(trip.end_date + 'T00:00:00').getTime() - new Date(trip.start_date + 'T00:00:00').getTime()) / 86400000) + 1
+    : null
+  const destCount = trip.destinations.length
 
   const handleShare = async () => {
     try {
-      await navigator.clipboard.writeText(window.location.href)
-      toast.success('Enlace copiado')
+      const url = trip.is_public && trip.share_token
+        ? `${window.location.origin}/share/${trip.share_token}`
+        : window.location.href
+      await navigator.clipboard.writeText(url)
+      if (trip.is_public && trip.share_token) {
+        toast.success('Enlace público copiado')
+      } else {
+        toast.success('Enlace copiado · Activa "Compartir" en Ajustes para compartir de forma pública')
+      }
     } catch {
       toast.error('No se pudo copiar el enlace')
     }
@@ -44,8 +55,8 @@ export function TripDetailHeader({ trip }: Props) {
 
   return (
     <>
-      {/* ── Slim hero ───────────────────────────────────────── */}
-      <div ref={heroRef} className="relative" style={{ height: 200 }}>
+      {/* ── Hero ────────────────────────────────────────────── */}
+      <div ref={heroRef} className="relative" style={{ height: 260 }}>
         {/* Cover photo */}
         <div className="absolute inset-0 overflow-hidden">
           {trip.cover_url ? (
@@ -97,22 +108,29 @@ export function TripDetailHeader({ trip }: Props) {
             <span className="text-white/70 text-xs font-medium">{STATUS_LABELS[trip.status]}</span>
           </div>
 
-          <h1 className="font-display text-xl md:text-2xl text-white font-bold leading-tight text-balance max-w-lg">
+          <h1 className="font-display text-xl md:text-2xl text-white font-bold leading-tight text-balance max-w-lg mb-2">
             {trip.title}
           </h1>
 
-          <div className="flex flex-wrap items-center gap-3 mt-1.5">
-            {cityList && (
-              <div className="flex items-center gap-1 text-white/65 text-xs">
-                <MapPin size={11} />
-                <span>{cityList}</span>
-              </div>
+          {/* Stats pills */}
+          <div className="flex flex-wrap items-center gap-2">
+            {duration && (
+              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-white/80 bg-white/10 backdrop-blur-sm px-2.5 py-0.5 rounded-full border border-white/10">
+                <BedDouble size={9} />
+                {duration} {duration === 1 ? 'día' : 'días'}
+              </span>
+            )}
+            {destCount > 0 && (
+              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-white/80 bg-white/10 backdrop-blur-sm px-2.5 py-0.5 rounded-full border border-white/10">
+                <MapPin size={9} />
+                {destCount} {destCount === 1 ? 'destino' : 'destinos'}
+              </span>
             )}
             {dateRange && (
-              <div className="flex items-center gap-1 text-white/65 text-xs">
-                <Calendar size={11} />
-                <span>{dateRange}</span>
-              </div>
+              <span className="inline-flex items-center gap-1 text-[11px] text-white/60 px-2.5 py-0.5 rounded-full">
+                <Calendar size={9} />
+                {dateRange}
+              </span>
             )}
           </div>
         </div>

@@ -1,13 +1,13 @@
 'use client'
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef, useCallback } from 'react'
 import { createPortal } from 'react-dom'
 import { AnimatePresence, motion } from 'framer-motion'
-import { BedDouble, Plus, X, Trash2, ChevronDown, ChevronUp, Loader2, Sparkles } from 'lucide-react'
+import { BedDouble, Plus, X, Trash2, Loader2, Sparkles, MapPin } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { type Accommodation } from '@/lib/trips/accommodations'
 import { createAccommodation, deleteAccommodation, type AccommodationInput } from '@/app/actions/accommodations'
-import { parseAccommodationEmail } from '@/app/actions/ai'
+import { parseAccommodationEmail, searchHotelSuggestions, type HotelSuggestion } from '@/app/actions/ai'
 import { useCurrency, currencySymbol } from '@/lib/context/CurrencyContext'
 
 interface Props {
@@ -149,13 +149,17 @@ function AddStaySheet({ open, tripId, onClose, onCreated }: {
   const [emailText, setEmail]    = useState('')
   const [parsing,   setParsing]  = useState(false)
   const [form,      setForm]     = useState(EMPTY_FORM)
+  const [placeLat,  setPlaceLat] = useState<number | null>(null)
+  const [placeLng,  setPlaceLng] = useState<number | null>(null)
   const [saving,    setSaving]   = useState(false)
   const [mounted,   setMounted]  = useState(false)
 
   useEffect(() => { setMounted(true) }, [])
 
-  const setField = (k: keyof typeof EMPTY_FORM) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
+  const setField = (k: keyof typeof EMPTY_FORM) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
     setForm(prev => ({ ...prev, [k]: e.target.value }))
+    if (k === 'name' || k === 'address') { setPlaceLat(null); setPlaceLng(null) }
+  }
 
   const handleParse = async () => {
     if (!emailText.trim()) return
@@ -192,6 +196,8 @@ function AddStaySheet({ open, tripId, onClose, onCreated }: {
         tripId,
         name:           form.name.trim(),
         address:        form.address.trim() || null,
+        lat:            placeLat,
+        lng:            placeLng,
         checkInDate:    form.checkInDate,
         checkOutDate:   form.checkOutDate,
         checkInTime:    form.checkInTime || null,
@@ -204,6 +210,8 @@ function AddStaySheet({ open, tripId, onClose, onCreated }: {
       setForm(EMPTY_FORM)
       setEmail('')
       setMode('manual')
+      setPlaceLat(null)
+      setPlaceLng(null)
       toast.success('Alojamiento añadido')
     } catch {
       toast.error('No se pudo guardar')
@@ -276,9 +284,18 @@ function AddStaySheet({ open, tripId, onClose, onCreated }: {
                 </>
               ) : (
                 <>
-                  <Field label="Nombre del alojamiento *">
-                    <input type="text" value={form.name} onChange={setField('name')} placeholder="Hotel Ritz, Airbnb Tokyo…" />
-                  </Field>
+                  <div className="space-y-1">
+                    <span className="text-xs font-medium text-ink-muted">Nombre del alojamiento *</span>
+                    <HotelNameInput
+                      value={form.name}
+                      onChange={v => { setForm(prev => ({ ...prev, name: v })); setPlaceLat(null); setPlaceLng(null) }}
+                      onSelect={s => {
+                        setForm(prev => ({ ...prev, name: s.name, address: s.address }))
+                        setPlaceLat(s.lat)
+                        setPlaceLng(s.lng)
+                      }}
+                    />
+                  </div>
                   <Field label="Dirección">
                     <input type="text" value={form.address} onChange={setField('address')} placeholder="Dirección completa" />
                   </Field>
@@ -328,6 +345,95 @@ function AddStaySheet({ open, tripId, onClose, onCreated }: {
 
   if (!mounted) return null
   return createPortal(sheet, document.body)
+}
+
+// ─── Hotel name autocomplete ──────────────────────────────────────────────────
+
+function HotelNameInput({
+  value,
+  onChange,
+  onSelect,
+}: {
+  value: string
+  onChange: (v: string) => void
+  onSelect: (s: { name: string; address: string; lat: number; lng: number }) => void
+}) {
+  const [suggestions, setSuggestions] = useState<HotelSuggestion[]>([])
+  const [open,        setOpen]        = useState(false)
+  const [loading,     setLoading]     = useState(false)
+  const debounce = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const wrapRef  = useRef<HTMLDivElement>(null)
+
+  const search = useCallback(async (q: string) => {
+    if (!q.trim()) { setSuggestions([]); setOpen(false); return }
+    setLoading(true)
+    try {
+      const results = await searchHotelSuggestions(q)
+      setSuggestions(results)
+      setOpen(results.length > 0)
+    } finally {
+      setLoading(false)
+    }
+  }, [])
+
+  const handleChange = (v: string) => {
+    onChange(v)
+    if (debounce.current) clearTimeout(debounce.current)
+    debounce.current = setTimeout(() => search(v), 400)
+  }
+
+  // Close dropdown on outside click
+  useEffect(() => {
+    const handler = (e: MouseEvent) => {
+      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) setOpen(false)
+    }
+    document.addEventListener('mousedown', handler)
+    return () => document.removeEventListener('mousedown', handler)
+  }, [])
+
+  return (
+    <div ref={wrapRef} className="relative">
+      <div className="relative">
+        <input
+          type="text"
+          value={value}
+          onChange={e => handleChange(e.target.value)}
+          placeholder="Hotel Ritz, Airbnb Tokyo…"
+          className="w-full px-3 py-2.5 text-sm bg-surface-subtle border border-ink/[0.08] rounded-xl focus:outline-none focus:ring-2 focus:ring-brand-400/30 text-ink placeholder:text-ink-faint"
+          autoComplete="off"
+        />
+        {loading && (
+          <div className="absolute right-3 top-1/2 -translate-y-1/2">
+            <Loader2 size={13} className="animate-spin text-ink-faint" />
+          </div>
+        )}
+      </div>
+
+      {open && suggestions.length > 0 && (
+        <div className="absolute top-full left-0 right-0 z-50 mt-1 bg-surface rounded-xl border border-ink/[0.08] shadow-hero overflow-hidden">
+          {suggestions.map(s => (
+            <button
+              key={s.placeId}
+              type="button"
+              onMouseDown={e => {
+                e.preventDefault()
+                onSelect(s)
+                setOpen(false)
+                setSuggestions([])
+              }}
+              className="w-full flex items-start gap-2.5 px-3 py-2.5 text-left hover:bg-surface-subtle transition-colors"
+            >
+              <MapPin size={13} className="flex-shrink-0 mt-0.5 text-brand-400" />
+              <div className="min-w-0">
+                <p className="text-sm font-medium text-ink truncate">{s.name}</p>
+                <p className="text-[11px] text-ink-faint truncate">{s.address}</p>
+              </div>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  )
 }
 
 // ─── Field wrapper ────────────────────────────────────────────────────────────

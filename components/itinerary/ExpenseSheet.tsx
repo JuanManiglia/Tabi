@@ -165,12 +165,12 @@ export function ExpenseSheet({
                 <div className="flex items-center gap-5">
                   <button
                     onClick={() => setSplit(c => Math.max(2, c - 1))}
-                    className="w-9 h-9 rounded-full bg-surface flex items-center justify-center text-xl font-bold text-ink-muted hover:bg-white shadow-sm transition-colors"
+                    className="w-9 h-9 rounded-full bg-surface flex items-center justify-center text-xl font-bold text-ink-muted hover:bg-surface-subtle shadow-sm transition-colors"
                   >−</button>
                   <span className="text-2xl font-bold text-ink w-8 text-center tabular-nums">{split}</span>
                   <button
                     onClick={() => setSplit(c => Math.min(20, c + 1))}
-                    className="w-9 h-9 rounded-full bg-surface flex items-center justify-center text-xl font-bold text-ink-muted hover:bg-white shadow-sm transition-colors"
+                    className="w-9 h-9 rounded-full bg-surface flex items-center justify-center text-xl font-bold text-ink-muted hover:bg-surface-subtle shadow-sm transition-colors"
                   >+</button>
                 </div>
               </div>

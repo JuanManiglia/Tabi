@@ -235,10 +235,12 @@ export type Database = {
           end_date: string | null
           id: string
           is_public: boolean | null
+          is_template: boolean | null
           notes: string | null
           owner_id: string
           share_token: string | null
           start_date: string | null
+          template_description: string | null
           title: string
           updated_at: string | null
         }
@@ -251,10 +253,12 @@ export type Database = {
           end_date?: string | null
           id?: string
           is_public?: boolean | null
+          is_template?: boolean | null
           notes?: string | null
           owner_id: string
           share_token?: string | null
           start_date?: string | null
+          template_description?: string | null
           title: string
           updated_at?: string | null
         }
@@ -267,10 +271,12 @@ export type Database = {
           end_date?: string | null
           id?: string
           is_public?: boolean | null
+          is_template?: boolean | null
           notes?: string | null
           owner_id?: string
           share_token?: string | null
           start_date?: string | null
+          template_description?: string | null
           title?: string
           updated_at?: string | null
         }

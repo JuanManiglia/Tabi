@@ -1,22 +1,24 @@
 'use client'
 import Link from 'next/link'
-import { ArrowLeft, Calendar, BookOpen, BedDouble, Plane, Heart, Wallet, Users, MapPin, ChevronDown } from 'lucide-react'
+import { ArrowLeft, Calendar, BookOpen, BedDouble, Plane, Heart, Wallet, Users, MapPin, ChevronDown, Map } from 'lucide-react'
 import { useState } from 'react'
 import { cn } from '@/lib/utils'
 import { type TripWithStatus } from '@/lib/trips/queries'
 import { type DayWithPlaces } from '@/lib/trips/places'
 import { DAY_COLORS } from '@/lib/trips/routes'
+import { ThemeToggle } from '@/components/ThemeToggle'
 
-export type TripSection = 'itinerary' | 'notes' | 'stays' | 'flights' | 'wishlist' | 'budget' | 'people'
+export type TripSection = 'itinerary' | 'notes' | 'stays' | 'flights' | 'wishlist' | 'budget' | 'people' | 'map'
 
-export const TRIP_SECTIONS: Array<{ id: TripSection; label: string; icon: React.ElementType }> = [
+export const TRIP_SECTIONS: Array<{ id: TripSection; label: string; icon: React.ElementType; mobileOnly?: boolean }> = [
   { id: 'itinerary', label: 'Itinerario',      icon: Calendar  },
-  { id: 'notes',     label: 'Diario',          icon: BookOpen  },
+  { id: 'notes',     label: 'Notas',           icon: BookOpen  },
   { id: 'stays',     label: 'Hospedaje',       icon: BedDouble },
   { id: 'flights',   label: 'Vuelos',          icon: Plane     },
   { id: 'wishlist',  label: 'Lista de deseos', icon: Heart     },
   { id: 'budget',    label: 'Presupuesto',     icon: Wallet    },
   { id: 'people',    label: 'Colaboradores',   icon: Users     },
+  { id: 'map',       label: 'Mapa',            icon: Map,       mobileOnly: true },
 ]
 
 interface Props {
@@ -33,15 +35,15 @@ export function TripSidebar({ trip, activeSection, onSectionChange, itinerary = 
     : null
 
   return (
-    <aside className="hidden md:flex flex-col fixed left-0 top-0 h-full w-[240px] bg-white border-r border-ink/[0.06] z-30 overflow-hidden">
+    <aside className="hidden md:flex flex-col fixed left-0 top-0 h-full w-[240px] bg-surface border-r border-ink/[0.06] z-30 overflow-hidden">
 
       {/* ── Trip identity ─────────────────────────────── */}
       <div className="flex-shrink-0">
         {/* Cover photo strip */}
         {trip.cover_url && (
-          <div className="relative h-[88px] overflow-hidden">
+          <div className="relative h-[120px] overflow-hidden">
             <img src={trip.cover_url} alt={trip.title} className="w-full h-full object-cover" />
-            <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-black/20 to-transparent" />
+            <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/25 to-black/10" />
             <Link
               href="/trips"
               className="absolute top-3 left-3 inline-flex items-center gap-1 text-[11px] text-white/80 hover:text-white transition-colors"
@@ -49,13 +51,16 @@ export function TripSidebar({ trip, activeSection, onSectionChange, itinerary = 
               <ArrowLeft size={11} />
               Mis viajes
             </Link>
-            <div className="absolute bottom-2.5 left-3 right-3">
+            <div className="absolute bottom-3 left-3 right-3">
               <p className="text-[13px] font-bold text-white leading-snug line-clamp-1">{trip.title}</p>
               {cityList && (
                 <div className="flex items-center gap-1 mt-0.5">
                   <MapPin size={9} className="text-white/60" />
                   <p className="text-[10px] text-white/70 truncate">{cityList}</p>
                 </div>
+              )}
+              {dateRange && (
+                <p className="text-[9px] text-white/45 mt-0.5">{dateRange}</p>
               )}
             </div>
           </div>
@@ -79,7 +84,7 @@ export function TripSidebar({ trip, activeSection, onSectionChange, itinerary = 
 
         {/* ── Section nav ─────────────────────────────── */}
         <nav className="px-2 pt-2 pb-1 space-y-0.5">
-          {TRIP_SECTIONS.map(({ id, label, icon: Icon }) => (
+          {TRIP_SECTIONS.filter(s => !s.mobileOnly).map(({ id, label, icon: Icon }) => (
             <button
               key={id}
               onClick={() => onSectionChange(id)}
@@ -120,6 +125,11 @@ export function TripSidebar({ trip, activeSection, onSectionChange, itinerary = 
             </div>
           </div>
         )}
+      </div>
+
+      {/* ── Footer ─────────────────────────────────────────── */}
+      <div className="flex-shrink-0 px-2 pb-3 pt-2 border-t border-ink/[0.05]">
+        <ThemeToggle />
       </div>
     </aside>
   )
@@ -171,7 +181,7 @@ function DayTreeItem({ day, color, onSelect }: { day: DayWithPlaces; color: stri
 
 export function TripBottomNav({ activeSection, onSectionChange }: Omit<Props, 'trip' | 'itinerary'>) {
   return (
-    <div className="md:hidden fixed bottom-0 inset-x-0 z-20 bg-white border-t border-ink/[0.06] flex overflow-x-auto scrollbar-hide">
+    <div className="md:hidden fixed bottom-0 inset-x-0 z-20 bg-surface border-t border-ink/[0.06] flex overflow-x-auto scrollbar-hide">
       {TRIP_SECTIONS.map(({ id, label, icon: Icon }) => (
         <button
           key={id}

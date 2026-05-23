@@ -50,7 +50,7 @@ export function SegmentConnector({ mode, durationMin, onModeChange, mapsUrl, not
               className={cn(
                 'inline-flex items-center gap-1 px-2 py-[3px] rounded-full text-[10px] font-semibold transition-all',
                 mode === id
-                  ? 'bg-white text-ink shadow-sm'
+                  ? 'bg-surface text-ink shadow-sm'
                   : 'text-ink-faint/60 hover:text-ink-muted',
               )}
             >

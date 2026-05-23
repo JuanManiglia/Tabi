@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from 'next'
 import { Inter, Playfair_Display } from 'next/font/google'
 import { Toaster } from 'sonner'
+import { PwaRegister } from '@/components/PwaRegister'
 import './globals.css'
 
 const inter = Inter({
@@ -22,15 +23,35 @@ export const viewport: Viewport = {
 }
 
 export const metadata: Metadata = {
-  title: 'Tabi — Travel Planner',
-  description: 'Plan your trips. Wanderlog done right.',
+  title: 'Tabi — Planificador de viajes',
+  description: 'Planifica, organiza y comparte tus viajes en equipo. Itinerarios día a día, mapas y colaboración en tiempo real.',
   manifest: '/manifest.json',
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: 'default',
+    title: 'Tabi',
+  },
+  icons: {
+    icon: '/icon.svg',
+    apple: '/icon.svg',
+  },
+  openGraph: {
+    type: 'website',
+    title: 'Tabi — Planificador de viajes',
+    description: 'Planifica y comparte tus viajes en equipo. Itinerarios, mapas y presupuesto en un solo lugar.',
+    siteName: 'Tabi',
+  },
 }
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="es" className={`${inter.variable} ${playfair.variable}`}>
+    <html lang="es" className={`${inter.variable} ${playfair.variable}`} suppressHydrationWarning>
+      <head>
+        {/* Prevent flash of wrong theme */}
+        <script dangerouslySetInnerHTML={{ __html: `(function(){try{if(localStorage.getItem('tabi-theme')==='dark')document.documentElement.classList.add('dark')}catch(e){}})()` }} />
+      </head>
       <body className="font-sans antialiased">
+        <PwaRegister />
         {children}
         <Toaster
           position="bottom-right"
