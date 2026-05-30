@@ -46,17 +46,17 @@ export function TripCard({ trip, priority }: TripCardProps) {
   return (
     <Link href={`/trips/${trip.id}`} className="block group">
       <motion.article
-        whileHover={{ y: -3 }}
-        transition={{ duration: 0.2, ease: [0.4, 0, 0.2, 1] }}
-        className="relative rounded-2xl overflow-hidden shadow-card group-hover:shadow-card-hover transition-shadow duration-200"
+        whileHover={{ y: -4, transition: { duration: 0.22, ease: [0.23, 1, 0.32, 1] } }}
+        whileTap={{ scale: 0.97, transition: { duration: 0.1, ease: [0.4, 0, 0.2, 1] } }}
+        className="relative rounded-2xl overflow-hidden shadow-card group-hover:shadow-card-hover transition-shadow duration-250"
         style={{ aspectRatio: '4/5' }}
       >
         {/* Cover */}
         {trip.cover_url ? (
-          <motion.img
+          <img
             src={trip.cover_url}
             alt={trip.title}
-            className="absolute inset-0 w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.04]"
+            className="absolute inset-0 w-full h-full object-cover transition-transform duration-500 ease-[cubic-bezier(0.23,1,0.32,1)] group-hover:scale-[1.04]"
             loading={priority ? 'eager' : 'lazy'}
           />
         ) : (
@@ -85,18 +85,18 @@ export function TripCard({ trip, priority }: TripCardProps) {
         {/* Bottom info */}
         <div className="absolute inset-x-0 bottom-0 px-4 pb-4 pt-12">
           {duration && (
-            <p className="text-[10px] font-bold text-white/50 uppercase tracking-widest mb-1">
+            <p className="text-[10px] font-semibold text-white/40 uppercase tracking-[0.1em] mb-1">
               {duration} {duration === 1 ? 'día' : 'días'}
             </p>
           )}
 
-          <h3 className="font-display text-base font-bold text-white leading-snug line-clamp-2 mb-2">
+          <h3 className="font-display text-base font-bold text-white leading-snug line-clamp-2 mb-2.5">
             {trip.title}
           </h3>
 
-          <div className="space-y-0.5">
+          <div className="space-y-1">
             {cityList && (
-              <div className="flex items-center gap-1.5 text-white/60 text-[11px]">
+              <div className="flex items-center gap-1.5 text-white/65 text-[11px]">
                 <MapPin size={10} className="flex-shrink-0 text-brand-300" />
                 <span className="truncate">{cityList}</span>
               </div>

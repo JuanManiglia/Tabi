@@ -2,7 +2,7 @@
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { Map, User, Plus } from 'lucide-react'
-import { motion } from 'framer-motion'
+import { motion, AnimatePresence } from 'framer-motion'
 import { cn } from '@/lib/utils'
 import { useTripCreate } from '@/lib/context/TripCreateContext'
 
@@ -19,22 +19,34 @@ export default function BottomNav() {
     <motion.nav
       initial={{ y: 20, opacity: 0 }}
       animate={{ y: 0, opacity: 1 }}
-      transition={{ duration: 0.3, ease: [0.4, 0, 0.2, 1], delay: 0.1 }}
-      className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-surface border-t border-ink/[0.06]"
+      transition={{ duration: 0.35, ease: [0.23, 1, 0.32, 1], delay: 0.1 }}
+      className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-surface/95 backdrop-blur-md border-t border-ink/[0.06]"
       style={{ height: 64 }}
     >
       <div className="flex items-center justify-around h-full px-4">
-        <NavItem href={navItems[0].href} label={navItems[0].label} icon={navItems[0].icon} active={pathname.startsWith(navItems[0].href)} />
+        <NavItem
+          href={navItems[0].href}
+          label={navItems[0].label}
+          icon={navItems[0].icon}
+          active={pathname.startsWith(navItems[0].href)}
+        />
 
-        <button
+        {/* FAB — elevated above nav */}
+        <motion.button
           onClick={openCreateModal}
           aria-label="Crear viaje"
-          className="relative -top-5 flex items-center justify-center w-14 h-14 rounded-full bg-brand-400 text-white shadow-floating transition-transform duration-150 active:scale-95"
+          whileTap={{ scale: 0.92, transition: { duration: 0.1 } }}
+          className="relative -top-5 flex items-center justify-center w-14 h-14 rounded-full bg-brand-400 text-white shadow-floating transition-colors duration-150 hover:bg-brand-500"
         >
           <Plus size={24} strokeWidth={2.5} />
-        </button>
+        </motion.button>
 
-        <NavItem href={navItems[1].href} label={navItems[1].label} icon={navItems[1].icon} active={pathname.startsWith(navItems[1].href)} />
+        <NavItem
+          href={navItems[1].href}
+          label={navItems[1].label}
+          icon={navItems[1].icon}
+          active={pathname.startsWith(navItems[1].href)}
+        />
       </div>
     </motion.nav>
   )
@@ -45,11 +57,30 @@ function NavItem({ href, label, icon: Icon, active }: { href: string; label: str
     <Link
       href={href}
       className={cn(
-        'flex flex-col items-center gap-1 px-4 py-1 transition-colors',
+        'relative flex flex-col items-center gap-1 px-5 py-1.5 transition-colors duration-150',
         active ? 'text-brand-400' : 'text-ink-faint'
       )}
     >
-      <Icon size={22} />
+      {/* Active indicator dot */}
+      <AnimatePresence>
+        {active && (
+          <motion.span
+            layoutId="nav-indicator"
+            initial={{ opacity: 0, scale: 0.5 }}
+            animate={{ opacity: 1, scale: 1 }}
+            exit={{ opacity: 0, scale: 0.5 }}
+            transition={{ duration: 0.2, ease: [0.23, 1, 0.32, 1] }}
+            className="absolute -top-0.5 w-1 h-1 rounded-full bg-brand-400"
+          />
+        )}
+      </AnimatePresence>
+
+      <motion.span
+        animate={{ scale: active ? 1.05 : 1 }}
+        transition={{ duration: 0.2, ease: [0.23, 1, 0.32, 1] }}
+      >
+        <Icon size={22} strokeWidth={active ? 2.25 : 1.75} />
+      </motion.span>
       <span className="text-[10px] font-medium">{label}</span>
     </Link>
   )

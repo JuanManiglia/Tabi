@@ -33,21 +33,19 @@ export function HeroTrip({ trip }: { trip: TripWithStatus }) {
 
   return (
     <motion.div
-      initial={{ opacity: 0, y: 14 }}
+      initial={{ opacity: 0, y: 16 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.4, ease: [0.4, 0, 0.2, 1] }}
+      transition={{ duration: 0.5, ease: [0.23, 1, 0.32, 1] }}
     >
       <Link href={`/trips/${trip.id}`} className="block group">
         <div className="relative rounded-2xl overflow-hidden shadow-card group-hover:shadow-card-hover transition-shadow duration-250" style={{ minHeight: 280 }}>
 
           {/* Full-bleed photo */}
           {trip.cover_url ? (
-            <motion.img
+            <img
               src={trip.cover_url}
               alt={trip.title}
-              className="absolute inset-0 w-full h-full object-cover"
-              whileHover={{ scale: 1.03 }}
-              transition={{ duration: 0.6, ease: [0.4, 0, 0.2, 1] }}
+              className="absolute inset-0 w-full h-full object-cover transition-transform duration-700 ease-[cubic-bezier(0.23,1,0.32,1)] group-hover:scale-[1.03]"
             />
           ) : (
             <div className="absolute inset-0 bg-gradient-to-br from-brand-300 via-brand-400 to-brand-500" />

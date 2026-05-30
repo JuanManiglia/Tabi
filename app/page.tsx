@@ -48,14 +48,14 @@ export default async function Home() {
               <div className="flex flex-wrap gap-3">
                 <Link
                   href="/login"
-                  className="inline-flex items-center gap-2 bg-brand-400 hover:bg-brand-500 text-white font-semibold px-6 py-3 rounded-2xl text-base transition-colors shadow-[0_4px_14px_rgba(255,107,107,0.35)] hover:shadow-[0_4px_20px_rgba(255,107,107,0.5)]"
+                  className="inline-flex items-center gap-2 bg-brand-400 hover:bg-brand-500 active:scale-[0.97] text-white font-semibold px-6 py-3 rounded-2xl text-base transition-all duration-150 shadow-floating hover:shadow-[0_4px_20px_rgba(255,107,107,0.5)]"
                 >
                   Empezar gratis
                   <span aria-hidden="true">→</span>
                 </Link>
                 <Link
                   href="/templates"
-                  className="inline-flex items-center gap-2 bg-surface border border-ink/[0.12] text-ink font-semibold px-6 py-3 rounded-2xl text-base hover:bg-surface-subtle transition-colors"
+                  className="inline-flex items-center gap-2 bg-surface border border-ink/[0.12] text-ink font-semibold px-6 py-3 rounded-2xl text-base hover:bg-surface-subtle active:scale-[0.97] transition-all duration-150"
                 >
                   Ver plantillas
                 </Link>
@@ -113,16 +113,15 @@ export default async function Home() {
         <div className="pointer-events-none absolute -top-24 left-1/2 -translate-x-1/2 w-[600px] h-[300px] rounded-full bg-brand-400/[0.08] blur-3xl" />
 
         <div className="max-w-2xl mx-auto px-4 md:px-8 text-center relative">
-          <p className="text-xs font-semibold text-brand-400 uppercase tracking-widest mb-4">Empieza hoy</p>
           <h2 className="font-display text-display-lg md:text-display-xl text-ink font-bold mb-5">
             Tu próximo viaje<br />te está esperando
           </h2>
-          <p className="text-ink-muted text-lg mb-8">
+          <p className="text-ink-muted text-lg mb-8 max-w-md mx-auto">
             Crea tu cuenta gratis, sin tarjeta de crédito. Empieza a planificar en menos de 2 minutos.
           </p>
           <Link
             href="/login"
-            className="inline-flex items-center gap-2 bg-brand-400 hover:bg-brand-500 text-white font-semibold px-8 py-4 rounded-2xl text-lg transition-colors shadow-[0_4px_20px_rgba(255,107,107,0.35)] hover:shadow-[0_4px_28px_rgba(255,107,107,0.5)]"
+            className="inline-flex items-center gap-2 bg-brand-400 hover:bg-brand-500 active:scale-[0.97] text-white font-semibold px-8 py-4 rounded-2xl text-lg transition-all duration-150 shadow-floating hover:shadow-[0_4px_28px_rgba(255,107,107,0.5)]"
           >
             Crear cuenta gratis
             <span aria-hidden="true">→</span>

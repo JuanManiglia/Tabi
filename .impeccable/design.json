@@ -1,0 +1,143 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-05-30T00:00:00Z",
+  "title": "Design System: Tabi",
+  "extensions": {
+    "colorMeta": {
+      "brand-coral": {
+        "role": "primary",
+        "displayName": "Coral Vibrante",
+        "canonical": "oklch(69.8% 0.192 25)",
+        "tonalRamp": ["#490404","#851212","#a10d0d","#c30a0a","#e71111","#fa3333","#ff6b6b","#ff9d9d","#ffc5c5","#fff1f1"]
+      },
+      "surface-subtle": {
+        "role": "neutral",
+        "displayName": "Pergamino",
+        "canonical": "oklch(94.4% 0.009 75)",
+        "tonalRamp": ["#2a2520","#3d3830","#524c44","#6b6560","#857e77","#a09890","#c4beb8","#dedad6","#f1ede8","#fafafa"]
+      },
+      "ink-primary": {
+        "role": "neutral",
+        "displayName": "Carbón Cálido",
+        "canonical": "oklch(16.5% 0.012 50)",
+        "tonalRamp": ["#1a1714","#2e2b28","#42403d","#575451","#6b6560","#7f7b78","#a09890","#c4beb8","#dedad6","#f5f3f1"]
+      }
+    },
+    "typographyMeta": {
+      "display": { "displayName": "Display", "purpose": "Trip titles in hero cards, page title 'Mis viajes', user name in profile. Playfair Display only." },
+      "headline": { "displayName": "Headline", "purpose": "Trip names in grid cards, main section headings." },
+      "title": { "displayName": "Title", "purpose": "Section subheadings, tab labels, list item names." },
+      "body": { "displayName": "Body", "purpose": "Descriptions, notes, empty state copy. Max 65ch." },
+      "label": { "displayName": "Label", "purpose": "Status badges, stat chips, date/city metadata, counters. Never as a decorative section eyebrow." }
+    },
+    "shadows": [
+      { "name": "card", "value": "0 2px 8px rgba(26,23,20,0.06), 0 0 0 1px rgba(26,23,20,0.04)", "purpose": "Cards at rest. Ambient shadow + near-invisible 1px border." },
+      { "name": "card-hover", "value": "0 8px 24px rgba(26,23,20,0.12), 0 0 0 1px rgba(26,23,20,0.04)", "purpose": "Cards on hover. Evident elevation without drama." },
+      { "name": "floating", "value": "0 8px 32px rgba(255,107,107,0.35)", "purpose": "FAB and primary brand buttons only. Coral-tinted brand signature." },
+      { "name": "hero", "value": "0 20px 60px rgba(26,23,20,0.15)", "purpose": "Trip photo hero images. Wide diffusion, low opacity." },
+      { "name": "modal", "value": "0 24px 80px rgba(26,23,20,0.2)", "purpose": "Modal overlays and drawers." }
+    ],
+    "motion": [
+      { "name": "ease-standard", "value": "cubic-bezier(0.4, 0, 0.2, 1)", "purpose": "Default easing for all state transitions. No bounce, no elastic." },
+      { "name": "ease-spring", "value": "cubic-bezier(0.34, 1.56, 0.64, 1)", "purpose": "Reserved for FAB entrance only. Never for content transitions." },
+      { "name": "duration-state", "value": "150ms", "purpose": "Button hover, color transitions, simple state changes." },
+      { "name": "duration-transition", "value": "250ms", "purpose": "Card hover elevation, shadow transitions." },
+      { "name": "duration-entrance", "value": "350-400ms", "purpose": "Page entry, modal open, staggered list reveals." }
+    ],
+    "breakpoints": [
+      { "name": "mobile", "value": "0px", "purpose": "Bottom nav, single column, full-bleed cards." },
+      { "name": "md", "value": "768px", "purpose": "Sidebar appears (240px), bottom nav hidden, grid starts 2 columns." },
+      { "name": "lg", "value": "1024px", "purpose": "Grid 3 columns, hero trip full width." }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "The main action. Brand coral background, floating coral shadow.",
+      "html": "<button class=\"ds-btn-primary\">Empezar gratis</button>",
+      "css": ".ds-btn-primary { display: inline-flex; align-items: center; justify-content: center; background: #ff6b6b; color: #ffffff; font-family: Inter, system-ui, sans-serif; font-size: 0.875rem; font-weight: 600; padding: 10px 16px; border-radius: 12px; border: none; cursor: pointer; box-shadow: 0 8px 32px rgba(255,107,107,0.35); transition: background 150ms cubic-bezier(0.4,0,0.2,1), box-shadow 150ms cubic-bezier(0.4,0,0.2,1); } .ds-btn-primary:hover { background: #fa3333; box-shadow: 0 8px 36px rgba(255,107,107,0.5); } .ds-btn-primary:focus-visible { outline: 2px solid #ff6b6b; outline-offset: 2px; } .ds-btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }"
+    },
+    {
+      "name": "Secondary Button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Secondary action. White surface, subtle border, card shadow.",
+      "html": "<button class=\"ds-btn-secondary\">Ver plantillas</button>",
+      "css": ".ds-btn-secondary { display: inline-flex; align-items: center; justify-content: center; background: #ffffff; color: #1a1714; font-family: Inter, system-ui, sans-serif; font-size: 0.875rem; font-weight: 600; padding: 10px 16px; border-radius: 12px; border: 1px solid rgba(26,23,20,0.1); cursor: pointer; box-shadow: 0 2px 8px rgba(26,23,20,0.06); transition: background 150ms cubic-bezier(0.4,0,0.2,1), border-color 150ms cubic-bezier(0.4,0,0.2,1); } .ds-btn-secondary:hover { background: #f1ede8; border-color: rgba(26,23,20,0.2); } .ds-btn-secondary:focus-visible { outline: 2px solid #ff6b6b; outline-offset: 2px; }"
+    },
+    {
+      "name": "Text Input",
+      "kind": "input",
+      "refersTo": "input-default",
+      "description": "Standard text input. White surface, subtle border, coral focus ring.",
+      "html": "<div class=\"ds-input-wrap\"><label class=\"ds-input-label\" for=\"ds-demo-input\">Nombre del viaje</label><input class=\"ds-input\" id=\"ds-demo-input\" type=\"text\" placeholder=\"Ej: Verano en Japón\" /></div>",
+      "css": ".ds-input-wrap { display: flex; flex-direction: column; gap: 6px; } .ds-input-label { font-family: Inter, system-ui, sans-serif; font-size: 0.875rem; font-weight: 500; color: #1a1714; } .ds-input { width: 100%; padding: 12px 16px; background: #ffffff; color: #1a1714; font-family: Inter, system-ui, sans-serif; font-size: 0.875rem; border: 1px solid rgba(26,23,20,0.1); border-radius: 12px; outline: none; transition: border-color 150ms cubic-bezier(0.4,0,0.2,1), box-shadow 150ms cubic-bezier(0.4,0,0.2,1); } .ds-input::placeholder { color: #a09890; } .ds-input:focus { border-color: #ff6b6b; box-shadow: 0 0 0 3px rgba(255,107,107,0.2); }"
+    },
+    {
+      "name": "Trip Card",
+      "kind": "card",
+      "refersTo": "trip-card",
+      "description": "The core visual unit. Full-bleed photo, vignette, white text overlay.",
+      "html": "<a class=\"ds-trip-card\" href=\"#\"><div class=\"ds-trip-card-img\" style=\"background: linear-gradient(135deg,#ff9d9d,#ff6b6b,#fa3333)\"></div><div class=\"ds-trip-card-vignette\"></div><div class=\"ds-trip-card-badges\"><span class=\"ds-badge-status\">Planificando</span><span class=\"ds-badge-countdown\">12d</span></div><div class=\"ds-trip-card-body\"><p class=\"ds-trip-card-duration\">7 días</p><h3 class=\"ds-trip-card-title\">Tokio · Kioto · Osaka</h3><p class=\"ds-trip-card-meta\">15 jun — 22 jun 2025</p></div></a>",
+      "css": ".ds-trip-card { display: block; position: relative; border-radius: 16px; overflow: hidden; aspect-ratio: 4/5; text-decoration: none; box-shadow: 0 2px 8px rgba(26,23,20,0.06), 0 0 0 1px rgba(26,23,20,0.04); transition: box-shadow 250ms cubic-bezier(0.4,0,0.2,1), transform 200ms cubic-bezier(0.4,0,0.2,1); } .ds-trip-card:hover { box-shadow: 0 8px 24px rgba(26,23,20,0.12), 0 0 0 1px rgba(26,23,20,0.04); transform: translateY(-3px); } .ds-trip-card-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transition: transform 500ms cubic-bezier(0.4,0,0.2,1); } .ds-trip-card:hover .ds-trip-card-img { transform: scale(1.04); } .ds-trip-card-vignette { position: absolute; inset: 0; background: linear-gradient(to top, rgba(0,0,0,0.8) 0%, rgba(0,0,0,0.2) 50%, rgba(0,0,0,0.05) 100%); } .ds-trip-card-badges { position: absolute; top: 12px; left: 12px; right: 12px; display: flex; align-items: flex-start; justify-content: space-between; } .ds-badge-status { font-family: Inter, system-ui, sans-serif; font-size: 10px; font-weight: 700; padding: 4px 10px; border-radius: 9999px; background: rgba(14,165,233,0.9); color: #fff; } .ds-badge-countdown { font-family: Inter, system-ui, sans-serif; font-size: 11px; font-weight: 700; padding: 4px 10px; border-radius: 9999px; background: #ff6b6b; color: #fff; } .ds-trip-card-body { position: absolute; inset-x: 0; bottom: 0; padding: 48px 16px 16px; } .ds-trip-card-duration { font-family: Inter, system-ui, sans-serif; font-size: 10px; font-weight: 700; color: rgba(255,255,255,0.5); letter-spacing: 0.08em; text-transform: uppercase; margin-bottom: 4px; } .ds-trip-card-title { font-family: 'Playfair Display', Georgia, serif; font-size: 1rem; font-weight: 700; color: #fff; line-height: 1.3; margin-bottom: 8px; } .ds-trip-card-meta { font-family: Inter, system-ui, sans-serif; font-size: 11px; color: rgba(255,255,255,0.45); }"
+    },
+    {
+      "name": "Bottom Nav",
+      "kind": "nav",
+      "refersTo": "bottom-nav",
+      "description": "Mobile-only fixed bottom navigation with center FAB elevated above the bar.",
+      "html": "<nav class=\"ds-bottom-nav\"><a class=\"ds-nav-item ds-nav-active\" href=\"#\"><svg width=\"22\" height=\"22\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" viewBox=\"0 0 24 24\"><path d=\"M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7\"/></svg><span>Viajes</span></a><button class=\"ds-nav-fab\" aria-label=\"Crear viaje\"><svg width=\"24\" height=\"24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.5\" viewBox=\"0 0 24 24\"><path d=\"M12 5v14M5 12h14\"/></svg></button><a class=\"ds-nav-item\" href=\"#\"><svg width=\"22\" height=\"22\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" viewBox=\"0 0 24 24\"><path d=\"M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2M12 11a4 4 0 100-8 4 4 0 000 8z\"/></svg><span>Perfil</span></a></nav>",
+      "css": ".ds-bottom-nav { display: flex; align-items: center; justify-content: space-around; position: fixed; bottom: 0; left: 0; right: 0; height: 64px; background: #ffffff; border-top: 1px solid rgba(26,23,20,0.06); padding: 0 16px; z-index: 40; } .ds-nav-item { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 4px 16px; color: #a09890; text-decoration: none; font-family: Inter, system-ui, sans-serif; font-size: 10px; font-weight: 500; transition: color 150ms cubic-bezier(0.4,0,0.2,1); } .ds-nav-item.ds-nav-active { color: #ff6b6b; } .ds-nav-fab { position: relative; top: -20px; width: 56px; height: 56px; border-radius: 9999px; background: #ff6b6b; color: #fff; border: none; cursor: pointer; display: flex; align-items: center; justify-content: center; box-shadow: 0 8px 32px rgba(255,107,107,0.35); transition: transform 150ms cubic-bezier(0.4,0,0.2,1); } .ds-nav-fab:active { transform: scale(0.95); }"
+    },
+    {
+      "name": "Stat Pill",
+      "kind": "chip",
+      "refersTo": "button-ghost",
+      "description": "Mini stat display used in dashboard header. Icon + number + label inline.",
+      "html": "<div class=\"ds-stat-pill\"><svg width=\"12\" height=\"12\" fill=\"none\" stroke=\"#ff6b6b\" stroke-width=\"2\" viewBox=\"0 0 24 24\"><path d=\"M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7\"/></svg><span class=\"ds-stat-value\">4</span><span class=\"ds-stat-label\">viajes</span></div>",
+      "css": ".ds-stat-pill { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; background: #ffffff; border: 1px solid rgba(26,23,20,0.06); border-radius: 12px; box-shadow: 0 1px 3px rgba(26,23,20,0.05); } .ds-stat-value { font-family: Inter, system-ui, sans-serif; font-size: 0.875rem; font-weight: 600; color: #1a1714; } .ds-stat-label { font-family: Inter, system-ui, sans-serif; font-size: 0.75rem; color: #a09890; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "La Sala de Mapas",
+    "overview": "Tabi es la sala donde el grupo se sienta a soñar el próximo viaje. Hay mapas desplegados, listas de lugares, anticipación en el aire. El diseño traduce ese estado de ánimo: organizado y emocionante a la vez, con cada pantalla proyectando la ilusión del destino sin perder la claridad funcional que necesita un planificador real.\n\nLa paleta es cálida y contenida — coral como el color de un atardecer sobre el Mediterráneo, superficies casi-blancas con un toque de calidez paper, tipografía que alterna entre el serif de titulares de viaje y el sans sistemático de las listas.\n\nTabi rechaza el look de marketplace transaccional de Booking y Airbnb. Rechaza el directorio denso de TripAdvisor. Rechaza el exceso de imágenes sin estructura de Instagram.",
+    "keyCharacteristics": [
+      "Warm-neutral surfaces con tipografía serif display solo en jerarquía superior",
+      "Coral brand reservado para acciones primarias — nunca decorativo",
+      "Tarjetas de viaje con foto full-bleed son la unidad visual definitoria",
+      "Mobile-first: BottomNav fija con FAB elevado",
+      "Motion propositivo a 150-400ms con ease-out estándar"
+    ],
+    "rules": [
+      { "name": "The One Accent Rule", "body": "El coral (#ff6b6b) es el único acento cromático del sistema. Su rareza es su fuerza.", "section": "colors" },
+      { "name": "The Display Font Discipline Rule", "body": "Playfair Display es exclusivamente para nombres propios. Nunca en botones, labels, inputs ni datos.", "section": "typography" },
+      { "name": "The Scale Ceiling Rule", "body": "El heading de mayor tamaño en la app es 32px. Más de eso es landing page territory.", "section": "typography" },
+      { "name": "The Flat-By-Default Rule", "body": "Superficies planas en reposo. Sombras aparecen solo como respuesta a estado o posición en el stack.", "section": "elevation" },
+      { "name": "The Vignette Rule", "body": "Toda tarjeta con foto full-bleed lleva gradient vignette. Nunca texto directamente sobre foto.", "section": "components" },
+      { "name": "The FAB Elevation Rule", "body": "El FAB siempre flota visualmente sobre el BottomNav con relative -top-5. No lo aplanies.", "section": "components" }
+    ],
+    "dos": [
+      "Do usar Playfair Display solo para nombres de viajes, título de página y nombre de usuario.",
+      "Do aplicar el coral exclusivamente en botones primarios, FAB, BottomNav active y countdown badges.",
+      "Do aplicar shadow-floating (coral-tinted) solo al FAB y al botón primario.",
+      "Do respetar el vignette en toda tarjeta con foto.",
+      "Do respetar tamaños de toque ≥44×44px en todos los elementos interactivos móvil.",
+      "Do animar con ease [0.4, 0, 0.2, 1] a 150-250ms para estado, 300-400ms para entradas.",
+      "Do añadir prefers-reduced-motion con transition: none para todas las animaciones."
+    ],
+    "donts": [
+      "Don't usar azul corporativo, grids de precio ni sensación transaccional — no es Booking.com.",
+      "Don't crear directorios de reseñas con rating stars y listas densas — no es TripAdvisor.",
+      "Don't poner fotos de viaje como único contenido sin estructura — no es Instagram.",
+      "Don't usar Playfair Display en botones, labels, inputs ni datos.",
+      "Don't usar más de un acento cromático.",
+      "Don't usar background-clip: text con gradiente. Texto en color sólido siempre.",
+      "Don't usar border-left > 1px como stripe de color en cards o listas.",
+      "Don't poner eyebrow uppercase sobre cada sección.",
+      "Don't animar propiedades de layout CSS.",
+      "Don't usar bounce ni elastic en easing."
+    ]
+  }
+}
