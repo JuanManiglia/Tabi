@@ -153,14 +153,18 @@ export function PlaceItem({
             )}
           </div>
 
-          {/* Category + address */}
+          {/* Category + address (in-app focus, no external links) */}
           <p className="text-[12px] leading-tight">
             <span className="font-medium" style={{ color: dotColor }}>{config.label}</span>
             {place.address && (
-              <span className="text-ink-faint">
+              <button
+                type="button"
+                onClick={() => !overlay && onFocus?.(place)}
+                className="text-ink-faint hover:text-brand-400 transition-colors text-left"
+              >
                 <span className="text-ink-faint/40 mx-1.5">·</span>
                 <span className="line-clamp-1 inline">{place.address.split(',')[0]}</span>
-              </span>
+              </button>
             )}
           </p>
 

@@ -180,6 +180,19 @@ export function DayColumn({
                   accommodation={(checkOutDay ?? stayForDay)!}
                   dayColor={dayColor}
                   isCheckOut={!!checkOutDay}
+                  onFocus={loc => onPlaceFocus?.({
+                    id: `hotel-${(checkOutDay ?? stayForDay)!.id}`,
+                    trip_id: tripId,
+                    trip_day_id: day.id,
+                    title: loc.name,
+                    category: 'hotel',
+                    notes: null, address: (checkOutDay ?? stayForDay)!.address,
+                    start_time: null, end_time: null, duration_min: null,
+                    cost: null, is_shared: false, split_count: 1,
+                    segment_note: null,
+                    lat: loc.lat, lng: loc.lng, google_place_id: null, photo_url: null,
+                    sort_order: 0,
+                  })}
                 />
               </div>
             )}
@@ -195,11 +208,11 @@ export function DayColumn({
                         mode={segmentModes[segKey] ?? 'WALKING'}
                         durationMin={segmentDurations[segKey] ?? null}
                         onModeChange={mode => onSegmentModeChange(prevPlace.id, place.id, mode)}
-                        mapsUrl={buildMapsUrl(prevPlace, place, segmentModes[segKey] ?? 'WALKING')}
                         note={place.segment_note}
                         toPlaceId={place.id}
                         tripId={tripId}
                         accent={dayColor}
+                        onRouteFocus={() => onPlaceFocus?.(place)}
                       />
                     )}
                     <PlaceItem
@@ -413,17 +426,3 @@ function DayTitleEditor({
   )
 }
 
-const MAPS_TRAVEL_MODE: Record<TravelMode, string> = {
-  TRANSIT: 'transit', WALKING: 'walking', BICYCLING: 'bicycling', DRIVING: 'driving',
-}
-
-function buildMapsUrl(from: Place, to: Place, mode: TravelMode): string {
-  const origin = from.google_place_id ? `place_id:${from.google_place_id}` : from.address ?? `${from.lat},${from.lng}`
-  const dest   = to.google_place_id   ? `place_id:${to.google_place_id}`   : to.address   ?? `${to.lat},${to.lng}`
-  const params = new URLSearchParams({
-    api: '1', origin, destination: dest, travelmode: MAPS_TRAVEL_MODE[mode],
-    ...(from.google_place_id && { origin_place_id: from.google_place_id }),
-    ...(to.google_place_id   && { destination_place_id: to.google_place_id }),
-  })
-  return `https://www.google.com/maps/dir/?${params}`
-}

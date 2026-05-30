@@ -6,9 +6,13 @@ interface Props {
   accommodation: Accommodation
   dayColor: string
   isCheckOut?: boolean
+  onFocus?: (location: { lat: number; lng: number; name: string }) => void
 }
 
-export function HotelPinnedItem({ accommodation: a, isCheckOut }: Props) {
+export function HotelPinnedItem({ accommodation: a, isCheckOut, onFocus }: Props) {
+  const focus = () => {
+    if (a.lat && a.lng) onFocus?.({ lat: a.lat, lng: a.lng, name: a.name })
+  }
   const fmtDate = (d: string) =>
     new Date(d + 'T00:00:00').toLocaleDateString('es-ES', { day: 'numeric', month: 'short' })
 
@@ -28,7 +32,13 @@ export function HotelPinnedItem({ accommodation: a, isCheckOut }: Props) {
 
       <div className="flex-1 min-w-0 py-3 flex items-stretch gap-3 border-b border-ink/[0.06]">
         <div className="flex-1 min-w-0 flex flex-col gap-1 py-0.5">
-          <p className="text-[15px] font-semibold text-ink leading-tight line-clamp-2">{a.name}</p>
+          <button
+            type="button"
+            onClick={focus}
+            className="text-left text-[15px] font-semibold text-ink leading-tight line-clamp-2 hover:text-brand-400 transition-colors"
+          >
+            {a.name}
+          </button>
           <p className="text-[12px] leading-tight">
             <span className="font-medium text-blue-500 dark:text-blue-300">{isCheckOut ? 'Check-out' : 'Alojamiento'}</span>
             <span className="text-ink-faint">
@@ -38,21 +48,13 @@ export function HotelPinnedItem({ accommodation: a, isCheckOut }: Props) {
             </span>
           </p>
           {a.address && (
-            <p className="text-[11.5px] text-ink-muted truncate">
-              {a.lat && a.lng ? (
-                <a
-                  href={`https://www.google.com/maps/search/?api=1&query=${a.lat},${a.lng}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="hover:text-brand-400 transition-colors"
-                  onClick={e => e.stopPropagation()}
-                >
-                  {a.address}
-                </a>
-              ) : (
-                a.address
-              )}
-            </p>
+            <button
+              type="button"
+              onClick={focus}
+              className="text-left text-[11.5px] text-ink-muted truncate hover:text-brand-400 transition-colors"
+            >
+              {a.address}
+            </button>
           )}
           {a.notes && (
             <p className="text-[12px] text-ink-muted italic leading-snug line-clamp-2">{a.notes}</p>
@@ -61,7 +63,7 @@ export function HotelPinnedItem({ accommodation: a, isCheckOut }: Props) {
 
         <button
           type="button"
-          onClick={() => a.lat && a.lng && window.open(`https://www.google.com/maps/search/?api=1&query=${a.lat},${a.lng}`, '_blank')}
+          onClick={focus}
           className="flex-shrink-0 w-[104px] aspect-[4/3] rounded-xl overflow-hidden bg-surface-subtle self-start mt-0.5 transition-[transform] duration-200 active:scale-[0.98]"
           aria-label="Ver en el mapa"
         >

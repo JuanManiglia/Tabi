@@ -10,11 +10,11 @@ interface Props {
   mode: TravelMode
   durationMin: number | null
   onModeChange: (mode: TravelMode) => void
-  mapsUrl?: string
   note?: string | null
   toPlaceId?: string
   tripId?: string
   accent?: string
+  onRouteFocus?: () => void
 }
 
 const MODE_VERB: Record<TravelMode, string> = {
@@ -24,7 +24,7 @@ const MODE_VERB: Record<TravelMode, string> = {
   BICYCLING: 'en bici',
 }
 
-export function SegmentConnector({ mode, durationMin, onModeChange, mapsUrl, note, toPlaceId, tripId }: Props) {
+export function SegmentConnector({ mode, durationMin, onModeChange, note, toPlaceId, tripId, onRouteFocus }: Props) {
   const [editing,    setEditing]    = useState(false)
   const [noteValue,  setNoteValue]  = useState(note ?? '')
   const [saving,     setSaving]     = useState(false)
@@ -63,17 +63,15 @@ export function SegmentConnector({ mode, durationMin, onModeChange, mapsUrl, not
           )}
         </button>
 
-        {mapsUrl && (
+        {onRouteFocus && (
           <>
             <span className="text-ink-faint/30">·</span>
-            <a
-              href={mapsUrl}
-              target="_blank"
-              rel="noopener noreferrer"
+            <button
+              onClick={onRouteFocus}
               className="text-brand-400/70 hover:text-brand-400 transition-colors"
             >
-              Rutas
-            </a>
+              Ver ruta
+            </button>
           </>
         )}
 

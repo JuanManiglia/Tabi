@@ -48,6 +48,17 @@ export function TripDetailView({ trip, itinerary, initialStays, initialWishlist,
   const [items, setItems]                 = useState<PlaceMap>(() => buildMap(itinerary))
   const [tripCurrency, setTripCurrency]   = useState(trip.currency ?? 'EUR')
   const [sessionWishlist, setSessionWishlist] = useState<Place[]>([])
+  const focusKeyRef                       = useRef(0)
+  const [focusRequest, setFocusRequest]   = useState<{ place: Place; key: number } | null>(null)
+
+  const handlePlaceFocus = useCallback((place: Place) => {
+    if (!place.lat || !place.lng) return
+    setFocusRequest({ place, key: ++focusKeyRef.current })
+    // On mobile, switch to Map tab so the user actually sees the pan
+    if (typeof window !== 'undefined' && window.matchMedia('(max-width: 767px)').matches) {
+      setActiveSection('map')
+    }
+  }, [])
 
   const { isLive } = useRealtimeItinerary(trip.id, setItems)
 
@@ -107,6 +118,8 @@ export function TripDetailView({ trip, itinerary, initialStays, initialWishlist,
             wishlistPlaces={effectiveWishlist}
             onWishlistAdd={handleWishlistAdd}
             onPlaceAdded={handleMobilePlaceAdded}
+            focusRequest={focusRequest}
+            onPlaceFocus={handlePlaceFocus}
           />
         )}
 
@@ -127,6 +140,8 @@ export function TripDetailView({ trip, itinerary, initialStays, initialWishlist,
                 wishlistPlaces={effectiveWishlist}
                 onWishlistAdd={handleWishlistAdd}
                 isLive={isLive}
+                focusRequest={focusRequest}
+                onPlaceFocus={handlePlaceFocus}
               />
             )}
             {activeSection === 'notes' && (
@@ -211,13 +226,13 @@ interface ItineraryTabProps {
   wishlistPlaces: Place[]
   onWishlistAdd: (place: Place) => void
   isLive: boolean
+  focusRequest: { place: Place; key: number } | null
+  onPlaceFocus: (place: Place) => void
 }
 
-function ItineraryTab({ trip, itinerary, items, setItems, onExpenseChange, accommodations, wishlistPlaces, onWishlistAdd, isLive }: ItineraryTabProps) {
+function ItineraryTab({ trip, itinerary, items, setItems, onExpenseChange, accommodations, wishlistPlaces, onWishlistAdd, isLive, focusRequest, onPlaceFocus }: ItineraryTabProps) {
   const [segmentModes,     setSegmentModes]     = useState<Record<string, TravelMode>>({})
   const [segmentDurations, setSegmentDurations] = useState<Record<string, number | null>>({})
-  const focusKeyRef  = useRef(0)
-  const [focusRequest, setFocusRequest] = useState<{ place: Place; key: number } | null>(null)
 
   const handleSegmentModeChange = useCallback((fromId: string, toId: string, mode: TravelMode) => {
     setSegmentModes(prev => ({ ...prev, [`${fromId}-${toId}`]: mode }))
@@ -226,10 +241,6 @@ function ItineraryTab({ trip, itinerary, items, setItems, onExpenseChange, accom
 
   const handleDurationsComputed = useCallback((durations: Record<string, number>) => {
     setSegmentDurations(prev => ({ ...prev, ...durations }))
-  }, [])
-
-  const handlePlaceFocus = useCallback((place: Place) => {
-    setFocusRequest({ place, key: ++focusKeyRef.current })
   }, [])
 
   const daysForMap = useMemo<DayWithPlaces[]>(
@@ -279,7 +290,7 @@ function ItineraryTab({ trip, itinerary, items, setItems, onExpenseChange, accom
           segmentModes={segmentModes}
           segmentDurations={segmentDurations}
           onSegmentModeChange={handleSegmentModeChange}
-          onPlaceFocus={handlePlaceFocus}
+          onPlaceFocus={onPlaceFocus}
           onExpenseChange={onExpenseChange}
           accommodations={accommodations}
           wishlistPlaces={wishlistPlaces}
@@ -316,7 +327,7 @@ interface MobileMapProps {
   onPlaceAdded: (dayId: string, place: Place) => void
 }
 
-function MobileMapSection({ trip, itinerary, items, wishlistPlaces, onWishlistAdd, onPlaceAdded }: MobileMapProps) {
+function MobileMapSection({ trip, itinerary, items, wishlistPlaces, onWishlistAdd, onPlaceAdded, focusRequest, onPlaceFocus }: MobileMapProps & { focusRequest: { place: Place; key: number } | null; onPlaceFocus: (place: Place) => void }) {
   const daysForMap = useMemo(
     () => itinerary.map(d => ({ ...d, places: items[d.id] ?? [] })),
     [itinerary, items],
@@ -326,11 +337,6 @@ function MobileMapSection({ trip, itinerary, items, wishlistPlaces, onWishlistAd
     const dest = trip.destinations.find(d => d.lat && d.lng)
     return dest ? { lat: dest.lat!, lng: dest.lng! } : undefined
   }, [trip.destinations])
-
-  const [focusRequest, setFocusRequest] = useState<{ place: Place; key: number } | null>(null)
-  const handleFocus = useCallback((place: Place) => {
-    setFocusRequest({ place, key: Date.now() })
-  }, [])
 
   return (
     <div className="md:hidden fixed inset-0 z-10 top-0">
@@ -346,7 +352,7 @@ function MobileMapSection({ trip, itinerary, items, wishlistPlaces, onWishlistAd
         wishlistPlaces={wishlistPlaces}
         onWishlistAdd={onWishlistAdd}
       />
-      <MobileMapDaySheet days={daysForMap} onPlaceFocus={handleFocus} />
+      <MobileMapDaySheet days={daysForMap} onPlaceFocus={onPlaceFocus} />
     </div>
   )
 }
