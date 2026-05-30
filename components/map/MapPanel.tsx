@@ -12,7 +12,6 @@ import { addToWishlist } from '@/app/actions/wishlist'
 import { computeRoute, type PlaceLocation } from '@/app/actions/routes'
 import { categoryFromGoogleTypes } from '@/lib/trips/placeCategories'
 import { CATEGORY_CONFIG } from '@/components/itinerary/categoryConfig'
-import { TABI_DARK_MAP_STYLE, TABI_LIGHT_MAP_STYLE } from '@/lib/maps/mapStyles'
 import { useIsDark } from '@/lib/hooks/useIsDark'
 
 const API_KEY = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY!
@@ -81,7 +80,6 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
   })
   const [wishing, setWishing]    = useState(false)
   const isDark = useIsDark()
-  const mapStyles = isDark ? TABI_DARK_MAP_STYLE : TABI_LIGHT_MAP_STYLE
 
   const wished = selected
     ? (wishedIds.has(selected.googlePlaceId) || (wishlistPlaces?.some(w => w.google_place_id === selected.googlePlaceId) ?? false))
@@ -292,7 +290,8 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
       {/* Map */}
       <Map
         key={isDark ? 'dark' : 'light'}
-        styles={mapStyles}
+        mapId="DEMO_MAP_ID"
+        colorScheme={isDark ? 'DARK' : 'LIGHT'}
         defaultCenter={center}
         defaultZoom={12}
         gestureHandling="greedy"
