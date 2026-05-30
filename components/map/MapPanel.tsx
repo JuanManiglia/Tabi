@@ -2,14 +2,14 @@
 import { useState, useRef, useEffect, useCallback, useMemo } from 'react'
 import { APIProvider, Map, useMap, useMapsLibrary, type MapMouseEvent } from '@vis.gl/react-google-maps'
 import { motion, AnimatePresence } from 'framer-motion'
-import { Search, X, Plus, ChevronDown, Star, Phone, Globe, MapPin, Heart } from 'lucide-react'
+import { Search, X, Plus, ChevronDown, Star, Phone, Globe, MapPin, Heart, Bus } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { type DayWithPlaces, type Place, type PlaceCategory } from '@/lib/trips/places'
 import { type TravelMode, DAY_COLORS } from '@/lib/trips/routes'
 import { createPlace } from '@/app/actions/places'
 import { addToWishlist } from '@/app/actions/wishlist'
-import { computeRoute, type PlaceLocation } from '@/app/actions/routes'
+import { computeRoute, type PlaceLocation, type DirectionStep } from '@/app/actions/routes'
 import { categoryFromGoogleTypes } from '@/lib/trips/placeCategories'
 import { CATEGORY_CONFIG } from '@/components/itinerary/categoryConfig'
 import { useIsDark } from '@/lib/hooks/useIsDark'
@@ -42,6 +42,7 @@ interface Props {
   focusRequest?: { place: Place; key: number } | null
   segmentModes: Record<string, TravelMode>
   onDurationsComputed: (durations: Record<string, number>) => void
+  onTransitStepsComputed?: (steps: Record<string, DirectionStep[]>) => void
   wishlistPlaces?: Place[]
   onWishlistAdd?: (place: Place) => void
 }
@@ -68,7 +69,7 @@ export function MapPanel(props: Props) {
   )
 }
 
-function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focusRequest, segmentModes, onDurationsComputed, wishlistPlaces, onWishlistAdd }: Props) {
+function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focusRequest, segmentModes, onDurationsComputed, onTransitStepsComputed, wishlistPlaces, onWishlistAdd }: Props) {
   const [selected, setSelected]           = useState<SelectedPlace | null>(null)
   const [selectedDayId, setSelectedDayId] = useState<string>(days[0]?.id ?? '')
   const [adding, setAdding]               = useState(false)
@@ -79,6 +80,7 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
     return ids
   })
   const [wishing, setWishing]    = useState(false)
+  const [showTransit, setShowTransit] = useState(false)
   const isDark = useIsDark()
 
   const wished = selected
@@ -314,8 +316,10 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
             places={day.places}
             segmentModes={segmentModes}
             onDurationsComputed={onDurationsComputed}
+            onTransitStepsComputed={onTransitStepsComputed}
           />
         ))}
+        {showTransit && <TransitOverlay />}
         <UserLocationMarker />
         {wishlistPlaces?.filter(p => p.lat && p.lng).map(p => (
           <WishlistMarker key={p.id} place={p} onSelect={handleWishlistMarkerSelect} />
@@ -324,6 +328,21 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
           <SelectedMarker lat={selected.lat} lng={selected.lng} name={selected.name} />
         )}
       </Map>
+
+      {/* ── Transit toggle (floating, bottom-right) ────────────────────── */}
+      <button
+        onClick={() => setShowTransit(v => !v)}
+        title={showTransit ? 'Ocultar transporte público' : 'Mostrar transporte público'}
+        className={cn(
+          'absolute bottom-4 right-4 z-10 flex items-center gap-1.5 px-3 py-2 rounded-full text-[12px] font-medium shadow-card border transition-colors',
+          showTransit
+            ? 'bg-brand-400 text-white border-brand-400 hover:bg-brand-500'
+            : 'bg-surface text-ink-muted border-ink/[0.10] hover:text-ink',
+        )}
+      >
+        <Bus size={13} />
+        Transporte
+      </button>
 
       {/* ── Rich detail panel (slides in from right) ───────────────────── */}
       <AnimatePresence>
@@ -573,13 +592,25 @@ function PlaceSearchInput({ onSelect }: { onSelect: (p: SelectedPlace | null) =>
 
 // ─── Day route layer ──────────────────────────────────────────────────────────
 
-type RouteSegment = { path: google.maps.LatLngLiteral[]; durationMin: number | null; fallback: boolean }
+type RouteSegment = { path: google.maps.LatLngLiteral[]; durationMin: number | null; fallback: boolean; steps?: DirectionStep[] }
 
-function DayRouteLayer({ dayIndex, places, segmentModes, onDurationsComputed }: {
+function TransitOverlay() {
+  const map = useMap()
+  useEffect(() => {
+    if (!map) return
+    const layer = new google.maps.TransitLayer()
+    layer.setMap(map)
+    return () => { layer.setMap(null) }
+  }, [map])
+  return null
+}
+
+function DayRouteLayer({ dayIndex, places, segmentModes, onDurationsComputed, onTransitStepsComputed }: {
   dayIndex: number
   places: Place[]
   segmentModes: Record<string, TravelMode>
   onDurationsComputed: (durations: Record<string, number>) => void
+  onTransitStepsComputed?: (steps: Record<string, DirectionStep[]>) => void
 }) {
   const map = useMap()
   const [segments, setSegments]   = useState<RouteSegment[]>([])
@@ -605,7 +636,12 @@ function DayRouteLayer({ dayIndex, places, segmentModes, onDurationsComputed }: 
         const dest:   PlaceLocation = { lat: to.lat!,   lng: to.lng!,   googlePlaceId: to.google_place_id   }
 
         const result = await computeRoute(origin, dest, mode)
-        if (result) return { path: result.path as google.maps.LatLngLiteral[], durationMin: result.durationMin, fallback: false }
+        if (result) return {
+          path: result.path as google.maps.LatLngLiteral[],
+          durationMin: result.durationMin,
+          fallback: false,
+          steps: result.steps,
+        }
 
         // Preferred mode failed — use WALKING for a street-following fallback path
         const walk = mode !== 'WALKING' ? await computeRoute(origin, dest, 'WALKING') : null
@@ -622,15 +658,18 @@ function DayRouteLayer({ dayIndex, places, segmentModes, onDurationsComputed }: 
       setSegments(results)
       setComputing(false)
       const durations: Record<string, number> = {}
+      const transitSteps: Record<string, DirectionStep[]> = {}
       results.forEach((r, i) => {
-        if (!r.fallback && r.durationMin != null)
-          durations[`${ordered[i].id}-${ordered[i + 1].id}`] = r.durationMin
+        const key = `${ordered[i].id}-${ordered[i + 1].id}`
+        if (!r.fallback && r.durationMin != null) durations[key] = r.durationMin
+        if (r.steps) transitSteps[key] = r.steps
       })
       onDurationsComputed(durations)
+      if (Object.keys(transitSteps).length > 0) onTransitStepsComputed?.(transitSteps)
     })()
 
     return () => { cancelled = true; setComputing(false) }
-  }, [map, ordered, segmentModes, onDurationsComputed])
+  }, [map, ordered, segmentModes, onDurationsComputed, onTransitStepsComputed])
 
   return (
     <>

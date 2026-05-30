@@ -5,10 +5,12 @@ import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { type TravelMode, TRAVEL_MODE_CONFIG } from '@/lib/trips/routes'
 import { updateSegmentNote } from '@/app/actions/places'
+import { type DirectionStep } from '@/app/actions/routes'
 
 interface Props {
   mode: TravelMode
   durationMin: number | null
+  transitSteps?: DirectionStep[]
   onModeChange: (mode: TravelMode) => void
   note?: string | null
   toPlaceId?: string
@@ -24,12 +26,14 @@ const MODE_VERB: Record<TravelMode, string> = {
   BICYCLING: 'en bici',
 }
 
-export function SegmentConnector({ mode, durationMin, onModeChange, note, toPlaceId, tripId, onRouteFocus }: Props) {
+export function SegmentConnector({ mode, durationMin, transitSteps, onModeChange, note, toPlaceId, tripId, onRouteFocus }: Props) {
   const [editing,    setEditing]    = useState(false)
   const [noteValue,  setNoteValue]  = useState(note ?? '')
   const [saving,     setSaving]     = useState(false)
   const [pickerOpen, setPickerOpen] = useState(false)
-  const hasNote = noteValue.trim().length > 0
+  const [stepsOpen,  setStepsOpen]  = useState(false)
+  const hasNote    = noteValue.trim().length > 0
+  const hasTransit = mode === 'TRANSIT' && transitSteps && transitSteps.length > 0
 
   const saveNote = async () => {
     setEditing(false)
@@ -51,6 +55,7 @@ export function SegmentConnector({ mode, durationMin, onModeChange, note, toPlac
 
   return (
     <div className="pl-[52px] py-0.5 select-none relative group/seg">
+      {/* Compact row */}
       <div className="flex items-center gap-2 py-0.5 text-[11px] text-ink-faint/70">
         <button
           onClick={() => setPickerOpen(v => !v)}
@@ -75,17 +80,80 @@ export function SegmentConnector({ mode, durationMin, onModeChange, note, toPlac
           </>
         )}
 
+        {hasTransit && (
+          <>
+            <span className="text-ink-faint/30">·</span>
+            <button
+              onClick={() => setStepsOpen(v => !v)}
+              className="inline-flex items-center gap-0.5 text-ink-muted hover:text-ink transition-colors font-medium"
+            >
+              {stepsOpen ? 'Ocultar' : 'Detalles'}
+              <ChevronDown size={10} className={cn('transition-transform', stepsOpen && 'rotate-180')} />
+            </button>
+          </>
+        )}
+
         {toPlaceId && tripId && !hasNote && !editing && (
           <button
             onClick={() => setEditing(true)}
             title="Añadir nota"
-            className="ml-1 opacity-0 group-hover/seg:opacity-100 transition-opacity text-ink-faint/40 hover:text-ink-muted"
+            className="ml-auto opacity-0 group-hover/seg:opacity-100 transition-opacity text-ink-faint/40 hover:text-ink-muted"
           >
             <MessageSquare size={10} />
           </button>
         )}
       </div>
 
+      {/* Transit details panel */}
+      {hasTransit && stepsOpen && (
+        <div className="mt-1.5 mb-1 rounded-xl bg-surface-subtle/60 border border-ink/[0.06] overflow-hidden">
+          <ol className="divide-y divide-ink/[0.05]">
+            {transitSteps!.map((step, i) => (
+              <li key={i} className="px-3 py-2 flex items-start gap-2.5">
+                {step.kind === 'transit' ? (
+                  <>
+                    <span className="flex-shrink-0 mt-0.5 inline-flex items-center justify-center min-w-[28px] h-5 px-1.5 rounded text-[10.5px] font-bold text-white bg-brand-400">
+                      {step.line || '·'}
+                    </span>
+                    <div className="flex-1 min-w-0">
+                      <p className="text-[12px] text-ink leading-snug">
+                        <span className="font-medium">{step.vehicleType}</span>
+                        {step.headsign && <span className="text-ink-faint"> → {step.headsign}</span>}
+                      </p>
+                      <p className="text-[11px] text-ink-muted leading-snug mt-0.5">
+                        Sube en <span className="text-ink">{step.departureStop}</span>
+                        {step.departureTime && <span className="text-ink-faint"> · {step.departureTime}</span>}
+                      </p>
+                      <p className="text-[11px] text-ink-muted leading-snug">
+                        Baja en <span className="text-ink">{step.arrivalStop}</span>
+                        {step.arrivalTime && <span className="text-ink-faint"> · {step.arrivalTime}</span>}
+                      </p>
+                      <p className="text-[10.5px] text-ink-faint/70 mt-0.5">
+                        {step.numStops} {step.numStops === 1 ? 'parada' : 'paradas'}
+                        {step.agency && <> · {step.agency}</>}
+                      </p>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <span className="flex-shrink-0 mt-0.5 inline-flex items-center justify-center w-7 h-5 rounded text-[10.5px] font-medium text-ink-muted bg-ink/[0.06]">
+                      🚶
+                    </span>
+                    <div className="flex-1 min-w-0">
+                      <p className="text-[12px] text-ink-muted leading-snug">{step.instruction}</p>
+                      <p className="text-[10.5px] text-ink-faint/70 mt-0.5 tabular-nums">
+                        {step.durationMin} min{step.distanceM > 0 && ` · ${(step.distanceM / 1000).toFixed(1)} km`}
+                      </p>
+                    </div>
+                  </>
+                )}
+              </li>
+            ))}
+          </ol>
+        </div>
+      )}
+
+      {/* Mode picker */}
       {pickerOpen && (
         <div className="absolute z-20 mt-0.5 ml-0 flex items-center gap-0.5 bg-surface rounded-full px-1 py-0.5 border border-ink/[0.08] shadow-card">
           {TRAVEL_MODE_CONFIG.map(({ id, icon: Icon, label, shortLabel }) => (
@@ -104,18 +172,17 @@ export function SegmentConnector({ mode, durationMin, onModeChange, note, toPlac
               <span className="tracking-tight">{shortLabel}</span>
             </button>
           ))}
-          {pickerOpen && (
-            <button
-              onClick={() => setPickerOpen(false)}
-              className="px-1 text-ink-faint/40 hover:text-ink-muted"
-              aria-label="Cerrar"
-            >
-              <ChevronDown size={10} className="rotate-180" />
-            </button>
-          )}
+          <button
+            onClick={() => setPickerOpen(false)}
+            className="px-1 text-ink-faint/40 hover:text-ink-muted"
+            aria-label="Cerrar"
+          >
+            <ChevronDown size={10} className="rotate-180" />
+          </button>
         </div>
       )}
 
+      {/* Note editor */}
       {(hasNote || editing) && (
         <div className="mt-1">
           {editing ? (

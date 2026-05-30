@@ -21,6 +21,7 @@ import { ItineraryBoard, buildMap, type PlaceMap } from '@/components/itinerary/
 import { MapPanel } from '@/components/map/MapPanel'
 import { MobileMapDaySheet } from '@/components/map/MobileMapDaySheet'
 import { type TravelMode } from '@/lib/trips/routes'
+import { type DirectionStep } from '@/app/actions/routes'
 import { CurrencyContext } from '@/lib/context/CurrencyContext'
 import { CollaboratorsSection } from './CollaboratorsSection'
 import { cn } from '@/lib/utils'
@@ -233,6 +234,7 @@ interface ItineraryTabProps {
 function ItineraryTab({ trip, itinerary, items, setItems, onExpenseChange, accommodations, wishlistPlaces, onWishlistAdd, isLive, focusRequest, onPlaceFocus }: ItineraryTabProps) {
   const [segmentModes,     setSegmentModes]     = useState<Record<string, TravelMode>>({})
   const [segmentDurations, setSegmentDurations] = useState<Record<string, number | null>>({})
+  const [segmentTransit,   setSegmentTransit]   = useState<Record<string, DirectionStep[]>>({})
 
   const handleSegmentModeChange = useCallback((fromId: string, toId: string, mode: TravelMode) => {
     setSegmentModes(prev => ({ ...prev, [`${fromId}-${toId}`]: mode }))
@@ -241,6 +243,10 @@ function ItineraryTab({ trip, itinerary, items, setItems, onExpenseChange, accom
 
   const handleDurationsComputed = useCallback((durations: Record<string, number>) => {
     setSegmentDurations(prev => ({ ...prev, ...durations }))
+  }, [])
+
+  const handleTransitStepsComputed = useCallback((steps: Record<string, DirectionStep[]>) => {
+    setSegmentTransit(prev => ({ ...prev, ...steps }))
   }, [])
 
   const daysForMap = useMemo<DayWithPlaces[]>(
@@ -289,6 +295,7 @@ function ItineraryTab({ trip, itinerary, items, setItems, onExpenseChange, accom
           setItems={setItems}
           segmentModes={segmentModes}
           segmentDurations={segmentDurations}
+          segmentTransit={segmentTransit}
           onSegmentModeChange={handleSegmentModeChange}
           onPlaceFocus={onPlaceFocus}
           onExpenseChange={onExpenseChange}
@@ -308,6 +315,7 @@ function ItineraryTab({ trip, itinerary, items, setItems, onExpenseChange, accom
           focusRequest={focusRequest}
           segmentModes={segmentModes}
           onDurationsComputed={handleDurationsComputed}
+          onTransitStepsComputed={handleTransitStepsComputed}
           wishlistPlaces={wishlistPlaces}
           onWishlistAdd={onWishlistAdd}
         />

@@ -42,6 +42,7 @@ interface Props {
   setItems: React.Dispatch<React.SetStateAction<PlaceMap>>
   segmentModes: Record<string, TravelMode>
   segmentDurations: Record<string, number | null>
+  segmentTransit?: Record<string, import('@/app/actions/routes').DirectionStep[]>
   onSegmentModeChange: (fromId: string, toId: string, mode: TravelMode) => void
   onPlaceFocus?: (place: Place) => void
   onExpenseChange?: (placeId: string, cost: number | null, isShared: boolean, splitCount: number) => void
@@ -49,7 +50,7 @@ interface Props {
   wishlistPlaces?: Place[]
 }
 
-export function ItineraryBoard({ days, tripId, tripTitle, destination, items, setItems, segmentModes, segmentDurations, onSegmentModeChange, onPlaceFocus, onExpenseChange, accommodations, wishlistPlaces }: Props) {
+export function ItineraryBoard({ days, tripId, tripTitle, destination, items, setItems, segmentModes, segmentDurations, segmentTransit, onSegmentModeChange, onPlaceFocus, onExpenseChange, accommodations, wishlistPlaces }: Props) {
   const handlePlaceDeleted = useCallback((dayId: string, placeId: string) => {
     setItems(prev => ({ ...prev, [dayId]: (prev[dayId] ?? []).filter(p => p.id !== placeId) }))
   }, [setItems])
@@ -154,6 +155,7 @@ export function ItineraryBoard({ days, tripId, tripTitle, destination, items, se
             destination={destination}
             segmentModes={segmentModes}
             segmentDurations={segmentDurations}
+            segmentTransit={segmentTransit}
             onPlaceAdded={handlePlaceAdded}
             onPlaceDeleted={handlePlaceDeleted}
             onSegmentModeChange={onSegmentModeChange}

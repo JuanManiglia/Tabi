@@ -26,6 +26,7 @@ interface Props {
   destination: string
   segmentModes: Record<string, TravelMode>
   segmentDurations: Record<string, number | null>
+  segmentTransit?: Record<string, import('@/app/actions/routes').DirectionStep[]>
   onPlaceAdded: (dayId: string, place: Place) => void
   onPlaceDeleted: (dayId: string, placeId: string) => void
   onSegmentModeChange: (fromId: string, toId: string, mode: TravelMode) => void
@@ -38,7 +39,7 @@ interface Props {
 
 export function DayColumn({
   day, dayIndex, places, tripId, tripTitle, destination,
-  segmentModes, segmentDurations,
+  segmentModes, segmentDurations, segmentTransit,
   onPlaceAdded, onPlaceDeleted, onSegmentModeChange, onPlaceFocus, onExpenseChange,
   accommodations, wishlistPlaces, allTripPlaces,
 }: Props) {
@@ -207,6 +208,7 @@ export function DayColumn({
                       <SegmentConnector
                         mode={segmentModes[segKey] ?? 'WALKING'}
                         durationMin={segmentDurations[segKey] ?? null}
+                        transitSteps={segmentTransit?.[segKey]}
                         onModeChange={mode => onSegmentModeChange(prevPlace.id, place.id, mode)}
                         note={place.segment_note}
                         toPlaceId={place.id}

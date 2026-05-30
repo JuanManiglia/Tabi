@@ -4,7 +4,41 @@ const API_KEY = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY!
 
 type LatLng = { lat: number; lng: number }
 export type PlaceLocation = { lat: number; lng: number; googlePlaceId?: string | null }
-export type RouteResult = { path: LatLng[]; durationMin: number }
+
+export type TransitStep = {
+  /** Short line name shown on the vehicle, e.g. "L1", "M6", "120" */
+  line: string
+  /** "Bus", "Metro", "Tren", "Tranvía"... */
+  vehicleType: string
+  /** "RENFE", "Metro de Madrid"... */
+  agency?: string
+  departureStop: string
+  arrivalStop: string
+  /** "08:32" */
+  departureTime?: string
+  /** "08:51" */
+  arrivalTime?: string
+  numStops: number
+  /** Per-step Google instructions, plain text */
+  headsign?: string
+}
+
+export type WalkStep = {
+  kind: 'walk'
+  distanceM: number
+  durationMin: number
+  /** Plain-text instruction, e.g. "Camina hasta Plaza Mayor" */
+  instruction: string
+}
+
+export type DirectionStep = WalkStep | (TransitStep & { kind: 'transit'; distanceM: number; durationMin: number })
+
+export type RouteResult = {
+  path: LatLng[]
+  durationMin: number
+  /** Only populated when mode === 'TRANSIT' */
+  steps?: DirectionStep[]
+}
 
 // Use place_id when available — Google snaps to the correct transit stop
 function locationParam(loc: PlaceLocation): string {
@@ -49,7 +83,43 @@ export async function computeRoute(
   }
   if (path.length < 2) path.push(...decodePolyline(data.routes[0].overview_polyline.points))
 
-  return { path, durationMin: Math.round(leg.duration.value / 60) }
+  const result: RouteResult = { path, durationMin: Math.round(leg.duration.value / 60) }
+
+  if (mode === 'TRANSIT') {
+    result.steps = (leg.steps as DirectionsStep[]).map(step => {
+      const distanceM   = step.distance?.value ?? 0
+      const durationMin = Math.round((step.duration?.value ?? 0) / 60)
+      if (step.travel_mode === 'TRANSIT' && step.transit_details) {
+        const td = step.transit_details
+        return {
+          kind: 'transit',
+          line:          td.line?.short_name || td.line?.name || '',
+          vehicleType:   td.line?.vehicle?.name || td.line?.vehicle?.type || 'Transporte',
+          agency:        td.line?.agencies?.[0]?.name,
+          departureStop: td.departure_stop?.name ?? '',
+          arrivalStop:   td.arrival_stop?.name ?? '',
+          departureTime: td.departure_time?.text,
+          arrivalTime:   td.arrival_time?.text,
+          numStops:      td.num_stops ?? 0,
+          headsign:      td.headsign,
+          distanceM,
+          durationMin,
+        }
+      }
+      return {
+        kind: 'walk',
+        distanceM,
+        durationMin,
+        instruction: stripHtml(step.html_instructions ?? 'Camina'),
+      }
+    })
+  }
+
+  return result
+}
+
+function stripHtml(html: string): string {
+  return html.replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').trim()
 }
 
 // ─── Polyline decoder ─────────────────────────────────────────────────────────
@@ -72,4 +142,22 @@ function decodePolyline(encoded: string): LatLng[] {
 interface DirectionsStep {
   polyline: { points: string }
   steps?: DirectionsStep[]
+  travel_mode?: 'WALKING' | 'BICYCLING' | 'DRIVING' | 'TRANSIT'
+  html_instructions?: string
+  distance?: { value: number; text: string }
+  duration?: { value: number; text: string }
+  transit_details?: {
+    line?: {
+      short_name?: string
+      name?: string
+      vehicle?: { name?: string; type?: string }
+      agencies?: Array<{ name: string }>
+    }
+    departure_stop?: { name: string }
+    arrival_stop?:   { name: string }
+    departure_time?: { text: string; value: number }
+    arrival_time?:   { text: string; value: number }
+    num_stops?: number
+    headsign?: string
+  }
 }
