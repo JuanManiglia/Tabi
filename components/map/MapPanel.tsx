@@ -290,7 +290,11 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
       {/* Map */}
       <Map
         key={isDark ? 'dark' : 'light'}
-        mapId="DEMO_MAP_ID"
+        mapId={
+          isDark
+            ? (process.env.NEXT_PUBLIC_GOOGLE_MAP_ID_DARK ?? 'DEMO_MAP_ID')
+            : (process.env.NEXT_PUBLIC_GOOGLE_MAP_ID_LIGHT ?? 'DEMO_MAP_ID')
+        }
         colorScheme={isDark ? 'DARK' : 'LIGHT'}
         defaultCenter={center}
         defaultZoom={12}
