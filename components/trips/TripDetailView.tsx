@@ -19,6 +19,7 @@ import { type DiaryEntry } from '@/lib/trips/diary'
 import { type Collaborator } from '@/lib/trips/collaborators'
 import { ItineraryBoard, buildMap, type PlaceMap } from '@/components/itinerary/ItineraryBoard'
 import { MapPanel } from '@/components/map/MapPanel'
+import { MobileMapDaySheet } from '@/components/map/MobileMapDaySheet'
 import { type TravelMode } from '@/lib/trips/routes'
 import { CurrencyContext } from '@/lib/context/CurrencyContext'
 import { CollaboratorsSection } from './CollaboratorsSection'
@@ -326,6 +327,11 @@ function MobileMapSection({ trip, itinerary, items, wishlistPlaces, onWishlistAd
     return dest ? { lat: dest.lat!, lng: dest.lng! } : undefined
   }, [trip.destinations])
 
+  const [focusRequest, setFocusRequest] = useState<{ place: Place; key: number } | null>(null)
+  const handleFocus = useCallback((place: Place) => {
+    setFocusRequest({ place, key: Date.now() })
+  }, [])
+
   return (
     <div className="md:hidden fixed inset-0 z-10 top-0">
       <MapPanel
@@ -334,11 +340,13 @@ function MobileMapSection({ trip, itinerary, items, wishlistPlaces, onWishlistAd
         places={allPlaces}
         defaultCenter={defaultCenter}
         onPlaceAdded={onPlaceAdded}
+        focusRequest={focusRequest}
         segmentModes={{}}
         onDurationsComputed={() => {}}
         wishlistPlaces={wishlistPlaces}
         onWishlistAdd={onWishlistAdd}
       />
+      <MobileMapDaySheet days={daysForMap} onPlaceFocus={handleFocus} />
     </div>
   )
 }

@@ -53,6 +53,10 @@ next-env.d.ts
 # Pencil-generated AI images (regenerated on demand)
 images/generated-*.png
 
+# Root-level debug screenshots (referenced in chats, not project assets)
+/[0-9]*.png
+/image*.png
+
 # Android
 *.jks
 *.keystore

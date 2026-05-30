@@ -12,13 +12,13 @@ export type TripSection = 'itinerary' | 'notes' | 'stays' | 'flights' | 'wishlis
 
 export const TRIP_SECTIONS: Array<{ id: TripSection; label: string; icon: React.ElementType; mobileOnly?: boolean }> = [
   { id: 'itinerary', label: 'Itinerario',      icon: Calendar  },
+  { id: 'map',       label: 'Mapa',            icon: Map,       mobileOnly: true },
   { id: 'notes',     label: 'Notas',           icon: BookOpen  },
   { id: 'stays',     label: 'Hospedaje',       icon: BedDouble },
   { id: 'flights',   label: 'Vuelos',          icon: Plane     },
   { id: 'wishlist',  label: 'Lista de deseos', icon: Heart     },
   { id: 'budget',    label: 'Presupuesto',     icon: Wallet    },
   { id: 'people',    label: 'Colaboradores',   icon: Users     },
-  { id: 'map',       label: 'Mapa',            icon: Map,       mobileOnly: true },
 ]
 
 interface Props {
@@ -104,7 +104,7 @@ export function TripSidebar({ trip, activeSection, onSectionChange, itinerary = 
         {/* ── Itinerary tree ─────────────────────────── */}
         {itinerary.length > 0 && (
           <div className="mt-2 border-t border-ink/[0.05]">
-            <p className="px-4 pt-3 pb-1.5 text-[10px] font-bold uppercase tracking-widest text-ink-faint">
+            <p className="px-4 pt-3 pb-1.5 text-[11px] font-semibold text-ink-faint">
               Días
             </p>
             <div className="px-2 pb-3 space-y-0.5">

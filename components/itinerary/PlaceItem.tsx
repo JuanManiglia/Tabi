@@ -2,7 +2,7 @@
 import { useState, useRef } from 'react'
 import { useSortable } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
-import { GripVertical, Trash2, Clock, MapPin } from 'lucide-react'
+import { GripVertical, Trash2, Clock } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { type Place } from '@/lib/trips/places'
@@ -31,7 +31,7 @@ const fmtDuration = (min: number) =>
     : `${min} min`
 
 export function PlaceItem({
-  place, tripId, overlay, orderNumber, dayColor,
+  place, tripId, overlay, orderNumber,
   onFocus, onDelete, onExpenseChange,
 }: PlaceItemProps) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: place.id })
@@ -51,7 +51,7 @@ export function PlaceItem({
   const style       = { transform: CSS.Transform.toString(transform), transition }
   const config      = CATEGORY_CONFIG[place.category]
   const Icon        = config.icon
-  const accent      = dayColor ?? '#ff6b6b'
+  const dotColor    = config.dot
 
   const handleDelete = async () => {
     try { await deletePlace(place.id, tripId); onDelete?.(place.id) }
@@ -87,87 +87,45 @@ export function PlaceItem({
     } finally { setSavingExpense(false) }
   }
 
+  const timeLabel = place.start_time
+    ? place.start_time.slice(0, 5) + (place.end_time ? ` – ${place.end_time.slice(0, 5)}` : '')
+    : null
+  const durLabel  = place.duration_min ? fmtDuration(place.duration_min) : null
+
   return (
     <div
       ref={setNodeRef}
       style={style}
-      className={cn('flex items-start gap-3', isDragging && !overlay && 'opacity-40')}
+      className={cn('flex items-stretch gap-3 group', isDragging && !overlay && 'opacity-40')}
     >
-      {/* ── Timeline dot ── */}
-      <div className="flex-shrink-0 pt-3 flex flex-col items-center">
+      {/* Numbered category badge (sits on timeline rail) */}
+      <div className="flex-shrink-0 pt-2.5">
         <div
-          className="relative z-10 w-8 h-8 rounded-full flex items-center justify-center shadow-sm ring-[3px] ring-surface"
-          style={{ background: accent }}
+          className="relative z-10 w-10 h-10 rounded-full flex items-center justify-center ring-[3px] ring-surface shadow-sm"
+          style={{ background: dotColor }}
         >
-          <span className="text-[11px] font-bold text-white leading-none">{orderNumber ?? '·'}</span>
+          {orderNumber != null ? (
+            <span className="text-[14px] font-bold text-white leading-none tabular-nums">{orderNumber}</span>
+          ) : (
+            <Icon size={16} className="text-white" strokeWidth={2.4} />
+          )}
         </div>
       </div>
 
-      {/* ── Card ── */}
-      <div
-        className={cn(
-          'flex-1 min-w-0 bg-surface rounded-2xl overflow-hidden group transition-shadow duration-200',
-          overlay ? 'shadow-modal rotate-1 cursor-grabbing' : 'shadow-sm hover:shadow-md border border-ink/[0.07]',
-        )}
-      >
-        <div className="flex min-h-[100px]">
+      {/* Row body */}
+      <div className={cn(
+        'flex-1 min-w-0 py-3 flex items-stretch gap-3 border-b border-ink/[0.06]',
+        overlay && 'bg-surface rounded-2xl px-3 border border-ink/[0.10] shadow-modal rotate-1 cursor-grabbing',
+      )}>
 
-          {/* ── Left: photo strip ── */}
-          {place.photo_url ? (
-            <div className="flex-shrink-0 w-[108px] relative overflow-hidden">
-              <img
-                src={place.photo_url}
-                alt={place.title}
-                className="absolute inset-0 w-full h-full object-cover"
-                loading="lazy"
-              />
-              {/* subtle gradient over photo for readability */}
-              <div className="absolute inset-0 bg-gradient-to-r from-black/10 to-transparent" />
-            </div>
-          ) : (
-            /* Color accent bar when no photo */
-            <div
-              className="flex-shrink-0 w-1.5 self-stretch"
-              style={{ background: accent }}
-            />
-          )}
+        {/* Content */}
+        <div className="flex-1 min-w-0 flex flex-col gap-1 py-0.5">
 
-          {/* ── Right: content ── */}
-          <div className="flex-1 min-w-0 px-3.5 py-3 flex flex-col gap-1">
-
-            {/* Row 1: category chip + actions */}
-            <div className="flex items-center justify-between gap-2">
-              <span className={cn(
-                'inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full',
-                config.bg, config.text,
-              )}>
-                <Icon size={9} />
-                {config.label}
-              </span>
-
-              {/* Actions */}
-              <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
-                <button
-                  {...attributes} {...listeners}
-                  className="p-1 rounded-lg text-ink-faint hover:text-ink hover:bg-surface-subtle cursor-grab active:cursor-grabbing touch-none"
-                >
-                  <GripVertical size={13} />
-                </button>
-                {!overlay && (
-                  <button
-                    onClick={handleDelete}
-                    className="p-1 rounded-lg text-ink-faint hover:text-red-500 hover:bg-red-50 transition-colors"
-                  >
-                    <Trash2 size={13} />
-                  </button>
-                )}
-              </div>
-            </div>
-
-            {/* Row 2: title */}
+          {/* Title + actions */}
+          <div className="flex items-start justify-between gap-2">
             <p
               className={cn(
-                'text-[14px] font-bold text-ink leading-snug',
+                'text-[15px] font-semibold text-ink leading-tight line-clamp-2',
                 !overlay && onFocus && 'cursor-pointer hover:text-brand-400 transition-colors',
               )}
               onClick={() => !overlay && onFocus?.(place)}
@@ -175,100 +133,127 @@ export function PlaceItem({
               {place.title}
             </p>
 
-            {/* Row 3: address */}
-            {place.address && (
-              <div className="flex items-center gap-1">
-                <MapPin size={10} className="text-ink-faint flex-shrink-0" />
-                {place.google_place_id ? (
-                  <a
-                    href={`https://www.google.com/maps/place/?q=place_id:${place.google_place_id}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="text-[11px] text-ink-faint truncate hover:text-brand-400 transition-colors"
-                    onClick={e => e.stopPropagation()}
-                  >
-                    {place.address}
-                  </a>
-                ) : (
-                  <p className="text-[11px] text-ink-faint truncate">{place.address}</p>
-                )}
-              </div>
-            )}
-
-            {/* Row 4: time + duration */}
-            {(place.start_time || place.duration_min) && (
-              <div className="flex items-center gap-2 flex-wrap">
-                {place.start_time && (
-                  <div className="flex items-center gap-1">
-                    <Clock size={10} className="text-ink-faint" />
-                    <span className="text-[11px] text-ink-faint">
-                      {place.start_time.slice(0, 5)}
-                      {place.end_time && ` — ${place.end_time.slice(0, 5)}`}
-                    </span>
-                  </div>
-                )}
-                {place.duration_min && (
-                  <span className="text-[11px] text-ink-faint/70">
-                    ~{fmtDuration(place.duration_min)}
-                  </span>
-                )}
-              </div>
-            )}
-
-            {/* Row 5: notes */}
             {!overlay && (
-              <div className={cn('mt-0.5', savingNotes && 'opacity-50')}>
-                {editingNotes ? (
-                  <textarea
-                    ref={textareaRef}
-                    value={notesValue}
-                    onChange={e => setNotesValue(e.target.value)}
-                    onBlur={saveNotes}
-                    onKeyDown={e => {
-                      if (e.key === 'Escape') { setEditingNotes(false); setNotesValue(place.notes ?? '') }
-                    }}
-                    rows={2}
-                    placeholder="Notas, enlaces, horarios…"
-                    className="w-full text-sm text-ink bg-surface-subtle border border-brand-400/30 rounded-xl px-3 py-2 resize-none focus:outline-none focus:ring-2 focus:ring-brand-400/30 placeholder:text-ink-faint"
-                  />
-                ) : notesValue ? (
-                  <button onClick={startEditNotes} className="w-full text-left">
-                    <p className="text-[12px] text-ink-muted leading-relaxed line-clamp-2 hover:text-ink transition-colors">
-                      {notesValue}
-                    </p>
-                  </button>
-                ) : (
-                  <button
-                    onClick={startEditNotes}
-                    className="text-[12px] text-ink-faint/50 hover:text-ink-faint transition-colors text-left"
-                  >
-                    Añadir notas…
-                  </button>
-                )}
-              </div>
-            )}
-
-            {/* Row 6: cost */}
-            {!overlay && (
-              <div className="mt-auto pt-1">
-                {costValue != null ? (
-                  <button onClick={() => setSheetOpen(true)}>
-                    <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full ring-1 ring-emerald-200 hover:bg-emerald-100 transition-colors">
-                      {symbol} {fmtCost(costValue)}
-                      {isShared && <span className="font-normal text-emerald-500">÷{splitCount}</span>}
-                    </span>
-                  </button>
-                ) : (
-                  <button onClick={() => setSheetOpen(true)}>
-                    <span className="text-[11px] text-ink-faint/40 hover:text-ink-faint transition-colors">
-                      + gasto
-                    </span>
-                  </button>
-                )}
+              <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity flex-shrink-0">
+                <button
+                  {...attributes} {...listeners}
+                  className="p-1 rounded-md text-ink-faint hover:text-ink hover:bg-surface-subtle cursor-grab active:cursor-grabbing touch-none"
+                  aria-label="Reordenar"
+                >
+                  <GripVertical size={13} />
+                </button>
+                <button
+                  onClick={handleDelete}
+                  className="p-1 rounded-md text-ink-faint hover:text-red-500 hover:bg-red-500/10 transition-[color,background-color]"
+                  aria-label="Eliminar"
+                >
+                  <Trash2 size={13} />
+                </button>
               </div>
             )}
           </div>
+
+          {/* Category + address */}
+          <p className="text-[12px] leading-tight">
+            <span className="font-medium" style={{ color: dotColor }}>{config.label}</span>
+            {place.address && (
+              <span className="text-ink-faint">
+                <span className="text-ink-faint/40 mx-1.5">·</span>
+                <span className="line-clamp-1 inline">{place.address.split(',')[0]}</span>
+              </span>
+            )}
+          </p>
+
+          {/* Hours / duration */}
+          {(timeLabel || durLabel) && (
+            <p className="flex items-center gap-1.5 text-[11.5px] text-ink-muted leading-tight">
+              <Clock size={11} className="text-ink-faint flex-shrink-0" />
+              {timeLabel && <span className="tabular-nums">{timeLabel}</span>}
+              {timeLabel && durLabel && <span className="text-ink-faint/40">·</span>}
+              {durLabel && <span>{durLabel}</span>}
+            </p>
+          )}
+
+          {/* Cost — visible when set */}
+          {!overlay && costValue != null && (
+            <div className="mt-0.5">
+              <button onClick={() => setSheetOpen(true)}>
+                <span className="inline-flex items-center gap-1 text-[11.5px] font-semibold text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 dark:bg-emerald-500/15 px-2 py-0.5 rounded-md hover:bg-emerald-500/15 dark:hover:bg-emerald-500/20 transition-colors">
+                  {symbol}{fmtCost(costValue)}
+                  {isShared && <span className="font-normal opacity-70 ml-0.5">÷{splitCount}</span>}
+                </span>
+              </button>
+            </div>
+          )}
+
+          {/* Notes — show only when set or editing */}
+          {!overlay && (notesValue || editingNotes) && (
+            <div className={cn('mt-0.5', savingNotes && 'opacity-50')}>
+              {editingNotes ? (
+                <textarea
+                  ref={textareaRef}
+                  value={notesValue}
+                  onChange={e => setNotesValue(e.target.value)}
+                  onBlur={saveNotes}
+                  onKeyDown={e => {
+                    if (e.key === 'Escape') { setEditingNotes(false); setNotesValue(place.notes ?? '') }
+                  }}
+                  rows={2}
+                  placeholder="Notas, enlaces, horarios…"
+                  className="w-full text-[12px] text-ink bg-surface-subtle border border-brand-400/30 rounded-lg px-2.5 py-1.5 resize-none focus:outline-none focus:ring-2 focus:ring-brand-400/30 placeholder:text-ink-faint"
+                />
+              ) : (
+                <button onClick={startEditNotes} className="w-full text-left">
+                  <p className="text-[12px] text-ink-muted italic leading-snug line-clamp-2 hover:text-ink transition-colors">
+                    {notesValue}
+                  </p>
+                </button>
+              )}
+            </div>
+          )}
+
+          {/* Hover ghost actions: + gasto / + notas (only when empty) */}
+          {!overlay && costValue == null && !notesValue && !editingNotes && (
+            <div className="mt-0.5 flex items-center gap-3 opacity-0 group-hover:opacity-100 transition-opacity">
+              <button
+                onClick={() => setSheetOpen(true)}
+                className="text-[11px] text-ink-faint/60 hover:text-ink transition-colors"
+              >
+                + gasto
+              </button>
+              <button
+                onClick={startEditNotes}
+                className="text-[11px] text-ink-faint/60 hover:text-ink transition-colors"
+              >
+                + notas
+              </button>
+            </div>
+          )}
         </div>
+
+        {/* Large landscape photo on the right */}
+        <button
+          type="button"
+          onClick={() => !overlay && onFocus?.(place)}
+          className="flex-shrink-0 w-[104px] aspect-[4/3] rounded-xl overflow-hidden bg-surface-subtle self-start mt-0.5 transition-[transform] duration-200 active:scale-[0.98]"
+          aria-label={place.photo_url ? 'Ver en el mapa' : undefined}
+        >
+          {place.photo_url ? (
+            <img
+              src={place.photo_url}
+              alt={place.title}
+              className="w-full h-full object-cover"
+              loading="lazy"
+            />
+          ) : (
+            <div
+              className="w-full h-full flex items-center justify-center"
+              style={{ background: `${dotColor}18` }}
+            >
+              <Icon size={28} style={{ color: dotColor }} strokeWidth={1.8} />
+            </div>
+          )}
+        </button>
       </div>
 
       {!overlay && (

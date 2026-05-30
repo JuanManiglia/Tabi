@@ -84,33 +84,36 @@ export function DayColumn({
       <div className="h-[3px]" style={{ background: dayColor }} />
 
       {/* ── Header ─────────────────────────────────────── */}
-      <button
+      <div
+        role="button"
+        tabIndex={0}
         onClick={() => setCollapsed(v => !v)}
-        className="w-full text-left group"
+        onKeyDown={e => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault()
+            setCollapsed(v => !v)
+          }
+        }}
+        className="w-full text-left group cursor-pointer select-none"
       >
-        <div className="flex items-center gap-3.5 px-4 py-3.5">
-
-          {/* Day number block — typographic, no colored bg */}
-          <div className="flex-shrink-0 w-10 text-center">
-            <p
-              className="text-[9px] font-bold uppercase tracking-widest capitalize leading-none mb-0.5"
-              style={{ color: dayColor }}
-            >
-              {weekday}
-            </p>
-            <p className="text-[26px] font-bold text-ink leading-none tabular-nums">
-              {dayNum ?? day.day_number}
-            </p>
+        <div className="flex items-center gap-3 px-4 py-3">
+          {/* Color dot (aligned to rail at 19px) */}
+          <div className="flex-shrink-0 w-10 flex items-center justify-center">
+            <div
+              className="w-2.5 h-2.5 rounded-full ring-[3px] ring-surface"
+              style={{ background: dayColor }}
+            />
           </div>
 
-          {/* Divider */}
-          <div className="w-px self-stretch bg-ink/[0.08] flex-shrink-0" />
-
-          {/* Date + stats */}
+          {/* Title + meta */}
           <div className="flex-1 min-w-0">
-            <p className="text-[13px] font-semibold text-ink capitalize leading-snug">{dateLabel}</p>
-            <DayTitleEditor dayId={day.id} tripId={tripId} initialTitle={day.title} dayColor={dayColor} />
-            <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
+            <p className="font-display text-[15px] font-semibold text-ink capitalize leading-tight">
+              Día {day.day_number}
+              {day.date && (
+                <span className="font-normal text-ink-faint ml-1.5">· {dateLabel}</span>
+              )}
+            </p>
+            <div className="flex items-center gap-1.5 mt-1 flex-wrap">
               <span className="text-[11px] text-ink-faint">
                 {places.length} {places.length === 1 ? 'parada' : 'paradas'}
               </span>
@@ -128,6 +131,7 @@ export function DayColumn({
                   </span>
                 </>
               )}
+              <DayTitleEditor dayId={day.id} tripId={tripId} initialTitle={day.title} dayColor={dayColor} />
             </div>
           </div>
 
@@ -139,7 +143,7 @@ export function DayColumn({
             )}
           />
         </div>
-      </button>
+      </div>
 
       {/* ── Body ───────────────────────────────────────── */}
       {!collapsed && (
@@ -161,10 +165,10 @@ export function DayColumn({
             ref={setNodeRef}
             className="relative"
           >
-            {/* Vertical line — behind everything */}
+            {/* Vertical line — behind everything (aligns with badge center w-10) */}
             {(places.length > 0 || stayForDay || checkOutDay) && (
               <div
-                className="absolute left-4 top-4 bottom-4 w-0.5 rounded-full z-0"
+                className="absolute left-[19px] top-4 bottom-4 w-0.5 rounded-full z-0"
                 style={{ background: `${dayColor}30` }}
               />
             )}
@@ -235,7 +239,7 @@ export function DayColumn({
           )}
 
           {/* ── Add buttons ────────────────────────────── */}
-          <div className="mt-3 space-y-2 pl-11">
+          <div className="mt-3 space-y-2 pl-[52px]">
             <SuggestPlacesButton
               tripId={tripId}
               dayId={day.id}
@@ -324,7 +328,7 @@ function ReturnToHotelButton({
   }
 
   return (
-    <div className="mt-2 pl-11">
+    <div className="mt-2 pl-[52px]">
       <button
         onClick={handleClick}
         disabled={loading}
@@ -397,10 +401,11 @@ function DayTitleEditor({
     <button
       onClick={e => { e.stopPropagation(); setEditing(true) }}
       onMouseDown={e => e.stopPropagation()}
-      className="mt-0.5 block text-left text-[11px] font-medium transition-colors"
+      className="inline-flex items-center gap-1.5 text-[11px] font-medium transition-colors"
     >
+      <span className="text-ink-faint/30">·</span>
       {saved ? (
-        <span className="text-ink-muted hover:text-ink">{saved}</span>
+        <span className="text-ink-muted hover:text-ink italic">{saved}</span>
       ) : (
         <span className="text-ink-faint/40 hover:text-ink-faint">+ Título</span>
       )}

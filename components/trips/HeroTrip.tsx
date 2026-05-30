@@ -1,7 +1,7 @@
 'use client'
 import Link from 'next/link'
 import { motion } from 'framer-motion'
-import { MapPin, Calendar, Clock, ArrowRight } from 'lucide-react'
+import { MapPin, Calendar, ArrowRight } from 'lucide-react'
 import { type TripWithStatus } from '@/lib/trips/queries'
 
 function getDaysUntil(startDate: string): number {
@@ -59,12 +59,11 @@ export function HeroTrip({ trip }: { trip: TripWithStatus }) {
 
             {/* Top: label + countdown */}
             <div className="flex items-start justify-between">
-              <span className="text-[10px] font-bold tracking-widest uppercase text-white/50">
+              <span className="text-[12px] font-medium text-white/70">
                 Próximo viaje
               </span>
               {countdownLabel && (
-                <span className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-brand-400 text-white text-xs font-bold shadow-sm">
-                  <Clock size={10} />
+                <span className="px-3 py-1.5 rounded-full bg-brand-400 text-white text-[12px] font-semibold shadow-sm shadow-brand-400/30">
                   {countdownLabel}
                 </span>
               )}

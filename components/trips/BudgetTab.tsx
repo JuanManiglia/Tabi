@@ -231,6 +231,20 @@ export function BudgetTab({ trip, itinerary, items, onCurrencyChange }: Props) {
         )}
       </div>
 
+      {/* ── Stat cards: Personal · Grupo · Mi parte ─────────────────────── */}
+      {totalSpent > 0 && (
+        <div className="grid grid-cols-3 gap-3">
+          <StatCard label="Personal" value={`${symbol} ${fmt(personalTotal)}`} />
+          <StatCard label="Grupo"    value={`${symbol} ${fmt(groupTotal)}`} />
+          <StatCard
+            label="Mi parte"
+            value={`${symbol} ${fmt(myGroupShare)}`}
+            highlight
+            hint={groupTotal > 0 ? 'del grupo' : 'sin gastos compartidos'}
+          />
+        </div>
+      )}
+
       {/* ── Category breakdown ──────────────────────────────────────────── */}
       {sortedCats.length > 0 && (
         <div className="bg-surface rounded-2xl border border-ink/[0.06] shadow-card p-5 space-y-4">
@@ -269,25 +283,16 @@ export function BudgetTab({ trip, itinerary, items, onCurrencyChange }: Props) {
         </div>
       )}
 
-      {/* ── By day ─────────────────────────────────────────────────────── */}
+      {/* ── By day (bar chart) ──────────────────────────────────────────── */}
       {byDay.length > 0 && byDay.some(d => d.total > 0) && (
-        <div className="bg-surface rounded-2xl border border-ink/[0.06] shadow-card p-5 space-y-3">
-          <p className="text-sm font-semibold text-ink">Por día</p>
-          <div className="divide-y divide-ink/[0.04]">
-            {byDay.map(({ day, total }) => {
-              const label = day.date
-                ? new Date(day.date + 'T00:00:00').toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long' })
-                : `Día ${day.day_number}`
-              return (
-                <div key={day.id} className="flex items-center justify-between py-2.5 first:pt-0 last:pb-0">
-                  <p className="text-sm text-ink capitalize">{label}</p>
-                  <p className={cn('text-sm font-semibold tabular-nums', total > 0 ? 'text-ink' : 'text-ink-faint')}>
-                    {total > 0 ? `${symbol} ${fmt(total)}` : '—'}
-                  </p>
-                </div>
-              )
-            })}
+        <div className="bg-surface rounded-2xl border border-ink/[0.06] shadow-card p-5 space-y-4">
+          <div className="flex items-center justify-between">
+            <p className="text-sm font-semibold text-ink">Por día</p>
+            <p className="text-[11px] text-ink-faint">
+              Máx · {symbol} {fmt(Math.max(...byDay.map(d => d.total)))}
+            </p>
           </div>
+          <DayBarChart byDay={byDay} symbol={symbol} />
         </div>
       )}
 
@@ -295,20 +300,20 @@ export function BudgetTab({ trip, itinerary, items, onCurrencyChange }: Props) {
       {shoppingTotal > 0 && taxFreeInfo && taxFreeRefund > 0 && (
         <div className="bg-surface rounded-2xl border border-ink/[0.06] shadow-card p-5 space-y-3">
           <div className="flex items-center gap-2">
-            <div className="w-6 h-6 rounded-lg bg-emerald-100 flex items-center justify-center flex-shrink-0">
-              <BadgePercent size={13} className="text-emerald-600" />
+            <div className="w-6 h-6 rounded-lg bg-emerald-100 dark:bg-emerald-500/15 flex items-center justify-center flex-shrink-0">
+              <BadgePercent size={13} className="text-emerald-600 dark:text-emerald-300" />
             </div>
             <p className="text-sm font-semibold text-ink">Tax Free estimado</p>
           </div>
-          <div className="bg-emerald-50/60 rounded-xl p-4 space-y-2.5">
+          <div className="bg-emerald-50/60 dark:bg-emerald-500/[0.06] rounded-xl p-4 space-y-2.5">
             <div className="flex justify-between items-center">
               <p className="text-xs text-ink-muted">Compras en {taxFreeInfo.name}</p>
               <p className="text-xs font-semibold text-ink">{symbol} {fmt(shoppingTotal)}</p>
             </div>
-            <div className="h-px bg-emerald-200/60" />
+            <div className="h-px bg-emerald-200/60 dark:bg-emerald-500/15" />
             <div className="flex justify-between items-center">
               <p className="text-xs text-ink-muted">IVA recuperable ({Math.round(taxFreeInfo.rate * 100)}%)</p>
-              <p className="text-base font-bold text-emerald-600">≈ {symbol} {fmt(taxFreeRefund)}</p>
+              <p className="text-base font-bold text-emerald-600 dark:text-emerald-300">≈ {symbol} {fmt(taxFreeRefund)}</p>
             </div>
           </div>
           <p className="text-[10px] text-ink-faint leading-relaxed">
@@ -329,6 +334,67 @@ export function BudgetTab({ trip, itinerary, items, onCurrencyChange }: Props) {
           </p>
         </div>
       )}
+    </div>
+  )
+}
+
+function StatCard({ label, value, hint, highlight }: { label: string; value: string; hint?: string; highlight?: boolean }) {
+  return (
+    <div className={cn(
+      'rounded-2xl border p-3.5 flex flex-col gap-0.5',
+      highlight ? 'bg-brand-400/5 border-brand-400/20' : 'bg-surface border-ink/[0.06]',
+    )}>
+      <p className="text-[11px] font-medium text-ink-faint">{label}</p>
+      <p className={cn(
+        'font-display text-[20px] font-semibold tabular-nums leading-tight',
+        highlight ? 'text-brand-400' : 'text-ink',
+      )}>
+        {value}
+      </p>
+      {hint && (
+        <p className="text-[10.5px] text-ink-faint truncate">{hint}</p>
+      )}
+    </div>
+  )
+}
+
+function DayBarChart({ byDay, symbol }: { byDay: { day: DayWithPlaces; total: number }[]; symbol: string }) {
+  const max = Math.max(...byDay.map(d => d.total), 1)
+  return (
+    <div className="flex items-end gap-1.5 h-[120px] pt-2">
+      {byDay.map(({ day, total }) => {
+        const heightPct = total > 0 ? (total / max) * 100 : 4
+        const label = day.date
+          ? new Date(day.date + 'T00:00:00').toLocaleDateString('es-ES', { weekday: 'short' })
+          : `D${day.day_number}`
+        const isMax = total > 0 && total === max
+        return (
+          <div key={day.id} className="flex-1 flex flex-col items-center gap-1.5 group min-w-0">
+            <p className={cn(
+              'text-[10px] font-semibold tabular-nums transition-opacity',
+              total > 0 ? 'opacity-100' : 'opacity-0',
+              isMax ? 'text-brand-400' : 'text-ink-muted',
+            )}>
+              {total > 0 ? fmt(total) : ''}
+            </p>
+            <div className="w-full flex-1 flex items-end">
+              <div
+                className={cn(
+                  'w-full rounded-t-md transition-[background-color,height] duration-300',
+                  total === 0 ? 'bg-ink/[0.05]'
+                  : isMax ? 'bg-brand-400 group-hover:bg-brand-500'
+                  : 'bg-ink/[0.18] group-hover:bg-ink/[0.30]',
+                )}
+                style={{ height: `${heightPct}%` }}
+                title={`${label} · ${symbol} ${fmt(total)}`}
+              />
+            </div>
+            <p className="text-[10px] text-ink-faint capitalize truncate w-full text-center">
+              {label}
+            </p>
+          </div>
+        )
+      })}
     </div>
   )
 }
