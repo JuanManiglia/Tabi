@@ -43,7 +43,6 @@ export function TestimonialsSection() {
     <section className="py-20 md:py-28 bg-surface">
       <div className="max-w-6xl mx-auto px-4 md:px-8">
         <div className="text-center mb-14">
-          <p className="text-xs font-semibold text-brand-400 uppercase tracking-widest mb-3">Viajeros que confían en Tabi</p>
           <h2 className="font-display text-display-lg text-ink font-bold mb-4">
             El viaje perfecto<br className="hidden md:block" /> empieza aquí
           </h2>
@@ -51,7 +50,7 @@ export function TestimonialsSection() {
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
           {testimonials.map(t => (
-            <div key={t.name} className="bg-surface-muted rounded-3xl p-6 border border-ink/[0.06] flex flex-col gap-4 hover:border-ink/[0.12] transition-colors">
+            <div key={t.name} className="bg-surface-muted rounded-3xl p-6 border border-ink/[0.06] flex flex-col gap-4 hover:border-ink/[0.12] transition-[border-color] duration-200">
               {/* Stars */}
               <Stars />
 

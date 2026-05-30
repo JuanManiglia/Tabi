@@ -22,7 +22,7 @@ export function LandingNav() {
           </Link>
           <Link
             href="/login"
-            className="bg-brand-400 hover:bg-brand-500 text-white text-sm font-semibold px-4 py-2 rounded-xl transition-colors"
+            className="bg-brand-400 hover:bg-brand-500 active:scale-[0.97] text-white text-sm font-semibold px-4 py-2 rounded-xl transition-[background-color,transform] duration-150"
           >
             Empezar gratis
           </Link>

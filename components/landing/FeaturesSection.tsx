@@ -42,7 +42,6 @@ interface FeatureCardProps {
 function FeatureCard({ icon: Icon, iconBg, iconColor, gradient, border, title, description, children, className }: FeatureCardProps) {
   return (
     <div className={`rounded-3xl p-6 border relative overflow-hidden ${gradient} ${border} ${className ?? ''}`}>
-      <div className="pointer-events-none absolute -top-8 -right-8 w-32 h-32 rounded-full blur-2xl opacity-40" style={{ background: iconColor.replace('text-', 'bg-') }} />
       <span className={`inline-flex items-center justify-center w-11 h-11 rounded-2xl mb-4 ${iconBg}`}>
         <Icon size={20} className={iconColor} />
       </span>

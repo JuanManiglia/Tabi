@@ -1,6 +1,7 @@
 import { redirect } from 'next/navigation'
 import Link from 'next/link'
 import { Suspense } from 'react'
+import { Mail, Users, Map, BadgeCheck } from 'lucide-react'
 import { createClient } from '@/lib/supabase/server'
 import { LandingNav } from '@/components/landing/LandingNav'
 import { AppMockup } from '@/components/landing/AppMockup'
@@ -83,14 +84,14 @@ export default async function Home() {
         <div className="max-w-6xl mx-auto px-4 md:px-8">
           <div className="flex flex-wrap items-center justify-center gap-x-8 gap-y-2">
             {[
-              { icon: '✈️', label: 'Vuelos y hoteles desde email' },
-              { icon: '👥', label: 'Colaboración en tiempo real' },
-              { icon: '🗺️', label: 'Google Maps integrado' },
-              { icon: '💸', label: '100% gratuito para siempre' },
-            ].map(item => (
-              <span key={item.label} className="flex items-center gap-1.5 text-[11px] text-ink-faint font-medium">
-                <span>{item.icon}</span>
-                {item.label}
+              { icon: Mail,       label: 'Vuelos y hoteles desde email' },
+              { icon: Users,      label: 'Colaboración en tiempo real' },
+              { icon: Map,        label: 'Google Maps integrado' },
+              { icon: BadgeCheck, label: '100% gratuito para siempre' },
+            ].map(({ icon: Icon, label }) => (
+              <span key={label} className="flex items-center gap-1.5 text-[11px] text-ink-faint font-medium">
+                <Icon size={12} className="flex-shrink-0" strokeWidth={1.75} />
+                {label}
               </span>
             ))}
           </div>
