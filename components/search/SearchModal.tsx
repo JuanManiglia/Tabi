@@ -63,8 +63,6 @@ export function SearchModal() {
     if (e.key === 'Enter' && results[active]) navigate(results[active].id)
   }
 
-  if (!open) return null
-
   return (
     <AnimatePresence>
       {open && (
@@ -74,18 +72,19 @@ export function SearchModal() {
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            transition={{ duration: 0.15 }}
+            transition={{ duration: 0.15, ease: 'linear' }}
             className="fixed inset-0 bg-ink/30 backdrop-blur-sm z-[100]"
             onClick={() => setOpen(false)}
           />
 
-          {/* Modal */}
+          {/* Modal — enter slow, exit fast (asymmetric) */}
           <motion.div
-            initial={{ opacity: 0, scale: 0.96, y: -8 }}
+            initial={{ opacity: 0, scale: 0.97, y: -6 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.96, y: -8 }}
-            transition={{ duration: 0.18, ease: [0.4, 0, 0.2, 1] }}
+            exit={{ opacity: 0, scale: 0.98, y: -4, transition: { duration: 0.12, ease: [0.4, 0, 1, 1] } }}
+            transition={{ duration: 0.2, ease: [0.23, 1, 0.32, 1] }}
             className="fixed top-[10vh] left-1/2 -translate-x-1/2 w-full max-w-lg z-[101] px-4"
+            style={{ transformOrigin: 'top center' }}
           >
             <div className="bg-surface rounded-2xl shadow-modal border border-ink/[0.08] overflow-hidden">
               {/* Search input */}

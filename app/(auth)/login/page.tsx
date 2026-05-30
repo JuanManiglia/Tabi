@@ -44,9 +44,9 @@ export default function LoginPage() {
 
       {/* Right — form panel */}
       <motion.div
-        initial={{ opacity: 0, x: 24 }}
+        initial={{ opacity: 0, x: 20 }}
         animate={{ opacity: 1, x: 0 }}
-        transition={{ duration: 0.4, ease: [0.4, 0, 0.2, 1] }}
+        transition={{ duration: 0.45, ease: [0.23, 1, 0.32, 1] }}
         className="w-full md:w-[460px] flex flex-col items-center justify-center bg-surface px-8 py-12 md:px-12"
       >
         <div className="w-full max-w-xs space-y-10">
@@ -66,7 +66,7 @@ export default function LoginPage() {
             <button
               onClick={handleGoogleLogin}
               disabled={loading}
-              className="w-full flex items-center justify-center gap-3 px-5 py-3.5 bg-surface border border-ink/10 rounded-xl text-ink font-medium shadow-card hover:shadow-card-hover hover:border-ink/20 transition-all duration-200 disabled:opacity-60 disabled:cursor-not-allowed"
+              className="w-full flex items-center justify-center gap-3 px-5 py-3.5 bg-surface border border-ink/10 rounded-xl text-ink font-medium shadow-card hover:shadow-card-hover hover:border-ink/20 active:scale-[0.97] transition-[background-color,box-shadow,border-color,transform] duration-150 disabled:opacity-60 disabled:cursor-not-allowed"
             >
               {loading ? (
                 <span className="w-5 h-5 rounded-full border-2 border-ink/20 border-t-ink animate-spin" />

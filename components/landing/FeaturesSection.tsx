@@ -143,7 +143,7 @@ export function FeaturesSection() {
             </div>
             <a
               href="/templates"
-              className="flex-shrink-0 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-surface border border-ink/[0.1] text-sm font-semibold text-ink hover:bg-surface-subtle active:scale-[0.97] transition-all duration-150 whitespace-nowrap"
+              className="flex-shrink-0 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-surface border border-ink/[0.1] text-sm font-semibold text-ink hover:bg-surface-subtle active:scale-[0.97] transition-[background-color,transform] duration-150 whitespace-nowrap"
             >
               Ver plantillas
             </a>

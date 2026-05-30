@@ -125,7 +125,7 @@ function WishCard({ place, itinerary, onAssign, onDelete }: {
         </div>
         <button
           onClick={onDelete}
-          className="p-1.5 rounded-lg text-ink-faint hover:text-red-500 opacity-0 group-hover:opacity-100 transition-all flex-shrink-0"
+          className="p-1.5 rounded-lg text-ink-faint hover:text-red-500 opacity-0 group-hover:opacity-100 transition-[opacity,color] duration-150 flex-shrink-0"
           aria-label="Eliminar"
         >
           <Trash2 size={15} />

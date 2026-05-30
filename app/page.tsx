@@ -48,14 +48,14 @@ export default async function Home() {
               <div className="flex flex-wrap gap-3">
                 <Link
                   href="/login"
-                  className="inline-flex items-center gap-2 bg-brand-400 hover:bg-brand-500 active:scale-[0.97] text-white font-semibold px-6 py-3 rounded-2xl text-base transition-all duration-150 shadow-floating hover:shadow-[0_4px_20px_rgba(255,107,107,0.5)]"
+                  className="inline-flex items-center gap-2 bg-brand-400 hover:bg-brand-500 active:scale-[0.97] text-white font-semibold px-6 py-3 rounded-2xl text-base transition-[background-color,box-shadow,transform] duration-150 shadow-floating hover:shadow-[0_4px_20px_rgba(255,107,107,0.5)]"
                 >
                   Empezar gratis
                   <span aria-hidden="true">→</span>
                 </Link>
                 <Link
                   href="/templates"
-                  className="inline-flex items-center gap-2 bg-surface border border-ink/[0.12] text-ink font-semibold px-6 py-3 rounded-2xl text-base hover:bg-surface-subtle active:scale-[0.97] transition-all duration-150"
+                  className="inline-flex items-center gap-2 bg-surface border border-ink/[0.12] text-ink font-semibold px-6 py-3 rounded-2xl text-base hover:bg-surface-subtle active:scale-[0.97] transition-[background-color,transform] duration-150"
                 >
                   Ver plantillas
                 </Link>
@@ -121,7 +121,7 @@ export default async function Home() {
           </p>
           <Link
             href="/login"
-            className="inline-flex items-center gap-2 bg-brand-400 hover:bg-brand-500 active:scale-[0.97] text-white font-semibold px-8 py-4 rounded-2xl text-lg transition-all duration-150 shadow-floating hover:shadow-[0_4px_28px_rgba(255,107,107,0.5)]"
+            className="inline-flex items-center gap-2 bg-brand-400 hover:bg-brand-500 active:scale-[0.97] text-white font-semibold px-8 py-4 rounded-2xl text-lg transition-[background-color,box-shadow,transform] duration-150 shadow-floating hover:shadow-[0_4px_28px_rgba(255,107,107,0.5)]"
           >
             Crear cuenta gratis
             <span aria-hidden="true">→</span>

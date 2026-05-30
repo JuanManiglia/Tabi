@@ -56,7 +56,7 @@ export function TripCard({ trip, priority }: TripCardProps) {
           <img
             src={trip.cover_url}
             alt={trip.title}
-            className="absolute inset-0 w-full h-full object-cover transition-transform duration-500 ease-[cubic-bezier(0.23,1,0.32,1)] group-hover:scale-[1.04]"
+            className="absolute inset-0 w-full h-full object-cover transition-transform duration-500 ease-[cubic-bezier(0.23,1,0.32,1)] [@media(hover:hover)]:group-hover:scale-[1.04]"
             loading={priority ? 'eager' : 'lazy'}
           />
         ) : (

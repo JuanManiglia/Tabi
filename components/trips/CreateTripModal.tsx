@@ -243,7 +243,7 @@ export default function CreateTripModal({ open, onClose }: Props) {
                 onClick={goNext}
                 disabled={!canProceed || submitting}
                 className={cn(
-                  'flex items-center gap-2 px-5 py-2.5 rounded-full text-sm font-semibold transition-all duration-150',
+                  'flex items-center gap-2 px-5 py-2.5 rounded-full text-sm font-semibold transition-[background-color,box-shadow,opacity,transform] duration-150',
                   canProceed && !submitting
                     ? 'bg-brand-400 text-white shadow-floating hover:bg-brand-500'
                     : 'bg-surface-subtle text-ink-faint cursor-not-allowed'

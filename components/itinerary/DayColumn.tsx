@@ -134,7 +134,7 @@ export function DayColumn({
           <ChevronDown
             size={14}
             className={cn(
-              'text-ink-faint/50 flex-shrink-0 transition-all duration-200 group-hover:text-ink-faint',
+              'text-ink-faint/50 flex-shrink-0 transition-[transform,color] duration-200 group-hover:text-ink-faint',
               collapsed && 'rotate-180',
             )}
           />

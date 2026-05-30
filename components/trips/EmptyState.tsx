@@ -1,13 +1,19 @@
 'use client'
 import { motion } from 'framer-motion'
 import Link from 'next/link'
+import { Calendar, Users, DollarSign } from 'lucide-react'
 import { useTripCreate } from '@/lib/context/TripCreateContext'
 
 const hints = [
-  { icon: '📅', label: 'Itinerario día a día', desc: 'Arrastra lugares y organiza tu ruta visualmente.' },
-  { icon: '👥', label: 'Comparte con tu grupo', desc: 'Invita por enlace o QR, edición en tiempo real.' },
-  { icon: '💰', label: 'Controla el gasto', desc: 'Presupuesto, split de gastos y escaneo de tickets.' },
+  { icon: Calendar, label: 'Itinerario día a día', desc: 'Arrastra lugares y organiza tu ruta visualmente.' },
+  { icon: Users,    label: 'Comparte con tu grupo', desc: 'Invita por enlace o QR, edición en tiempo real.' },
+  { icon: DollarSign, label: 'Controla el gasto',  desc: 'Presupuesto, split de gastos y escaneo de tickets.' },
 ]
+
+const fadeUp = {
+  hidden:  { opacity: 0, y: 14 },
+  visible: (i: number) => ({ opacity: 1, y: 0, transition: { duration: 0.45, ease: [0.23, 1, 0.32, 1], delay: i * 0.06 } }),
+}
 
 export function EmptyState() {
   const { openCreateModal } = useTripCreate()
@@ -16,7 +22,7 @@ export function EmptyState() {
     <motion.div
       initial={{ opacity: 0, y: 16 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.4 }}
+      transition={{ duration: 0.45, ease: [0.23, 1, 0.32, 1] }}
       className="flex flex-col items-center py-16 px-4"
     >
       <TravelIllustration />
@@ -32,29 +38,35 @@ export function EmptyState() {
       <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
         <button
           onClick={openCreateModal}
-          className="px-6 py-3 bg-brand-400 text-white font-semibold rounded-2xl shadow-floating hover:bg-brand-500 transition-colors"
+          className="px-6 py-3 bg-brand-400 text-white font-semibold rounded-2xl shadow-floating hover:bg-brand-500 active:scale-[0.97] transition-[background-color,transform] duration-150"
         >
           Crear mi primer viaje
         </button>
         <Link
           href="/templates"
-          className="px-6 py-3 bg-surface border border-ink/[0.12] text-ink font-semibold rounded-2xl hover:bg-surface-subtle transition-colors"
+          className="px-6 py-3 bg-surface border border-ink/[0.12] text-ink font-semibold rounded-2xl hover:bg-surface-subtle active:scale-[0.97] transition-[background-color,transform] duration-150"
         >
           Ver plantillas →
         </Link>
       </div>
 
-      {/* Feature hints */}
+      {/* Feature hints — staggered */}
       <div className="mt-14 grid grid-cols-1 sm:grid-cols-3 gap-4 w-full max-w-2xl">
-        {hints.map(h => (
-          <div
+        {hints.map((h, i) => (
+          <motion.div
             key={h.label}
+            custom={i}
+            variants={fadeUp}
+            initial="hidden"
+            animate="visible"
             className="flex flex-col items-center text-center p-5 bg-surface rounded-2xl border border-ink/[0.06] shadow-card"
           >
-            <span className="text-2xl mb-3">{h.icon}</span>
+            <span className="w-10 h-10 rounded-xl bg-brand-400/10 flex items-center justify-center mb-3">
+              <h.icon size={18} className="text-brand-400" strokeWidth={1.75} />
+            </span>
             <p className="font-semibold text-sm text-ink mb-1">{h.label}</p>
             <p className="text-xs text-ink-muted leading-relaxed">{h.desc}</p>
-          </div>
+          </motion.div>
         ))}
       </div>
     </motion.div>
