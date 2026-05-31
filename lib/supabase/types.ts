@@ -319,6 +319,79 @@ export type Database = {
           },
         ]
       }
+      subscriptions: {
+        Row: {
+          user_id: string
+          tier: string
+          status: string
+          stripe_customer_id: string | null
+          stripe_subscription_id: string | null
+          current_period_end: string | null
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          user_id: string
+          tier?: string
+          status?: string
+          stripe_customer_id?: string | null
+          stripe_subscription_id?: string | null
+          current_period_end?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          user_id?: string
+          tier?: string
+          status?: string
+          stripe_customer_id?: string | null
+          stripe_subscription_id?: string | null
+          current_period_end?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "subscriptions_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: true
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      user_quota: {
+        Row: {
+          user_id: string
+          maps_calls: number
+          ai_calls: number
+          period_start: string
+          updated_at: string
+        }
+        Insert: {
+          user_id: string
+          maps_calls?: number
+          ai_calls?: number
+          period_start?: string
+          updated_at?: string
+        }
+        Update: {
+          user_id?: string
+          maps_calls?: number
+          ai_calls?: number
+          period_start?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "user_quota_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: true
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       user_progress: {
         Row: {
           user_id: string
@@ -406,6 +479,10 @@ export type Database = {
           longest_trip_days: number
           collaborator_count: number
         }[]
+      }
+      consume_quota: {
+        Args: { p_user: string; p_kind: string; p_delta?: number }
+        Returns: number
       }
     }
     Enums: {

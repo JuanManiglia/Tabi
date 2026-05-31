@@ -1,7 +1,7 @@
 'use client'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { Map, Compass, User, LogOut, PlusCircle, Search } from 'lucide-react'
+import { Map, Compass, User, LogOut, PlusCircle, Search, Sparkles } from 'lucide-react'
 import { motion } from 'framer-motion'
 import { cn } from '@/lib/utils'
 import { createClient } from '@/lib/supabase/client'
@@ -9,11 +9,14 @@ import { useRouter } from 'next/navigation'
 import { useTripCreate } from '@/lib/context/TripCreateContext'
 import { useSearch } from '@/lib/context/SearchContext'
 import { TabiLogo } from '@/components/ui/TabiLogo'
+import { type Tier } from '@/lib/subscriptions/tiers'
 
 interface SidebarProps {
   userEmail?: string
   userName?: string
   userAvatar?: string
+  tier?: Tier
+  proUnlockUntil?: string | null
 }
 
 const navItems = [
@@ -22,7 +25,7 @@ const navItems = [
   { href: '/profile', label: 'Perfil',     icon: User },
 ]
 
-export default function Sidebar({ userEmail, userName, userAvatar }: SidebarProps) {
+export default function Sidebar({ userEmail, userName, userAvatar, tier = 'free', proUnlockUntil }: SidebarProps) {
   const pathname = usePathname()
   const router = useRouter()
   const { openCreateModal } = useTripCreate()
@@ -101,8 +104,11 @@ export default function Sidebar({ userEmail, userName, userAvatar }: SidebarProp
         })}
       </nav>
 
+      {/* Tier badge / upsell */}
+      <TierBadge tier={tier} proUnlockUntil={proUnlockUntil} />
+
       {/* User + sign out */}
-      <div className="px-3 mt-4 pt-4 border-t border-ink/[0.06]">
+      <div className="px-3 pt-3 border-t border-ink/[0.06]">
         <div className="flex items-center gap-3 px-3 py-2.5 rounded-xl">
           {userAvatar ? (
             <img src={userAvatar} alt="" className="w-8 h-8 rounded-full object-cover flex-shrink-0" />
@@ -125,5 +131,55 @@ export default function Sidebar({ userEmail, userName, userAvatar }: SidebarProp
         </div>
       </div>
     </motion.aside>
+  )
+}
+
+function TierBadge({ tier, proUnlockUntil }: { tier: Tier; proUnlockUntil?: string | null }) {
+  const unlockActive = !!proUnlockUntil && new Date(proUnlockUntil) > new Date()
+  const effectiveTier: Tier = tier !== 'free' ? tier : unlockActive ? 'pro' : 'free'
+
+  if (effectiveTier === 'free') {
+    return (
+      <div className="px-3 pt-3">
+        <Link
+          href="/pricing"
+          className="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-brand-400/[0.08] hover:bg-brand-400/[0.14] border border-brand-400/15 transition-colors group"
+        >
+          <span className="flex-shrink-0 w-7 h-7 rounded-lg bg-brand-400/15 flex items-center justify-center">
+            <Sparkles size={13} className="text-brand-400" />
+          </span>
+          <div className="flex-1 min-w-0">
+            <p className="text-[12px] font-semibold text-ink leading-tight">Desbloquea Pro</p>
+            <p className="text-[10.5px] text-ink-faint mt-0.5">desde €4,99/mes · o gratis con logros</p>
+          </div>
+        </Link>
+      </div>
+    )
+  }
+
+  const isUnlock = tier === 'free' && unlockActive
+  const daysLeft = isUnlock && proUnlockUntil
+    ? Math.ceil((new Date(proUnlockUntil).getTime() - Date.now()) / 86400000)
+    : null
+
+  return (
+    <div className="px-3 pt-3">
+      <Link
+        href="/pricing"
+        className="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-brand-400/[0.06] hover:bg-brand-400/[0.10] border border-brand-400/15 transition-colors"
+      >
+        <span className="flex-shrink-0 w-7 h-7 rounded-lg bg-brand-400 flex items-center justify-center">
+          <Sparkles size={13} className="text-white" />
+        </span>
+        <div className="flex-1 min-w-0">
+          <p className="text-[12px] font-semibold text-brand-400 leading-tight">
+            Tabi {effectiveTier === 'agency' ? 'Agencias' : 'Pro'}
+          </p>
+          <p className="text-[10.5px] text-ink-faint mt-0.5">
+            {isUnlock ? `Activo por logros · ${daysLeft} ${daysLeft === 1 ? 'día' : 'días'}` : 'Activo'}
+          </p>
+        </div>
+      </Link>
+    </div>
   )
 }
