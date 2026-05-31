@@ -425,7 +425,7 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
             animate={{ opacity: 1, y: 0,  x: 0 }}
             exit={{ opacity: 0, y: -8, x: 0 }}
             transition={{ duration: 0.24, ease: [0.23, 1, 0.32, 1] }}
-            className="absolute top-[68px] left-3 right-3 bottom-20 rounded-2xl border border-ink/[0.08] md:rounded-none md:border-l md:border-l-ink/[0.06] md:border md:border-r-0 md:border-t-0 md:border-b-0 md:inset-y-0 md:right-0 md:left-auto md:top-0 md:bottom-0 md:w-[320px] bg-surface/97 backdrop-blur-xl z-20 shadow-modal flex flex-col overflow-hidden"
+            className="absolute z-20 bg-surface/97 backdrop-blur-xl shadow-modal flex flex-col overflow-hidden top-16 inset-x-3 bottom-20 rounded-2xl border border-ink/10 md:top-0 md:bottom-0 md:inset-x-auto md:right-0 md:w-80 md:rounded-none md:border-0 md:border-l md:border-l-ink/[0.06]"
           >
             {/* Photo header */}
             <div className="relative flex-shrink-0">
