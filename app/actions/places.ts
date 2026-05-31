@@ -2,6 +2,7 @@
 import { revalidatePath } from 'next/cache'
 import { createClient } from '@/lib/supabase/server'
 import { type PlaceCategory } from '@/lib/trips/places'
+import { awardXp, reevaluateBadges } from '@/lib/gamification/server'
 
 export async function createPlace(payload: {
   tripId: string
@@ -33,6 +34,16 @@ export async function createPlace(payload: {
     .select('id')
     .single()
   if (error) throw error
+
+  // Gamification: award XP + re-evaluate badges (best-effort, never block the response)
+  const { data: { user } } = await supabase.auth.getUser()
+  if (user) {
+    try {
+      await awardXp(user.id, 'place_added')
+      await reevaluateBadges(user.id)
+    } catch { /* gamification is best-effort */ }
+  }
+
   revalidatePath(`/trips/${payload.tripId}`)
   return { id: data.id }
 }

@@ -2,6 +2,7 @@ import { createClient } from '@/lib/supabase/server'
 import { redirect } from 'next/navigation'
 import { ProfileView } from '@/components/profile/ProfileView'
 import { getTrips } from '@/lib/trips/queries'
+import { fetchProgress, reevaluateBadges } from '@/lib/gamification/server'
 
 export default async function ProfilePage() {
   const supabase = await createClient()
@@ -16,6 +17,10 @@ export default async function ProfilePage() {
 
   const trips = await getTrips()
 
+  // Re-evaluate badges on profile load (best-effort, catches missed events)
+  try { await reevaluateBadges(user.id) } catch {}
+  const progress = await fetchProgress(user.id)
+
   const countries = new Set(trips.flatMap(t => t.destinations.map(d => d.country).filter(Boolean)))
   const daysPlanned = trips.reduce((sum, t) => {
     if (!t.start_date || !t.end_date) return sum
@@ -28,6 +33,7 @@ export default async function ProfilePage() {
       email={user.email ?? ''}
       avatarUrl={profile?.avatar_url ?? null}
       stats={{ trips: trips.length, countries: countries.size, days: daysPlanned }}
+      progress={progress ?? undefined}
     />
   )
 }

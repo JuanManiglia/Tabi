@@ -4,6 +4,7 @@ import { redirect } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
 import { generateDays } from '@/lib/trips/utils'
 import { type TripExportData, isTripExportData } from '@/lib/trips/export'
+import { awardXp, reevaluateBadges } from '@/lib/gamification/server'
 
 interface CreateTripPayload {
   title: string
@@ -84,6 +85,12 @@ export async function createTripAction(payload: CreateTripPayload): Promise<{ id
       payload.destinations.map((city, i) => ({ trip_id: trip.id, city, country: '', sort_order: i }))
     )
   }
+
+  // Gamification: award XP + re-evaluate badges (best-effort)
+  try {
+    await awardXp(user.id, 'trip_created')
+    await reevaluateBadges(user.id)
+  } catch { /* best-effort */ }
 
   revalidatePath('/trips')
   return { id: trip.id }

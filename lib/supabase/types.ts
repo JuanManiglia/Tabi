@@ -319,6 +319,38 @@ export type Database = {
           },
         ]
       }
+      user_progress: {
+        Row: {
+          user_id: string
+          xp: number
+          level: number
+          pro_unlock_until: string | null
+          updated_at: string | null
+        }
+        Insert: {
+          user_id: string
+          xp?: number
+          level?: number
+          pro_unlock_until?: string | null
+          updated_at?: string | null
+        }
+        Update: {
+          user_id?: string
+          xp?: number
+          level?: number
+          pro_unlock_until?: string | null
+          updated_at?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "user_progress_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: true
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       users: {
         Row: {
           avatar_url: string | null
@@ -359,6 +391,22 @@ export type Database = {
       is_trip_editor: { Args: { p_trip_id: string }; Returns: boolean }
       is_trip_owner: { Args: { p_trip_id: string }; Returns: boolean }
       is_trip_public: { Args: { p_trip_id: string }; Returns: boolean }
+      user_progress_stats: {
+        Args: { p_user: string }
+        Returns: {
+          place_count: number
+          food_count: number
+          nature_count: number
+          attraction_count: number
+          trip_count: number
+          completed_trip_count: number
+          template_count: number
+          country_count: number
+          city_count: number
+          longest_trip_days: number
+          collaborator_count: number
+        }[]
+      }
     }
     Enums: {
       [_ in never]: never

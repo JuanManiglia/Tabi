@@ -4,12 +4,16 @@ import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
 import { MapPin, Calendar, Globe, LogOut, ChevronRight } from 'lucide-react'
 import { motion } from 'framer-motion'
+import { LevelBlock } from './LevelBlock'
+import { BadgesShelf } from './BadgesShelf'
+import { type BadgeId } from '@/lib/gamification/badges'
 
 interface Props {
   name: string | null
   email: string
   avatarUrl: string | null
   stats: { trips: number; countries: number; days: number }
+  progress?: { xp: number; level: number; pro_unlock_until: string | null; badges: BadgeId[] }
 }
 
 const fadeUp = (delay = 0) => ({
@@ -18,7 +22,7 @@ const fadeUp = (delay = 0) => ({
   transition: { duration: 0.4, delay, ease: [0.23, 1, 0.32, 1] as [number, number, number, number] },
 })
 
-export function ProfileView({ name, email, avatarUrl, stats }: Props) {
+export function ProfileView({ name, email, avatarUrl, stats, progress }: Props) {
   const router = useRouter()
   const [signingOut, setSigningOut] = useState(false)
 
@@ -65,6 +69,18 @@ export function ProfileView({ name, email, avatarUrl, stats }: Props) {
         <StatCard icon={Globe} label="Países" value={stats.countries} />
         <StatCard icon={Calendar} label="Días" value={stats.days} />
       </motion.div>
+
+      {/* Gamification: level + badges */}
+      {progress && (
+        <>
+          <motion.div {...fadeUp(0.10)}>
+            <LevelBlock xp={progress.xp} level={progress.level} proUnlockUntil={progress.pro_unlock_until} />
+          </motion.div>
+          <motion.div {...fadeUp(0.13)}>
+            <BadgesShelf earned={progress.badges} />
+          </motion.div>
+        </>
+      )}
 
       {/* Menu */}
       <motion.div {...fadeUp(0.14)} className="bg-surface rounded-2xl border border-ink/[0.06] overflow-hidden shadow-card">
