@@ -76,16 +76,18 @@ export function DirectionsPanel({ destination, previousPlace, userLocation, defa
   const content = (
     <AnimatePresence>
       {destination && (
-        <motion.div
-          initial={{ opacity: 0, y: -12, scale: 0.97 }}
-          animate={{ opacity: 1, y: 0,   scale: 1    }}
-          exit={{ opacity: 0, y: -8, scale: 0.97 }}
-          transition={{ duration: 0.24, ease: EASE }}
-          data-tabi-version="directions-panel-v2"
-          className="fixed left-1/2 -translate-x-1/2 z-[70] w-full max-w-[420px] px-3"
+        <div
+          data-tabi-version="directions-panel-v3"
+          className="fixed left-1/2 -translate-x-1/2 z-[70] w-full max-w-[420px] px-3 pointer-events-none"
           style={{ top: 'calc(env(safe-area-inset-top, 0px) + 76px)' }}
         >
-          <div className="bg-surface/96 backdrop-blur-xl rounded-2xl border border-ink/[0.08] shadow-modal overflow-hidden flex flex-col max-h-[60vh]">
+          <motion.div
+            initial={{ opacity: 0, y: -12, scale: 0.97 }}
+            animate={{ opacity: 1, y: 0,   scale: 1    }}
+            exit={{ opacity: 0, y: -8, scale: 0.97 }}
+            transition={{ duration: 0.24, ease: EASE }}
+            className="bg-surface/96 backdrop-blur-xl rounded-2xl border border-ink/[0.08] shadow-modal overflow-hidden flex flex-col max-h-[60vh] pointer-events-auto"
+          >
 
             {/* Header */}
             <div className="flex items-start justify-between gap-2 p-3 pb-2 border-b border-ink/[0.06]">
@@ -221,8 +223,8 @@ export function DirectionsPanel({ destination, previousPlace, userLocation, defa
                 </div>
               )}
             </div>
-          </div>
-        </motion.div>
+          </motion.div>
+        </div>
       )}
     </AnimatePresence>
   )

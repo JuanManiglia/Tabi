@@ -27,16 +27,18 @@ export function PlaceInfoCard({ place, dayIndex, onClose, onNavigate, onSeeDetai
   const content = (
     <AnimatePresence>
       {place && (
-        <motion.div
-          initial={{ opacity: 0, y: -12, scale: 0.97 }}
-          animate={{ opacity: 1, y: 0,   scale: 1    }}
-          exit={{ opacity: 0, y: -8, scale: 0.97 }}
-          transition={{ duration: 0.24, ease: EASE }}
-          data-tabi-version="place-info-card-v2"
-          className="fixed left-1/2 -translate-x-1/2 z-[60] w-full max-w-[380px] px-3"
+        <div
+          data-tabi-version="place-info-card-v3"
+          className="fixed left-1/2 -translate-x-1/2 z-[60] w-full max-w-[380px] px-3 pointer-events-none"
           style={{ top: 'calc(env(safe-area-inset-top, 0px) + 76px)' }}
         >
-          <div className="bg-surface/97 backdrop-blur-xl rounded-2xl border border-ink/10 shadow-modal overflow-hidden">
+          <motion.div
+            initial={{ opacity: 0, y: -12, scale: 0.97 }}
+            animate={{ opacity: 1, y: 0,   scale: 1    }}
+            exit={{ opacity: 0, y: -8, scale: 0.97 }}
+            transition={{ duration: 0.24, ease: EASE }}
+            className="bg-surface/97 backdrop-blur-xl rounded-2xl border border-ink/10 shadow-modal overflow-hidden pointer-events-auto"
+          >
             <div className="flex items-stretch gap-3 p-3">
               {/* Photo */}
               <div className="flex-shrink-0 w-[88px] h-[88px] rounded-xl overflow-hidden bg-surface-subtle">
@@ -101,8 +103,8 @@ export function PlaceInfoCard({ place, dayIndex, onClose, onNavigate, onSeeDetai
                 </div>
               </div>
             </div>
-          </div>
-        </motion.div>
+          </motion.div>
+        </div>
       )}
     </AnimatePresence>
   )
