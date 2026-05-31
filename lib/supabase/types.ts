@@ -360,6 +360,119 @@ export type Database = {
           },
         ]
       }
+      photo_spots: {
+        Row: {
+          id: string
+          author_id: string
+          lat: number
+          lng: number
+          photo_url: string
+          photo_path: string
+          caption: string | null
+          best_time_of_day: string | null
+          tags: string[]
+          is_hidden: boolean
+          visit_count: number
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          author_id: string
+          lat: number
+          lng: number
+          photo_url: string
+          photo_path: string
+          caption?: string | null
+          best_time_of_day?: string | null
+          tags?: string[]
+          is_hidden?: boolean
+          visit_count?: number
+          created_at?: string
+          updated_at?: string
+        }
+        Update: Partial<{
+          id: string
+          author_id: string
+          lat: number
+          lng: number
+          photo_url: string
+          photo_path: string
+          caption: string | null
+          best_time_of_day: string | null
+          tags: string[]
+          is_hidden: boolean
+          visit_count: number
+          created_at: string
+          updated_at: string
+        }>
+        Relationships: [
+          {
+            foreignKeyName: "photo_spots_author_id_fkey"
+            columns: ["author_id"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      photo_spot_visits: {
+        Row: {
+          id: string
+          spot_id: string
+          user_id: string
+          proof_photo_url: string | null
+          proof_photo_path: string | null
+          created_at: string
+        }
+        Insert: {
+          id?: string
+          spot_id: string
+          user_id: string
+          proof_photo_url?: string | null
+          proof_photo_path?: string | null
+          created_at?: string
+        }
+        Update: Partial<{
+          id: string
+          spot_id: string
+          user_id: string
+          proof_photo_url: string | null
+          proof_photo_path: string | null
+          created_at: string
+        }>
+        Relationships: []
+      }
+      photo_spot_reports: {
+        Row: {
+          id: string
+          spot_id: string
+          reporter_id: string
+          reason: string
+          notes: string | null
+          resolved_at: string | null
+          created_at: string
+        }
+        Insert: {
+          id?: string
+          spot_id: string
+          reporter_id: string
+          reason: string
+          notes?: string | null
+          resolved_at?: string | null
+          created_at?: string
+        }
+        Update: Partial<{
+          id: string
+          spot_id: string
+          reporter_id: string
+          reason: string
+          notes: string | null
+          resolved_at: string | null
+          created_at: string
+        }>
+        Relationships: []
+      }
       user_quota: {
         Row: {
           user_id: string
@@ -478,11 +591,28 @@ export type Database = {
           city_count: number
           longest_trip_days: number
           collaborator_count: number
+          photo_spots_created: number
+          photo_spots_visited: number
         }[]
       }
       consume_quota: {
         Args: { p_user: string; p_kind: string; p_delta?: number }
         Returns: number
+      }
+      photo_spots_nearby: {
+        Args: { p_lat: number; p_lng: number; p_radius_km?: number; p_limit?: number }
+        Returns: {
+          id: string
+          lat: number
+          lng: number
+          photo_url: string
+          caption: string | null
+          best_time_of_day: string | null
+          tags: string[]
+          visit_count: number
+          author_id: string
+          distance_km: number
+        }[]
       }
     }
     Enums: {

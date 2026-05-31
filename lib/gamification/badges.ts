@@ -12,6 +12,7 @@ export type BadgeId =
   | 'foodie' | 'naturalist' | 'culture'
   | 'collaborator'
   | 'social' | 'marathonner'
+  | 'photo_spot_first' | 'photographer_pro'
 
 export interface BadgeDefinition {
   id: BadgeId
@@ -44,6 +45,8 @@ export const BADGES: Record<BadgeId, BadgeDefinition> = {
   collaborator:       { id: 'collaborator',       name: 'Compañero de viaje',    description: 'Invitaste a un amigo a colaborar en un viaje.',       icon: Users,     color: '#60a5fa', xpReward: 20,  proDays: 3 },
   social:             { id: 'social',             name: 'Voz de la comunidad',   description: 'Publicaste 3 plantillas que inspiran a otros.',       icon: Heart,     color: '#ff6b6b', xpReward: 200, proDays: 30 },
   marathonner:        { id: 'marathonner',        name: 'Maratoniano',           description: 'Planeaste un viaje de más de 14 días.',               icon: Camera,    color: '#22d3ee', xpReward: 40,  proDays: 7 },
+  photo_spot_first:   { id: 'photo_spot_first',   name: 'Ojo de fotógrafo',      description: 'Compartiste tu primer photo spot con la comunidad.',  icon: Camera,    color: '#22d3ee', xpReward: 30,  proDays: 3 },
+  photographer_pro:   { id: 'photographer_pro',   name: 'Fotógrafo Pro',         description: 'Visitaste 10 photo spots de la comunidad.',           icon: Camera,    color: '#a78bfa', xpReward: 100, proDays: 14 },
 }
 
 export const BADGE_LIST: BadgeDefinition[] = Object.values(BADGES)

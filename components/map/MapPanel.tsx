@@ -2,7 +2,7 @@
 import { useState, useRef, useEffect, useCallback, useMemo } from 'react'
 import { APIProvider, Map, useMap, useMapsLibrary, type MapMouseEvent } from '@vis.gl/react-google-maps'
 import { motion, AnimatePresence } from 'framer-motion'
-import { Search, X, Plus, ChevronDown, Star, Phone, Globe, MapPin, Heart, Bus, Crosshair } from 'lucide-react'
+import { Search, X, Plus, ChevronDown, Star, Phone, Globe, MapPin, Heart, Bus, Crosshair, Camera } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { type DayWithPlaces, type Place, type PlaceCategory } from '@/lib/trips/places'
@@ -16,6 +16,10 @@ import { useIsDark } from '@/lib/hooks/useIsDark'
 import { createPlacePinElement, ensurePinStyles } from '@/lib/maps/placePin'
 import { PlaceInfoCard } from './PlaceInfoCard'
 import { DirectionsPanel } from './DirectionsPanel'
+import { PhotoSpotLayer } from './PhotoSpotLayer'
+import { PhotoSpotCard } from './PhotoSpotCard'
+import { AddPhotoSpotModal } from './AddPhotoSpotModal'
+import { type PhotoSpot } from '@/app/actions/photoSpots'
 
 const API_KEY = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY!
 
@@ -84,6 +88,10 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
   })
   const [wishing, setWishing]    = useState(false)
   const [showTransit, setShowTransit] = useState(false)
+  const [showPhotoSpots, setShowPhotoSpots] = useState(false)
+  const [addSpotOpen, setAddSpotOpen] = useState(false)
+  const [photoSpotReloadKey, setPhotoSpotReloadKey] = useState(0)
+  const [selectedPhotoSpot, setSelectedPhotoSpot] = useState<PhotoSpot | null>(null)
   const [selectedItineraryId, setSelectedItineraryId] = useState<string | null>(null)
   const [directionsDestId, setDirectionsDestId] = useState<string | null>(null)
   const [directionsPath, setDirectionsPath] = useState<{ lat: number; lng: number }[] | null>(null)
@@ -361,6 +369,16 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
           />
         ))}
         {showTransit && <TransitOverlay />}
+        {showPhotoSpots && (
+          <PhotoSpotLayer
+            key={photoSpotReloadKey}
+            onSpotClick={s => {
+              setSelectedPhotoSpot(s)
+              if (map && s.lat && s.lng) map.panTo({ lat: s.lat, lng: s.lng })
+            }}
+            selectedId={selectedPhotoSpot?.id}
+          />
+        )}
         {directionsPath && directionsPath.length >= 2 && <HighlightedRoute path={directionsPath} />}
         {userLocation && <UserLocationMarker location={userLocation} />}
         {wishlistPlaces?.filter(p => p.lat && p.lng).map(p => (
@@ -402,6 +420,29 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
             <Crosshair size={15} />
           </button>
         )}
+        {showPhotoSpots && userLocation && (
+          <button
+            onClick={() => setAddSpotOpen(true)}
+            title="Añadir photo spot en tu ubicación"
+            className="flex items-center gap-1.5 px-3 py-2 rounded-full text-[12px] font-semibold shadow-card border bg-violet-500 text-white border-violet-500 hover:bg-violet-600 transition-colors"
+          >
+            <Plus size={13} />
+            Añadir spot
+          </button>
+        )}
+        <button
+          onClick={() => setShowPhotoSpots(v => !v)}
+          title={showPhotoSpots ? 'Ocultar photo spots' : 'Mostrar photo spots de la comunidad'}
+          className={cn(
+            'flex items-center gap-1.5 px-3 py-2 rounded-full text-[12px] font-medium shadow-card border transition-colors',
+            showPhotoSpots
+              ? 'bg-violet-500 text-white border-violet-500 hover:bg-violet-600'
+              : 'bg-surface text-ink-muted border-ink/[0.10] hover:text-ink',
+          )}
+        >
+          <Camera size={13} />
+          Photo spots
+        </button>
         <button
           onClick={() => setShowTransit(v => !v)}
           title={showTransit ? 'Ocultar transporte público' : 'Mostrar transporte público'}
@@ -416,6 +457,14 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
           Transporte
         </button>
       </div>
+
+      <PhotoSpotCard spot={selectedPhotoSpot} onClose={() => setSelectedPhotoSpot(null)} />
+      <AddPhotoSpotModal
+        open={addSpotOpen}
+        location={userLocation}
+        onClose={() => setAddSpotOpen(false)}
+        onCreated={() => setPhotoSpotReloadKey(k => k + 1)}
+      />
 
       {/* ── Rich detail panel (mobile: centered card · desktop: right side rail) ──── */}
       <AnimatePresence>

@@ -108,6 +108,8 @@ export async function reevaluateBadges(userId: string): Promise<BadgeId[]> {
     city_count: number
     longest_trip_days: number
     collaborator_count: number
+    photo_spots_created: number
+    photo_spots_visited: number
   }
 
   const earn: BadgeId[] = []
@@ -126,6 +128,8 @@ export async function reevaluateBadges(userId: string): Promise<BadgeId[]> {
   if (s.attraction_count >= 10) earn.push('culture')
   if (s.collaborator_count >= 1) earn.push('collaborator')
   if (s.longest_trip_days >= 14) earn.push('marathonner')
+  if (s.photo_spots_created >= 1) earn.push('photo_spot_first')
+  if (s.photo_spots_visited >= 10) earn.push('photographer_pro')
 
   return await awardBadges(userId, earn)
 }
