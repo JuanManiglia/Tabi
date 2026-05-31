@@ -1,5 +1,6 @@
 'use client'
 import { useEffect, useState, useMemo } from 'react'
+import { createPortal } from 'react-dom'
 import { AnimatePresence, motion } from 'framer-motion'
 import { X, MapPin, Locate, Loader2 } from 'lucide-react'
 import { toast } from 'sonner'
@@ -30,6 +31,8 @@ export function DirectionsPanel({ destination, previousPlace, userLocation, defa
   const [loading, setLoading]       = useState(false)
   const [result,  setResult]        = useState<RouteResult | null>(null)
   const [error,   setError]         = useState<string | null>(null)
+  const [mounted, setMounted]       = useState(false)
+  useEffect(() => { setMounted(true) }, [])
 
   const origin = useMemo<PlaceLocation | null>(() => {
     if (originType === 'gps' && userLocation) return { lat: userLocation.lat, lng: userLocation.lng }
@@ -70,7 +73,7 @@ export function DirectionsPanel({ destination, previousPlace, userLocation, defa
     return () => { cancelled = true }
   }, [destination, origin, mode, onRouteComputed])
 
-  return (
+  const content = (
     <AnimatePresence>
       {destination && (
         <motion.div
@@ -78,7 +81,9 @@ export function DirectionsPanel({ destination, previousPlace, userLocation, defa
           animate={{ opacity: 1, y: 0,   scale: 1    }}
           exit={{ opacity: 0, y: -8, scale: 0.97 }}
           transition={{ duration: 0.24, ease: EASE }}
-          className="absolute top-[68px] left-1/2 -translate-x-1/2 z-30 w-[calc(100%-24px)] max-w-[400px]"
+          data-tabi-version="directions-panel-v2"
+          className="fixed left-1/2 -translate-x-1/2 z-[70] w-full max-w-[420px] px-3"
+          style={{ top: 'calc(env(safe-area-inset-top, 0px) + 76px)' }}
         >
           <div className="bg-surface/96 backdrop-blur-xl rounded-2xl border border-ink/[0.08] shadow-modal overflow-hidden flex flex-col max-h-[60vh]">
 
@@ -221,4 +226,7 @@ export function DirectionsPanel({ destination, previousPlace, userLocation, defa
       )}
     </AnimatePresence>
   )
+
+  if (!mounted) return null
+  return createPortal(content, document.body)
 }

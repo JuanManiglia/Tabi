@@ -1,4 +1,6 @@
 'use client'
+import { useEffect, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { AnimatePresence, motion } from 'framer-motion'
 import { X, Navigation } from 'lucide-react'
 import { cn } from '@/lib/utils'
@@ -16,20 +18,25 @@ interface Props {
 const EASE = [0.23, 1, 0.32, 1] as const
 
 export function PlaceInfoCard({ place, dayIndex, onClose, onNavigate, onSeeDetails }: Props) {
-  const cfg = place ? CATEGORY_CONFIG[place.category] : null
+  const cfg  = place ? CATEGORY_CONFIG[place.category] : null
   const Icon = cfg?.icon
 
-  return (
+  const [mounted, setMounted] = useState(false)
+  useEffect(() => { setMounted(true) }, [])
+
+  const content = (
     <AnimatePresence>
       {place && (
         <motion.div
           initial={{ opacity: 0, y: -12, scale: 0.97 }}
           animate={{ opacity: 1, y: 0,   scale: 1    }}
-          exit={{ opacity: 0, y: -8,  scale: 0.97 }}
+          exit={{ opacity: 0, y: -8, scale: 0.97 }}
           transition={{ duration: 0.24, ease: EASE }}
-          className="absolute top-[68px] left-1/2 -translate-x-1/2 z-20 w-[calc(100%-24px)] max-w-[360px]"
+          data-tabi-version="place-info-card-v2"
+          className="fixed left-1/2 -translate-x-1/2 z-[60] w-full max-w-[380px] px-3"
+          style={{ top: 'calc(env(safe-area-inset-top, 0px) + 76px)' }}
         >
-          <div className="bg-surface/96 backdrop-blur-xl rounded-2xl border border-ink/[0.08] shadow-modal overflow-hidden">
+          <div className="bg-surface/97 backdrop-blur-xl rounded-2xl border border-ink/10 shadow-modal overflow-hidden">
             <div className="flex items-stretch gap-3 p-3">
               {/* Photo */}
               <div className="flex-shrink-0 w-[88px] h-[88px] rounded-xl overflow-hidden bg-surface-subtle">
@@ -99,4 +106,7 @@ export function PlaceInfoCard({ place, dayIndex, onClose, onNavigate, onSeeDetai
       )}
     </AnimatePresence>
   )
+
+  if (!mounted) return null
+  return createPortal(content, document.body)
 }
