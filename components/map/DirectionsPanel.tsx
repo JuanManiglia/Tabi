@@ -78,7 +78,7 @@ export function DirectionsPanel({ destination, previousPlace, userLocation, defa
           animate={{ opacity: 1, y: 0,   scale: 1    }}
           exit={{ opacity: 0, y: -8, scale: 0.97 }}
           transition={{ duration: 0.24, ease: EASE }}
-          className="absolute top-4 left-1/2 -translate-x-1/2 z-30 w-[min(400px,calc(100%-32px))]"
+          className="absolute top-[68px] left-1/2 -translate-x-1/2 z-30 w-[calc(100%-24px)] max-w-[400px]"
         >
           <div className="bg-surface/96 backdrop-blur-xl rounded-2xl border border-ink/[0.08] shadow-modal overflow-hidden flex flex-col max-h-[60vh]">
 
