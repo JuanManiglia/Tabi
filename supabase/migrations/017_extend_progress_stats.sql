@@ -1,7 +1,11 @@
 -- Extend user_progress_stats to count photo_spots created + visited.
 -- Used by reevaluateBadges to award photo_spot_first and photographer_pro.
+-- Must DROP first: PostgreSQL refuses to CREATE OR REPLACE when the return
+-- row type changes (we're adding two new OUT columns).
 
-CREATE OR REPLACE FUNCTION public.user_progress_stats(p_user UUID)
+DROP FUNCTION IF EXISTS public.user_progress_stats(UUID);
+
+CREATE FUNCTION public.user_progress_stats(p_user UUID)
 RETURNS TABLE (
   place_count           INTEGER,
   food_count            INTEGER,
