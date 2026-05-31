@@ -237,6 +237,9 @@ export type Database = {
           is_public: boolean | null
           is_template: boolean | null
           notes: string | null
+          opt_in_explore: boolean | null
+          opt_in_explore_at: string | null
+          template_published_at: string | null
           owner_id: string
           share_token: string | null
           start_date: string | null
@@ -255,6 +258,9 @@ export type Database = {
           is_public?: boolean | null
           is_template?: boolean | null
           notes?: string | null
+          opt_in_explore?: boolean | null
+          opt_in_explore_at?: string | null
+          template_published_at?: string | null
           owner_id: string
           share_token?: string | null
           start_date?: string | null
@@ -273,6 +279,9 @@ export type Database = {
           is_public?: boolean | null
           is_template?: boolean | null
           notes?: string | null
+          opt_in_explore?: boolean | null
+          opt_in_explore_at?: string | null
+          template_published_at?: string | null
           owner_id?: string
           share_token?: string | null
           start_date?: string | null

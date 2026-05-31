@@ -14,6 +14,9 @@ export type TripWithStatus = {
   is_public: boolean | null
   is_template: boolean | null
   template_description: string | null
+  opt_in_explore: boolean | null
+  opt_in_explore_at: string | null
+  template_published_at: string | null
   share_token: string | null
   created_at: string | null
   status: TripStatus

@@ -2,7 +2,7 @@
 import { useState, useTransition, useRef, useEffect, useCallback } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { ArrowLeft, X, Plus, Search, Check, Trash2, AlertTriangle } from 'lucide-react'
+import { ArrowLeft, X, Plus, Search, Check, Trash2, AlertTriangle, Sparkles, Camera } from 'lucide-react'
 import { toast } from 'sonner'
 import { type TripWithStatus } from '@/lib/trips/queries'
 import { type UnsplashPhoto, searchUnsplashCovers } from '@/app/actions/unsplash'
@@ -15,6 +15,7 @@ import {
 import { CloneExportSection } from './CloneExportSection'
 import { ShareSection } from './ShareSection'
 import { toggleTripPublic } from '@/app/actions/trips'
+import { setTripOptInExplore } from '@/app/actions/templates'
 
 const CURRENCIES = ['EUR', 'USD', 'GBP', 'JPY', 'MXN', 'CHF', 'CAD', 'AUD'] as const
 
@@ -53,6 +54,7 @@ export function TripSettingsView({ trip }: Props) {
         <CoverSection trip={trip} />
         <DestinationsSection trip={trip} />
         <ShareSettingsSection trip={trip} />
+        <ExploreOptInSection trip={trip} />
         <AdvancedSection trip={trip} />
         <DangerSection trip={trip} />
       </div>
@@ -394,6 +396,80 @@ function DangerSection({ trip }: Props) {
             Cancelar
           </button>
         </div>
+      )}
+    </section>
+  )
+}
+
+// ─── Explore opt-in ───────────────────────────────────────────────────────────
+
+function ExploreOptInSection({ trip }: Props) {
+  const [optIn,   setOptIn]   = useState(!!trip.opt_in_explore)
+  const [pending, startTransition] = useTransition()
+  const published = !!trip.template_published_at
+
+  const handleToggle = (next: boolean) => {
+    setOptIn(next)
+    startTransition(async () => {
+      try {
+        await setTripOptInExplore(trip.id, next)
+        if (next) {
+          toast.success(published
+            ? 'Opt-in activado'
+            : 'Activado · cuando el viaje alcance 5 días, 15 lugares y 80% con foto se publica solo + 1 mes Pro')
+        } else {
+          toast('Opt-in desactivado · el viaje sigue publicado si ya lo estaba')
+        }
+      } catch {
+        setOptIn(!next)
+        toast.error('No se pudo guardar')
+      }
+    })
+  }
+
+  return (
+    <section className={sectionCls}>
+      <div className="flex items-start gap-3">
+        <div className="flex-shrink-0 w-9 h-9 rounded-xl bg-violet-500/15 flex items-center justify-center text-violet-500">
+          <Sparkles size={16} />
+        </div>
+        <div className="flex-1 min-w-0">
+          <p className="text-sm font-semibold text-ink">Compartir en /explore</p>
+          <p className="text-xs text-ink-muted mt-1 leading-relaxed">
+            Inspira a otros viajeros con tu ruta. Si tu viaje pasa el filtro de calidad
+            (≥ 5 días, ≥ 15 lugares, ≥ 80% con foto) se publica automáticamente
+            <span className="font-semibold text-ink"> · ganas 1 mes de Tabi Pro al publicarse.</span>
+            Además, mientras esté activo el opt-in, tu cap de lugares sube de 15 a 50.
+          </p>
+        </div>
+        <label className="relative inline-flex items-center cursor-pointer flex-shrink-0">
+          <input
+            type="checkbox"
+            checked={optIn}
+            onChange={e => handleToggle(e.target.checked)}
+            disabled={pending}
+            className="sr-only peer"
+          />
+          <div className="w-11 h-6 bg-ink/[0.10] peer-checked:bg-violet-500 rounded-full transition-colors relative after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-transform peer-checked:after:translate-x-5 peer-disabled:opacity-60" />
+        </label>
+      </div>
+
+      {published && (
+        <div className="flex items-start gap-2.5 px-3 py-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/20">
+          <Camera size={14} className="text-emerald-600 dark:text-emerald-300 flex-shrink-0 mt-0.5" />
+          <div className="flex-1 min-w-0">
+            <p className="text-[12px] font-semibold text-emerald-700 dark:text-emerald-300">Publicado en /explore</p>
+            <p className="text-[11px] text-ink-muted leading-relaxed mt-0.5">
+              Tu viaje aparece como plantilla pública. Otros viajeros pueden clonarlo y adaptar fechas.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {!published && optIn && (
+        <p className="text-[11px] text-ink-faint">
+          Aún no se ha publicado — sigue planeando hasta cumplir los criterios.
+        </p>
       )}
     </section>
   )

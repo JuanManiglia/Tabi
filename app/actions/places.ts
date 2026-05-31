@@ -3,6 +3,9 @@ import { revalidatePath } from 'next/cache'
 import { createClient } from '@/lib/supabase/server'
 import { type PlaceCategory } from '@/lib/trips/places'
 import { awardXp, reevaluateBadges } from '@/lib/gamification/server'
+import { getEffectiveSubscription } from '@/lib/subscriptions/server'
+import { placesPerTripFor } from '@/lib/subscriptions/tiers'
+import { maybePublishTemplate } from './templates'
 
 export async function createPlace(payload: {
   tripId: string
@@ -17,6 +20,20 @@ export async function createPlace(payload: {
   photoUrl?: string
 }): Promise<{ id: string }> {
   const supabase = await createClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) throw new Error('Not authenticated')
+
+  // Enforce per-tier places-per-trip cap. Opt-in trips get a higher cap on free.
+  const [{ data: trip }, { count: existing }, eff] = await Promise.all([
+    supabase.from('trips').select('opt_in_explore').eq('id', payload.tripId).maybeSingle(),
+    supabase.from('places').select('id', { count: 'exact', head: true }).eq('trip_id', payload.tripId),
+    getEffectiveSubscription(user.id),
+  ])
+  const limit = placesPerTripFor(eff.tier, !!trip?.opt_in_explore)
+  if (limit !== -1 && (existing ?? 0) >= limit) {
+    throw new Error(`UPGRADE_REQUIRED:places_per_trip:${limit}`)
+  }
+
   const { data, error } = await supabase
     .from('places')
     .insert({
@@ -36,13 +53,13 @@ export async function createPlace(payload: {
   if (error) throw error
 
   // Gamification: award XP + re-evaluate badges (best-effort, never block the response)
-  const { data: { user } } = await supabase.auth.getUser()
-  if (user) {
-    try {
-      await awardXp(user.id, 'place_added')
-      await reevaluateBadges(user.id)
-    } catch { /* gamification is best-effort */ }
-  }
+  try {
+    await awardXp(user.id, 'place_added')
+    await reevaluateBadges(user.id)
+  } catch { /* gamification is best-effort */ }
+
+  // Templates mining: if the trip just crossed the publication threshold, publish it.
+  try { await maybePublishTemplate(payload.tripId) } catch { /* best-effort */ }
 
   revalidatePath(`/trips/${payload.tripId}`)
   return { id: data.id }
