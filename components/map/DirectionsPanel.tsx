@@ -1,0 +1,224 @@
+'use client'
+import { useEffect, useState, useMemo } from 'react'
+import { AnimatePresence, motion } from 'framer-motion'
+import { X, MapPin, Locate, Loader2 } from 'lucide-react'
+import { toast } from 'sonner'
+import { cn } from '@/lib/utils'
+import { type Place } from '@/lib/trips/places'
+import { type TravelMode, TRAVEL_MODE_CONFIG } from '@/lib/trips/routes'
+import { computeRoute, type RouteResult, type PlaceLocation } from '@/app/actions/routes'
+
+interface Props {
+  destination: Place | null
+  previousPlace: Place | null
+  userLocation: { lat: number; lng: number } | null
+  defaultMode?: TravelMode
+  onClose: () => void
+  onRouteComputed: (result: RouteResult | null, origin: PlaceLocation | null, mode: TravelMode) => void
+}
+
+type OriginType = 'gps' | 'previous'
+
+const EASE = [0.23, 1, 0.32, 1] as const
+
+const fmtDur = (m: number) =>
+  m >= 60 ? `${Math.floor(m / 60)}h${m % 60 > 0 ? ` ${m % 60}min` : ''}` : `${m} min`
+
+export function DirectionsPanel({ destination, previousPlace, userLocation, defaultMode = 'WALKING', onClose, onRouteComputed }: Props) {
+  const [originType, setOriginType] = useState<OriginType>(userLocation ? 'gps' : 'previous')
+  const [mode, setMode]             = useState<TravelMode>(defaultMode)
+  const [loading, setLoading]       = useState(false)
+  const [result,  setResult]        = useState<RouteResult | null>(null)
+  const [error,   setError]         = useState<string | null>(null)
+
+  const origin = useMemo<PlaceLocation | null>(() => {
+    if (originType === 'gps' && userLocation) return { lat: userLocation.lat, lng: userLocation.lng }
+    if (originType === 'previous' && previousPlace?.lat && previousPlace?.lng) return { lat: previousPlace.lat, lng: previousPlace.lng, googlePlaceId: previousPlace.google_place_id }
+    return null
+  }, [originType, userLocation, previousPlace])
+
+  // Force "previous" when GPS unavailable
+  useEffect(() => {
+    if (originType === 'gps' && !userLocation) setOriginType('previous')
+  }, [originType, userLocation])
+
+  // Compute when inputs change
+  useEffect(() => {
+    if (!destination?.lat || !destination?.lng || !origin) {
+      setResult(null); setError(null)
+      onRouteComputed(null, null, mode)
+      return
+    }
+    let cancelled = false
+    setLoading(true); setError(null); setResult(null)
+    ;(async () => {
+      try {
+        const dest: PlaceLocation = { lat: destination.lat!, lng: destination.lng!, googlePlaceId: destination.google_place_id }
+        const r = await computeRoute(origin, dest, mode)
+        if (cancelled) return
+        setResult(r)
+        if (!r) setError('No se encontró ruta')
+        onRouteComputed(r, origin, mode)
+      } catch {
+        if (cancelled) return
+        setError('Error al calcular ruta')
+        toast.error('No se pudo calcular la ruta')
+      } finally {
+        if (!cancelled) setLoading(false)
+      }
+    })()
+    return () => { cancelled = true }
+  }, [destination, origin, mode, onRouteComputed])
+
+  return (
+    <AnimatePresence>
+      {destination && (
+        <motion.div
+          initial={{ opacity: 0, y: -12, scale: 0.97 }}
+          animate={{ opacity: 1, y: 0,   scale: 1    }}
+          exit={{ opacity: 0, y: -8, scale: 0.97 }}
+          transition={{ duration: 0.24, ease: EASE }}
+          className="absolute top-4 left-1/2 -translate-x-1/2 z-30 w-[min(400px,calc(100%-32px))]"
+        >
+          <div className="bg-surface/96 backdrop-blur-xl rounded-2xl border border-ink/[0.08] shadow-modal overflow-hidden flex flex-col max-h-[60vh]">
+
+            {/* Header */}
+            <div className="flex items-start justify-between gap-2 p-3 pb-2 border-b border-ink/[0.06]">
+              <div className="flex-1 min-w-0">
+                <p className="text-[11px] font-medium text-ink-faint">Cómo llegar a</p>
+                <p className="text-[14px] font-semibold text-ink leading-tight truncate">{destination.title}</p>
+              </div>
+              <button
+                onClick={onClose}
+                aria-label="Cerrar"
+                className="flex-shrink-0 p-1 rounded-md text-ink-faint hover:text-ink hover:bg-ink/[0.06] transition-colors"
+              >
+                <X size={14} />
+              </button>
+            </div>
+
+            {/* Origin selector */}
+            <div className="flex items-center gap-1 p-2 border-b border-ink/[0.06]">
+              <button
+                onClick={() => setOriginType('gps')}
+                disabled={!userLocation}
+                className={cn(
+                  'flex-1 inline-flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-lg text-[11.5px] font-medium transition-colors',
+                  originType === 'gps' ? 'bg-brand-400 text-white' : 'text-ink-muted hover:text-ink hover:bg-ink/[0.04]',
+                  !userLocation && 'opacity-40 cursor-not-allowed',
+                )}
+                title={!userLocation ? 'Activa tu ubicación para usar esta opción' : 'Desde tu ubicación actual'}
+              >
+                <Locate size={11} />
+                Mi ubicación
+              </button>
+              <button
+                onClick={() => setOriginType('previous')}
+                disabled={!previousPlace}
+                className={cn(
+                  'flex-1 inline-flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-lg text-[11.5px] font-medium transition-colors',
+                  originType === 'previous' ? 'bg-brand-400 text-white' : 'text-ink-muted hover:text-ink hover:bg-ink/[0.04]',
+                  !previousPlace && 'opacity-40 cursor-not-allowed',
+                )}
+                title={!previousPlace ? 'Es el primer lugar del día' : `Desde ${previousPlace.title}`}
+              >
+                <MapPin size={11} />
+                {previousPlace ? <span className="truncate max-w-[120px]">{previousPlace.title}</span> : 'Lugar anterior'}
+              </button>
+            </div>
+
+            {/* Mode selector */}
+            <div className="flex items-center gap-0.5 px-2 py-2 border-b border-ink/[0.06]">
+              {TRAVEL_MODE_CONFIG.map(({ id, icon: Icon, shortLabel }) => (
+                <button
+                  key={id}
+                  onClick={() => setMode(id)}
+                  className={cn(
+                    'flex-1 inline-flex items-center justify-center gap-1 py-1 rounded-md text-[10.5px] font-semibold transition-colors',
+                    mode === id
+                      ? 'bg-ink/[0.08] text-ink'
+                      : 'text-ink-faint hover:text-ink-muted hover:bg-ink/[0.04]',
+                  )}
+                >
+                  <Icon size={11} />
+                  <span className="tracking-tight">{shortLabel}</span>
+                </button>
+              ))}
+            </div>
+
+            {/* Result */}
+            <div className="flex-1 overflow-y-auto">
+              {loading && (
+                <div className="flex items-center justify-center py-6 text-ink-faint">
+                  <Loader2 size={16} className="animate-spin mr-2" />
+                  <span className="text-[12px]">Calculando…</span>
+                </div>
+              )}
+              {!loading && error && (
+                <p className="px-3 py-4 text-center text-[12px] text-ink-faint">{error}</p>
+              )}
+              {!loading && !error && !origin && (
+                <p className="px-3 py-4 text-center text-[12px] text-ink-faint">
+                  {originType === 'gps' ? 'Necesitas activar tu ubicación.' : 'No hay lugar anterior en este día.'}
+                </p>
+              )}
+              {!loading && result && (
+                <div className="p-3 space-y-2">
+                  <div className="flex items-baseline gap-2">
+                    <p className="font-display text-[22px] font-semibold text-ink tabular-nums">{fmtDur(result.durationMin)}</p>
+                    <p className="text-[12px] text-ink-faint">
+                      en {TRAVEL_MODE_CONFIG.find(c => c.id === mode)?.shortLabel.toLowerCase()}
+                    </p>
+                  </div>
+
+                  {result.steps && result.steps.length > 0 && (
+                    <ol className="space-y-1 mt-2 rounded-xl bg-surface-subtle/60 border border-ink/[0.06] divide-y divide-ink/[0.05]">
+                      {result.steps.map((step, i) => (
+                        <li key={i} className="px-3 py-2 flex items-start gap-2.5">
+                          {step.kind === 'transit' ? (
+                            <>
+                              <span className="flex-shrink-0 mt-0.5 inline-flex items-center justify-center min-w-[28px] h-5 px-1.5 rounded text-[10.5px] font-bold text-white bg-brand-400">
+                                {step.line || '·'}
+                              </span>
+                              <div className="flex-1 min-w-0">
+                                <p className="text-[12px] text-ink leading-snug">
+                                  <span className="font-medium">{step.vehicleType}</span>
+                                  {step.headsign && <span className="text-ink-faint"> → {step.headsign}</span>}
+                                </p>
+                                <p className="text-[11px] text-ink-muted leading-snug mt-0.5">
+                                  Sube en <span className="text-ink">{step.departureStop}</span>
+                                  {step.departureTime && <span className="text-ink-faint"> · {step.departureTime}</span>}
+                                </p>
+                                <p className="text-[11px] text-ink-muted leading-snug">
+                                  Baja en <span className="text-ink">{step.arrivalStop}</span>
+                                  {step.arrivalTime && <span className="text-ink-faint"> · {step.arrivalTime}</span>}
+                                </p>
+                                <p className="text-[10.5px] text-ink-faint/70 mt-0.5">
+                                  {step.numStops} {step.numStops === 1 ? 'parada' : 'paradas'}
+                                </p>
+                              </div>
+                            </>
+                          ) : (
+                            <>
+                              <span className="flex-shrink-0 mt-0.5 inline-flex items-center justify-center w-7 h-5 rounded text-[10.5px] font-medium text-ink-muted bg-ink/[0.06]">🚶</span>
+                              <div className="flex-1 min-w-0">
+                                <p className="text-[12px] text-ink-muted leading-snug">{step.instruction}</p>
+                                <p className="text-[10.5px] text-ink-faint/70 mt-0.5 tabular-nums">
+                                  {step.durationMin} min{step.distanceM > 0 && ` · ${(step.distanceM / 1000).toFixed(1)} km`}
+                                </p>
+                              </div>
+                            </>
+                          )}
+                        </li>
+                      ))}
+                    </ol>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  )
+}

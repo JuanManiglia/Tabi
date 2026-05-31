@@ -2,7 +2,7 @@
 import { useState, useRef, useEffect, useCallback, useMemo } from 'react'
 import { APIProvider, Map, useMap, useMapsLibrary, type MapMouseEvent } from '@vis.gl/react-google-maps'
 import { motion, AnimatePresence } from 'framer-motion'
-import { Search, X, Plus, ChevronDown, Star, Phone, Globe, MapPin, Heart, Bus } from 'lucide-react'
+import { Search, X, Plus, ChevronDown, Star, Phone, Globe, MapPin, Heart, Bus, Crosshair } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { type DayWithPlaces, type Place, type PlaceCategory } from '@/lib/trips/places'
@@ -13,6 +13,9 @@ import { computeRoute, type PlaceLocation, type DirectionStep } from '@/app/acti
 import { categoryFromGoogleTypes } from '@/lib/trips/placeCategories'
 import { CATEGORY_CONFIG } from '@/components/itinerary/categoryConfig'
 import { useIsDark } from '@/lib/hooks/useIsDark'
+import { createPlacePinElement, ensurePinStyles } from '@/lib/maps/placePin'
+import { PlaceInfoCard } from './PlaceInfoCard'
+import { DirectionsPanel } from './DirectionsPanel'
 
 const API_KEY = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY!
 
@@ -81,7 +84,33 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
   })
   const [wishing, setWishing]    = useState(false)
   const [showTransit, setShowTransit] = useState(false)
+  const [selectedItineraryId, setSelectedItineraryId] = useState<string | null>(null)
+  const [directionsDestId, setDirectionsDestId] = useState<string | null>(null)
+  const [directionsPath, setDirectionsPath] = useState<{ lat: number; lng: number }[] | null>(null)
+  const [userLocation, setUserLocation] = useState<{ lat: number; lng: number } | null>(null)
   const isDark = useIsDark()
+
+  const directionsDest = useMemo(() => places.find(p => p.id === directionsDestId) ?? null, [places, directionsDestId])
+  const previousPlaceInDay = useMemo(() => {
+    if (!directionsDestId) return null
+    for (const day of days) {
+      const idx = day.places.findIndex(p => p.id === directionsDestId)
+      if (idx > 0) return day.places[idx - 1]
+      if (idx === 0) return null
+    }
+    return null
+  }, [days, directionsDestId])
+
+  // Geolocation: watch for live updates (best-effort, silent on deny)
+  useEffect(() => {
+    if (typeof window === 'undefined' || !navigator.geolocation) return
+    const watchId = navigator.geolocation.watchPosition(
+      pos => setUserLocation({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
+      () => {},
+      { enableHighAccuracy: true, maximumAge: 15000, timeout: 10000 },
+    )
+    return () => navigator.geolocation.clearWatch(watchId)
+  }, [])
 
   const wished = selected
     ? (wishedIds.has(selected.googlePlaceId) || (wishlistPlaces?.some(w => w.google_place_id === selected.googlePlaceId) ?? false))
@@ -91,6 +120,12 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
   const map            = useMap()
   const placesLib      = useMapsLibrary('places')
   const hasFitBounds   = useRef(false)
+
+  const recenter = useCallback(() => {
+    if (!map || !userLocation) return
+    map.panTo(userLocation)
+    map.setZoom(Math.max(map.getZoom() ?? 14, 15))
+  }, [map, userLocation])
 
   // Fit map to all existing places on first load
   useEffect(() => {
@@ -113,6 +148,7 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
     if (!map || !focusRequest?.place.lat || !focusRequest?.place.lng) return
     map.panTo({ lat: focusRequest.place.lat, lng: focusRequest.place.lng })
     map.setZoom(16)
+    setSelectedItineraryId(focusRequest.place.id)
   }, [map, focusRequest])
 
   useEffect(() => {
@@ -317,10 +353,16 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
             segmentModes={segmentModes}
             onDurationsComputed={onDurationsComputed}
             onTransitStepsComputed={onTransitStepsComputed}
+            selectedPlaceId={selectedItineraryId}
+            onPlaceClick={p => {
+              setSelectedItineraryId(p.id)
+              if (map && p.lat && p.lng) { map.panTo({ lat: p.lat, lng: p.lng }) }
+            }}
           />
         ))}
         {showTransit && <TransitOverlay />}
-        <UserLocationMarker />
+        {directionsPath && directionsPath.length >= 2 && <HighlightedRoute path={directionsPath} />}
+        {userLocation && <UserLocationMarker location={userLocation} />}
         {wishlistPlaces?.filter(p => p.lat && p.lng).map(p => (
           <WishlistMarker key={p.id} place={p} onSelect={handleWishlistMarkerSelect} />
         ))}
@@ -329,20 +371,51 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
         )}
       </Map>
 
-      {/* ── Transit toggle (floating, bottom-right) ────────────────────── */}
-      <button
-        onClick={() => setShowTransit(v => !v)}
-        title={showTransit ? 'Ocultar transporte público' : 'Mostrar transporte público'}
-        className={cn(
-          'absolute bottom-4 right-4 z-10 flex items-center gap-1.5 px-3 py-2 rounded-full text-[12px] font-medium shadow-card border transition-colors',
-          showTransit
-            ? 'bg-brand-400 text-white border-brand-400 hover:bg-brand-500'
-            : 'bg-surface text-ink-muted border-ink/[0.10] hover:text-ink',
+      {/* ── Itinerary place info card (top, floating) ──────────────────── */}
+      {!directionsDest && (
+        <PlaceInfoCard
+          place={places.find(p => p.id === selectedItineraryId) ?? null}
+          dayIndex={days.findIndex(d => d.places.some(p => p.id === selectedItineraryId))}
+          onClose={() => setSelectedItineraryId(null)}
+          onNavigate={(p) => { setDirectionsDestId(p.id); setSelectedItineraryId(p.id) }}
+        />
+      )}
+
+      {/* ── Directions panel + highlighted polyline ────────────────────── */}
+      <DirectionsPanel
+        destination={directionsDest}
+        previousPlace={previousPlaceInDay}
+        userLocation={userLocation}
+        onClose={() => { setDirectionsDestId(null); setDirectionsPath(null) }}
+        onRouteComputed={(result) => setDirectionsPath(result?.path ?? null)}
+      />
+
+      {/* ── Floating action cluster (bottom-right) ─────────────────────── */}
+      <div className="absolute bottom-4 right-4 z-10 flex flex-col items-end gap-2">
+        {userLocation && (
+          <button
+            onClick={recenter}
+            title="Centrar en mi ubicación"
+            aria-label="Centrar en mi ubicación"
+            className="w-10 h-10 flex items-center justify-center rounded-full shadow-card border bg-surface text-ink-muted border-ink/[0.10] hover:text-brand-400 transition-colors"
+          >
+            <Crosshair size={15} />
+          </button>
         )}
-      >
-        <Bus size={13} />
-        Transporte
-      </button>
+        <button
+          onClick={() => setShowTransit(v => !v)}
+          title={showTransit ? 'Ocultar transporte público' : 'Mostrar transporte público'}
+          className={cn(
+            'flex items-center gap-1.5 px-3 py-2 rounded-full text-[12px] font-medium shadow-card border transition-colors',
+            showTransit
+              ? 'bg-brand-400 text-white border-brand-400 hover:bg-brand-500'
+              : 'bg-surface text-ink-muted border-ink/[0.10] hover:text-ink',
+          )}
+        >
+          <Bus size={13} />
+          Transporte
+        </button>
+      </div>
 
       {/* ── Rich detail panel (slides in from right) ───────────────────── */}
       <AnimatePresence>
@@ -605,12 +678,38 @@ function TransitOverlay() {
   return null
 }
 
-function DayRouteLayer({ dayIndex, places, segmentModes, onDurationsComputed, onTransitStepsComputed }: {
+function HighlightedRoute({ path }: { path: google.maps.LatLngLiteral[] }) {
+  const map = useMap()
+  useEffect(() => {
+    if (!map || path.length < 2) return
+    // Layered: charcoal halo + coral line on top for an emphasized look
+    const halo = new google.maps.Polyline({
+      path, geodesic: true,
+      strokeColor: '#0f0d0b', strokeOpacity: 0.5, strokeWeight: 8,
+      map, zIndex: 99,
+    })
+    const line = new google.maps.Polyline({
+      path, geodesic: true,
+      strokeColor: '#ff6b6b', strokeOpacity: 1, strokeWeight: 5,
+      map, zIndex: 100,
+    })
+    // Auto-fit bounds to the route
+    const bounds = new google.maps.LatLngBounds()
+    path.forEach(p => bounds.extend(p))
+    map.fitBounds(bounds, 80)
+    return () => { halo.setMap(null); line.setMap(null) }
+  }, [map, path])
+  return null
+}
+
+function DayRouteLayer({ dayIndex, places, segmentModes, onDurationsComputed, onTransitStepsComputed, selectedPlaceId, onPlaceClick }: {
   dayIndex: number
   places: Place[]
   segmentModes: Record<string, TravelMode>
   onDurationsComputed: (durations: Record<string, number>) => void
   onTransitStepsComputed?: (steps: Record<string, DirectionStep[]>) => void
+  selectedPlaceId?: string | null
+  onPlaceClick?: (place: Place) => void
 }) {
   const map = useMap()
   const [segments, setSegments]   = useState<RouteSegment[]>([])
@@ -680,7 +779,7 @@ function DayRouteLayer({ dayIndex, places, segmentModes, onDurationsComputed, on
           : <RoutePolyline    key={i} path={seg.path} color={color} />
       )}
       {ordered.map((place, i) => (
-        <NumberedMarker key={place.id} place={place} index={i + 1} color={color} />
+        <NumberedMarker key={place.id} place={place} index={i + 1} selected={place.id === selectedPlaceId} onClick={onPlaceClick} />
       ))}
     </>
   )
@@ -723,42 +822,61 @@ function FallbackPolyline({ path, color }: { path: google.maps.LatLngLiteral[]; 
   return null
 }
 
-function NumberedMarker({ place, index, color }: { place: Place; index: number; color: string }) {
+function NumberedMarker({ place, index, selected, onClick }: { place: Place; index: number; selected?: boolean; onClick?: (place: Place) => void }) {
   const map     = useMap()
   const mapsLib = useMapsLibrary('marker')
   useEffect(() => {
     if (!map || !mapsLib || !place.lat || !place.lng) return
-    const el = document.createElement('div')
-    el.style.cssText = `width:26px;height:26px;background:${color};border:2px solid white;border-radius:50%;display:flex;align-items:center;justify-content:center;color:white;font-size:11px;font-weight:700;box-shadow:0 2px 8px rgba(0,0,0,.25);cursor:pointer;font-family:Inter,sans-serif;`
-    el.textContent = String(index)
-    const marker = new mapsLib.AdvancedMarkerElement({ map, position: { lat: place.lat!, lng: place.lng! }, content: el, title: place.title })
-    return () => { marker.map = null }
-  }, [map, mapsLib, place, index, color])
+    ensurePinStyles()
+    const el = createPlacePinElement({ category: place.category, orderNumber: index, selected })
+    const marker = new mapsLib.AdvancedMarkerElement({
+      map,
+      position: { lat: place.lat!, lng: place.lng! },
+      content: el,
+      title: place.title,
+      zIndex: selected ? 999 : 1,
+      gmpClickable: true,
+    })
+    const listener = marker.addListener('click', () => onClick?.(place))
+    return () => { listener.remove(); marker.map = null }
+  }, [map, mapsLib, place, index, selected, onClick])
   return null
 }
 
-function UserLocationMarker() {
+function UserLocationMarker({ location }: { location: { lat: number; lng: number } }) {
   const map     = useMap()
   const mapsLib = useMapsLibrary('marker')
-  const [location, setLocation] = useState<{ lat: number; lng: number } | null>(null)
 
   useEffect(() => {
-    if (!navigator.geolocation) return
-    navigator.geolocation.getCurrentPosition(
-      pos => setLocation({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
-      () => {},
-    )
-  }, [])
-
-  useEffect(() => {
-    if (!map || !mapsLib || !location) return
+    if (!map || !mapsLib) return
     const el = document.createElement('div')
-    el.style.cssText = `width:16px;height:16px;background:#4285F4;border:3px solid white;border-radius:50%;box-shadow:0 2px 8px rgba(66,133,244,0.5);`
+    el.style.cssText = 'position:relative;width:18px;height:18px;'
+    el.innerHTML = `
+      <div style="position:absolute;inset:-10px;border-radius:50%;background:#4285F4;opacity:0.18;animation:tabi-user-loc-pulse 2s ease-out infinite;"></div>
+      <div style="position:relative;width:18px;height:18px;background:#4285F4;border:3px solid white;border-radius:50%;box-shadow:0 2px 8px rgba(66,133,244,0.55);"></div>
+    `
+    ensureUserLocStyles()
     const marker = new mapsLib.AdvancedMarkerElement({ map, position: location, content: el, title: 'Tu ubicación' })
     return () => { marker.map = null }
   }, [map, mapsLib, location])
 
   return null
+}
+
+let userLocStylesInjected = false
+function ensureUserLocStyles() {
+  if (typeof document === 'undefined' || userLocStylesInjected) return
+  const style = document.createElement('style')
+  style.id = 'tabi-user-loc-styles'
+  style.textContent = `
+    @keyframes tabi-user-loc-pulse {
+      0%   { transform: scale(0.5); opacity: 0.35; }
+      80%  { transform: scale(1.6); opacity: 0;    }
+      100% { transform: scale(1.6); opacity: 0;    }
+    }
+  `
+  document.head.appendChild(style)
+  userLocStylesInjected = true
 }
 
 function SelectedMarker({ lat, lng, name }: { lat: number; lng: number; name: string }) {
