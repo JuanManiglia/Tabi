@@ -45,10 +45,11 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="es" className={`${inter.variable} ${playfair.variable}`} suppressHydrationWarning>
+    <html lang="es" className={`${inter.variable} ${playfair.variable}`} suppressHydrationWarning data-tabi-commit={process.env.VERCEL_GIT_COMMIT_SHA?.slice(0, 7) ?? 'local'}>
       <head>
         {/* Prevent flash of wrong theme */}
         <script dangerouslySetInnerHTML={{ __html: `(function(){try{if(localStorage.getItem('tabi-theme')==='dark')document.documentElement.classList.add('dark')}catch(e){}})()` }} />
+        <meta name="tabi-build" content={process.env.VERCEL_GIT_COMMIT_SHA?.slice(0, 7) ?? 'local'} />
       </head>
       <body className="font-sans antialiased">
         <PwaRegister />
