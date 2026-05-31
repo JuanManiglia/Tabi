@@ -425,7 +425,14 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
             animate={{ opacity: 1, y: 0,  x: 0 }}
             exit={{ opacity: 0, y: -8, x: 0 }}
             transition={{ duration: 0.24, ease: [0.23, 1, 0.32, 1] }}
-            className="absolute z-20 bg-surface/97 backdrop-blur-xl shadow-modal flex flex-col overflow-hidden top-16 inset-x-3 bottom-20 rounded-2xl border border-ink/10 md:top-0 md:bottom-0 md:inset-x-auto md:right-0 md:w-80 md:rounded-none md:border-0 md:border-l md:border-l-ink/[0.06]"
+            data-tabi-version="rich-panel-v3"
+            className="tabi-rich-panel absolute z-20 bg-surface/97 backdrop-blur-xl shadow-modal flex flex-col overflow-hidden border border-ink/10 rounded-2xl md:rounded-none md:border-0 md:border-l md:border-l-ink/[0.06]"
+            style={{
+              top: 'var(--tabi-panel-top, 64px)',
+              left: 'var(--tabi-panel-left, 12px)',
+              right: 'var(--tabi-panel-right, 12px)',
+              bottom: 'var(--tabi-panel-bottom, 80px)',
+            }}
           >
             {/* Photo header */}
             <div className="relative flex-shrink-0">

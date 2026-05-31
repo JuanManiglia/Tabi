@@ -28,6 +28,25 @@
     --ease-in-out:     cubic-bezier(0.77, 0, 0.175, 1);
     --ease-spring:     cubic-bezier(0.34, 1.56, 0.64, 1);
     --ease-snappy:     cubic-bezier(0.16, 1, 0.3, 1);
+
+    /* Rich-detail map panel positioning (mobile default) */
+    --tabi-panel-top:    64px;
+    --tabi-panel-left:   12px;
+    --tabi-panel-right:  12px;
+    --tabi-panel-bottom: 80px;
+  }
+
+  @media (min-width: 768px) {
+    :root {
+      --tabi-panel-top:    0;
+      --tabi-panel-left:   auto;
+      --tabi-panel-right:  0;
+      --tabi-panel-bottom: 0;
+    }
+    /* Desktop rich-panel locks to a fixed width on the right edge */
+    .tabi-rich-panel {
+      width: 320px;
+    }
   }
 
   .dark {
