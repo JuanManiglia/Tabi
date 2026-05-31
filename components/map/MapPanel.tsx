@@ -302,10 +302,10 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
 
   return (
     <div className="relative flex flex-col h-full rounded-2xl overflow-hidden border border-ink/[0.06] shadow-card">
-      {/* Search bar — se estrecha cuando el panel está abierto */}
+      {/* Search bar — se estrecha cuando el panel está abierto (solo desktop, en mobile el panel cubre) */}
       <div className={cn(
         'absolute top-3 left-3 z-10 transition-all duration-300',
-        selected ? 'right-[308px]' : 'right-3'
+        selected ? 'right-3 md:right-[328px]' : 'right-3'
       )}>
         <PlaceSearchInput onSelect={setSelected} />
       </div>
@@ -417,15 +417,15 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
         </button>
       </div>
 
-      {/* ── Rich detail panel (slides in from right) ───────────────────── */}
+      {/* ── Rich detail panel (mobile: centered card · desktop: right side rail) ──── */}
       <AnimatePresence>
         {selected && (
           <motion.div
-            initial={{ x: '100%' }}
-            animate={{ x: 0 }}
-            exit={{ x: '100%' }}
-            transition={{ duration: 0.28, ease: [0.4, 0, 0.2, 1] }}
-            className="absolute inset-y-0 right-0 w-[300px] bg-surface/97 backdrop-blur-xl z-20 border-l border-ink/[0.06] shadow-modal flex flex-col overflow-hidden"
+            initial={{ opacity: 0, y: -8, x: 0 }}
+            animate={{ opacity: 1, y: 0,  x: 0 }}
+            exit={{ opacity: 0, y: -8, x: 0 }}
+            transition={{ duration: 0.24, ease: [0.23, 1, 0.32, 1] }}
+            className="absolute top-[68px] left-3 right-3 bottom-20 rounded-2xl border border-ink/[0.08] md:rounded-none md:border-l md:border-l-ink/[0.06] md:border md:border-r-0 md:border-t-0 md:border-b-0 md:inset-y-0 md:right-0 md:left-auto md:top-0 md:bottom-0 md:w-[320px] bg-surface/97 backdrop-blur-xl z-20 shadow-modal flex flex-col overflow-hidden"
           >
             {/* Photo header */}
             <div className="relative flex-shrink-0">
