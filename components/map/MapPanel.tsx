@@ -408,8 +408,11 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
         onRouteComputed={(result) => setDirectionsPath(result?.path ?? null)}
       />
 
-      {/* ── Floating action cluster (bottom-right) ─────────────────────── */}
-      <div className="absolute bottom-4 right-4 z-10 flex flex-col items-end gap-2">
+      {/* ── Floating action cluster (bottom-right) ───────────────────────
+            Sits above the mobile "Lugares del día" sheet (peek = 168px,
+            sheet bottom = 64px) so it stays tappable; on desktop where the
+            sheet doesn't render, drops back to a standard bottom-4. */}
+      <div className="absolute bottom-[244px] md:bottom-4 right-4 z-10 flex flex-col items-end gap-2">
         {userLocation && (
           <button
             onClick={recenter}
