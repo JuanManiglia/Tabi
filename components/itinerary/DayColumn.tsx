@@ -2,7 +2,7 @@
 import { Fragment, useState, useRef, useEffect } from 'react'
 import { useDroppable } from '@dnd-kit/core'
 import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable'
-import { BedDouble, ChevronDown } from 'lucide-react'
+import { BedDouble, ChevronDown, Route } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { type DayWithPlaces, type Place, type PlaceCategory } from '@/lib/trips/places'
@@ -30,6 +30,7 @@ interface Props {
   onPlaceAdded: (dayId: string, place: Place) => void
   onPlaceDeleted: (dayId: string, placeId: string) => void
   onSegmentModeChange: (fromId: string, toId: string, mode: TravelMode) => void
+  onOptimizeDay?: (dayId: string) => void
   onPlaceFocus?: (place: Place) => void
   onExpenseChange?: (placeId: string, cost: number | null, isShared: boolean, splitCount: number) => void
   accommodations?: Accommodation[]
@@ -40,7 +41,7 @@ interface Props {
 export function DayColumn({
   day, dayIndex, places, tripId, tripTitle, destination,
   segmentModes, segmentDurations, segmentTransit,
-  onPlaceAdded, onPlaceDeleted, onSegmentModeChange, onPlaceFocus, onExpenseChange,
+  onPlaceAdded, onPlaceDeleted, onSegmentModeChange, onOptimizeDay, onPlaceFocus, onExpenseChange,
   accommodations, wishlistPlaces, allTripPlaces,
 }: Props) {
   const dayColor   = DAY_COLORS[dayIndex % DAY_COLORS.length]
@@ -59,6 +60,7 @@ export function DayColumn({
   const hasCost        = places.some(p => p.cost != null)
   const totalDurationMin = places.reduce((s, p) => s + (p.duration_min ?? 0), 0)
   const hasDuration    = places.some(p => p.duration_min != null)
+  const optimizable    = places.filter(p => p.lat != null && p.lng != null).length >= 3
 
   const fmtDur = (min: number) =>
     min >= 60
@@ -137,13 +139,25 @@ export function DayColumn({
             </div>
           </div>
 
-          <ChevronDown
-            size={14}
-            className={cn(
-              'text-ink-faint/50 flex-shrink-0 transition-[transform,color] duration-200 group-hover:text-ink-faint',
-              collapsed && 'rotate-180',
+          <div className="flex items-center gap-1 flex-shrink-0">
+            {optimizable && onOptimizeDay && (
+              <button
+                onClick={e => { e.stopPropagation(); onOptimizeDay(day.id) }}
+                title="Reordenar las paradas por cercanía"
+                className="inline-flex items-center gap-1 text-[11px] font-semibold text-brand-400 hover:text-brand-500 px-2 py-1 rounded-lg hover:bg-brand-50 transition-colors"
+              >
+                <Route size={12} />
+                <span className="hidden sm:inline">Optimizar ruta</span>
+              </button>
             )}
-          />
+            <ChevronDown
+              size={14}
+              className={cn(
+                'text-ink-faint/50 flex-shrink-0 transition-[transform,color] duration-200 group-hover:text-ink-faint',
+                collapsed && 'rotate-180',
+              )}
+            />
+          </div>
         </div>
       </div>
 

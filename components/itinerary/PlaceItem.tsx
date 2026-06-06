@@ -1,8 +1,8 @@
 'use client'
-import { useState, useRef } from 'react'
+import { useState, useRef, useEffect } from 'react'
 import { useSortable } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
-import { GripVertical, Trash2, Clock } from 'lucide-react'
+import { GripVertical, Trash2, Clock, Check } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { type Place } from '@/lib/trips/places'
@@ -44,6 +44,21 @@ export function PlaceItem({
   const [splitCount,    setSplitCount]    = useState(place.split_count ?? 1)
   const [sheetOpen,     setSheetOpen]     = useState(false)
   const [savingExpense, setSavingExpense] = useState(false)
+
+  // "Visitado" toggle (Wanderlog-style). Persisted per-device in localStorage so
+  // it survives reloads without a schema change; can graduate to a DB column later.
+  const visitedKey = `tabi:visited:${place.id}`
+  const [visited, setVisited] = useState(false)
+  useEffect(() => {
+    if (typeof window !== 'undefined') setVisited(window.localStorage.getItem(visitedKey) === '1')
+  }, [visitedKey])
+  const toggleVisited = () => {
+    setVisited(prev => {
+      const next = !prev
+      try { window.localStorage.setItem(visitedKey, next ? '1' : '0') } catch { /* ignore */ }
+      return next
+    })
+  }
 
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const currency    = useCurrency()
@@ -118,10 +133,11 @@ export function PlaceItem({
       {/* Row body — a defined card with a full-height photo flush right */}
       <div className={cn(
         'flex-1 min-w-0 my-1.5 flex items-stretch rounded-2xl overflow-hidden',
-        'bg-surface-muted border border-ink/[0.06] transition-shadow duration-200',
+        'bg-surface-muted border border-ink/[0.06] transition-[box-shadow,opacity] duration-200',
         overlay
           ? 'shadow-modal rotate-1 cursor-grabbing'
           : 'shadow-[0_1px_2px_rgba(26,23,20,0.04)] group-hover:shadow-card-hover',
+        visited && !overlay && 'opacity-55',
       )}>
 
         {/* Content */}
@@ -129,15 +145,33 @@ export function PlaceItem({
 
           {/* Title + actions */}
           <div className="flex items-start justify-between gap-2">
-            <p
-              className={cn(
-                'text-[15px] font-semibold text-ink leading-tight line-clamp-2',
-                !overlay && onFocus && 'cursor-pointer hover:text-brand-400 transition-colors',
+            <div className="flex items-start gap-2 min-w-0">
+              {!overlay && (
+                <button
+                  onClick={toggleVisited}
+                  aria-label={visited ? 'Marcar como no visitado' : 'Marcar como visitado'}
+                  title={visited ? 'Visitado' : 'Marcar como visitado'}
+                  className={cn(
+                    'flex-shrink-0 mt-[3px] w-[18px] h-[18px] rounded-full border-2 flex items-center justify-center transition-colors',
+                    visited
+                      ? 'bg-brand-400 border-brand-400 text-white'
+                      : 'border-ink/25 text-transparent hover:border-brand-400',
+                  )}
+                >
+                  <Check size={11} strokeWidth={3.5} />
+                </button>
               )}
-              onClick={() => !overlay && onFocus?.(place)}
-            >
-              {place.title}
-            </p>
+              <p
+                className={cn(
+                  'text-[15px] font-semibold leading-tight line-clamp-2',
+                  visited ? 'line-through text-ink-faint' : 'text-ink',
+                  !overlay && onFocus && 'cursor-pointer hover:text-brand-400 transition-colors',
+                )}
+                onClick={() => !overlay && onFocus?.(place)}
+              >
+                {place.title}
+              </p>
+            </div>
 
             {!overlay && (
               <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity flex-shrink-0">
@@ -196,10 +230,10 @@ export function PlaceItem({
             </div>
           )}
 
-          {/* Notes — show only when set or editing */}
-          {!overlay && (notesValue || editingNotes) && (
-            <div className={cn('mt-0.5', savingNotes && 'opacity-50')}>
-              {editingNotes ? (
+          {/* Notes — Wanderlog-style: always shows text or a faint placeholder */}
+          {!overlay && (
+            editingNotes ? (
+              <div className={cn('mt-0.5', savingNotes && 'opacity-50')}>
                 <textarea
                   ref={textareaRef}
                   value={notesValue}
@@ -212,32 +246,30 @@ export function PlaceItem({
                   placeholder="Notas, enlaces, horarios…"
                   className="w-full text-[12px] text-ink bg-surface-subtle border border-brand-400/30 rounded-lg px-2.5 py-1.5 resize-none focus:outline-none focus:ring-2 focus:ring-brand-400/30 placeholder:text-ink-faint"
                 />
-              ) : (
-                <button onClick={startEditNotes} className="w-full text-left">
-                  <p className="text-[12px] text-ink-muted italic leading-snug line-clamp-2 hover:text-ink transition-colors">
-                    {notesValue}
-                  </p>
-                </button>
-              )}
-            </div>
+              </div>
+            ) : notesValue ? (
+              <button onClick={startEditNotes} className="mt-0.5 w-full text-left">
+                <p className="text-[12px] text-ink-muted italic leading-snug line-clamp-2 hover:text-ink transition-colors">
+                  {notesValue}
+                </p>
+              </button>
+            ) : (
+              <button onClick={startEditNotes} className="mt-0.5 w-full text-left">
+                <p className="text-[12px] text-ink-faint/55 leading-snug hover:text-ink-faint transition-colors">
+                  Añadir notas, enlaces, etc. aquí
+                </p>
+              </button>
+            )
           )}
 
-          {/* Hover ghost actions: + gasto / + notas (only when empty) */}
-          {!overlay && costValue == null && !notesValue && !editingNotes && (
-            <div className="mt-0.5 flex items-center gap-3 opacity-0 group-hover:opacity-100 transition-opacity">
-              <button
-                onClick={() => setSheetOpen(true)}
-                className="text-[11px] text-ink-faint/60 hover:text-ink transition-colors"
-              >
-                + gasto
-              </button>
-              <button
-                onClick={startEditNotes}
-                className="text-[11px] text-ink-faint/60 hover:text-ink transition-colors"
-              >
-                + notas
-              </button>
-            </div>
+          {/* + gasto — discreet hover affordance when no cost yet */}
+          {!overlay && costValue == null && (
+            <button
+              onClick={() => setSheetOpen(true)}
+              className="mt-0.5 self-start text-[11px] text-ink-faint/55 hover:text-ink opacity-0 group-hover:opacity-100 transition-[color,opacity]"
+            >
+              + gasto
+            </button>
           )}
         </div>
 
@@ -249,12 +281,17 @@ export function PlaceItem({
           aria-label={place.photo_url ? 'Ver detalles' : undefined}
         >
           {place.photo_url ? (
-            <img
-              src={place.photo_url}
-              alt={place.title}
-              className="w-full h-full object-cover transition-transform duration-[400ms] ease-[cubic-bezier(0.4,0,0.2,1)] group-hover/photo:scale-105"
-              loading="lazy"
-            />
+            <>
+              <img
+                src={place.photo_url}
+                alt={place.title}
+                className="w-full h-full object-cover transition-transform duration-[400ms] ease-[cubic-bezier(0.4,0,0.2,1)] group-hover/photo:scale-105"
+                loading="lazy"
+              />
+              <span className="absolute inset-x-0 bottom-0 flex items-center justify-center gap-1 py-1 text-[10px] font-semibold text-white bg-ink/45 backdrop-blur-sm opacity-0 group-hover/photo:opacity-100 transition-opacity">
+                Ver fotos
+              </span>
+            </>
           ) : (
             <div
               className="w-full h-full flex items-center justify-center"

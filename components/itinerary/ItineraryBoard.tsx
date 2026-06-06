@@ -28,6 +28,14 @@ export function buildMap(days: DayWithPlaces[]): PlaceMap {
   return Object.fromEntries(days.map(d => [d.id, [...d.places]]))
 }
 
+// Rough great-circle distance (km) — good enough for ordering stops within a day.
+function haversineKm(a: { lat: number; lng: number }, b: { lat: number; lng: number }): number {
+  const R = 6371, toRad = (d: number) => (d * Math.PI) / 180
+  const dLat = toRad(b.lat - a.lat), dLng = toRad(b.lng - a.lng)
+  const s = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(a.lat)) * Math.cos(toRad(b.lat)) * Math.sin(dLng / 2) ** 2
+  return 2 * R * Math.asin(Math.sqrt(s))
+}
+
 function findContainer(map: PlaceMap, id: string): string | undefined {
   if (id in map) return id
   return Object.keys(map).find(key => map[key].some(p => p.id === id))
@@ -142,6 +150,42 @@ export function ItineraryBoard({ days, tripId, tripTitle, destination, items, se
     }))
   }, [setItems])
 
+  // "Optimizar ruta" — greedy nearest-neighbour from the first stop. Places
+  // without coordinates keep their relative order at the end.
+  const handleOptimizeDay = useCallback(async (dayId: string) => {
+    const arr = items[dayId] ?? []
+    const withCoords = arr.filter(p => p.lat != null && p.lng != null)
+    if (withCoords.length < 3) {
+      toast('Necesitas al menos 3 lugares con ubicación para optimizar')
+      return
+    }
+    const remaining = [...withCoords]
+    const ordered: Place[] = [remaining.shift()!]
+    while (remaining.length) {
+      const last = ordered[ordered.length - 1]
+      let bestIdx = 0, bestD = Infinity
+      remaining.forEach((p, i) => {
+        const d = haversineKm({ lat: last.lat!, lng: last.lng! }, { lat: p.lat!, lng: p.lng! })
+        if (d < bestD) { bestD = d; bestIdx = i }
+      })
+      ordered.push(remaining.splice(bestIdx, 1)[0])
+    }
+    const next = [...ordered, ...arr.filter(p => p.lat == null || p.lng == null)]
+
+    if (next.every((p, i) => p.id === arr[i].id)) {
+      toast('La ruta ya está optimizada')
+      return
+    }
+    setItems(prev => ({ ...prev, [dayId]: next }))
+    const moves = next.map((place, idx) => ({ placeId: place.id, dayId, sortOrder: idx }))
+    try {
+      await reorderPlaces({ tripId, moves })
+      toast.success('Ruta optimizada por cercanía')
+    } catch {
+      toast.error('No se pudo optimizar la ruta')
+    }
+  }, [items, tripId, setItems])
+
   const allTripPlaceNames = Object.values(items).flat().map(p => p.title)
 
   return (
@@ -159,6 +203,7 @@ export function ItineraryBoard({ days, tripId, tripTitle, destination, items, se
             day={day}
             dayIndex={i}
             places={items[day.id] ?? []}
+            onOptimizeDay={handleOptimizeDay}
             tripId={tripId}
             tripTitle={tripTitle}
             destination={destination}
