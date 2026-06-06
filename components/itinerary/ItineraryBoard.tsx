@@ -130,7 +130,16 @@ export function ItineraryBoard({ days, tripId, tripTitle, destination, items, se
   }, [items, tripId, setItems])
 
   const handlePlaceAdded = useCallback((dayId: string, place: Place) => {
-    setItems(prev => ({ ...prev, [dayId]: [...(prev[dayId] ?? []), place] }))
+    // Sort by sort_order so a place added via "+ agregar aquí" between two
+    // existing places lands at its real position immediately instead of being
+    // appended to the end until the next refresh. The fractional sort_order
+    // (e.g. 1.5 between 1 and 2) is set by AddPlaceInline / createPlace.
+    setItems(prev => ({
+      ...prev,
+      [dayId]: [...(prev[dayId] ?? []), place].sort(
+        (a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0),
+      ),
+    }))
   }, [setItems])
 
   const allTripPlaceNames = Object.values(items).flat().map(p => p.title)
