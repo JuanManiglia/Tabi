@@ -2,6 +2,30 @@
 
 La PWA en `tabi-app-six.vercel.app` queda envuelta en un shell nativo (Capacitor) para tener GPS en background, notificaciones a pantalla bloqueada y distribución en Play Store + App Store.
 
+---
+
+## ⚠️ Configuración crítica de Supabase (única vez)
+
+Para que Google OAuth funcione en el app nativa (Google bloquea OAuth dentro de WebViews — Error 403 `disallowed_useragent`), hay que añadir el deep link como redirect URL permitida:
+
+1. Abre [Supabase Dashboard → Authentication → URL Configuration](https://supabase.com/dashboard/project/_/auth/url-configuration)
+2. En **Redirect URLs**, añade: `app.tabi.travel://login-callback`
+3. Guarda
+
+El flujo en nativo abre Google en el navegador del sistema (Custom Tabs en Android, Safari en iOS), Google autentica, Supabase redirige al deep link, el SO devuelve el control al app y `lib/capacitor/index.ts` intercambia el code por sesión.
+
+---
+
+## Iconos y splash (logo de Tabi)
+
+El logo fuente vive en `public/tabi-logo.png` (composición Pencil). Para generar los iconos del launcher y el splash en todas las densidades:
+
+1. Crea `resources/icon.png` (1024×1024, transparente) — solo el icono de la maleta del logo
+2. Crea `resources/splash.png` (2732×2732, fondo `#0F0D0B`) — icono centrado
+3. Corre `npm run native:assets` — `@capacitor/assets` genera todas las variantes (`mipmap-mdpi`, `mipmap-hdpi`, …, `mipmap-xxxhdpi` + splash drawables)
+4. `npm run native:sync` para copiar al proyecto Android/iOS
+5. Rebuild APK en Android Studio
+
 ## Modelo de arquitectura
 
 ```

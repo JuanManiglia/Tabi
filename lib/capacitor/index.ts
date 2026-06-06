@@ -33,8 +33,9 @@ export function platform(): 'web' | 'android' | 'ios' {
 }
 
 /**
- * Once at mount time, configure the status bar + hide the splash. Safe to call
- * from a useEffect; on web it's a no-op.
+ * Once at mount time, configure the status bar + hide the splash, and start
+ * listening for OAuth deep links. Safe to call from a useEffect; on web it's
+ * a no-op.
  */
 export async function bootNativeChrome(): Promise<void> {
   if (!isNativeApp()) return
@@ -50,6 +51,100 @@ export async function bootNativeChrome(): Promise<void> {
     setTimeout(() => SplashScreen.hide(), 400)
   } catch {
     // best-effort — never block app boot on chrome config
+  }
+  attachOAuthDeepLinkListener()
+}
+
+/**
+ * Opens an OAuth provider URL in the system browser (Custom Tabs on Android,
+ * SFSafariViewController on iOS). Google blocks OAuth inside WebViews with
+ * Error 403 disallowed_useragent — we sidestep that by routing through the
+ * platform browser, then catching the redirect back into the app via the
+ * app.tabi.travel:// custom scheme. Returns true if the browser opened.
+ */
+export async function openOAuthNative(url: string): Promise<boolean> {
+  if (!isNativeApp()) {
+    if (typeof window !== 'undefined') {
+      window.location.assign(url)
+      return true
+    }
+    return false
+  }
+  try {
+    const { Browser } = await import('@capacitor/browser')
+    await Browser.open({
+      url,
+      windowName: '_self',
+      presentationStyle: 'fullscreen',
+      toolbarColor: '#0F0D0B',
+    })
+    return true
+  } catch {
+    return false
+  }
+}
+
+let oauthListenerAttached = false
+
+/**
+ * Registers the App.addListener('appUrlOpen') handler that finishes the OAuth
+ * round trip. The auth/callback page on the web rewrites successful logins to
+ *   app.tabi.travel://login-callback#access_token=…&refresh_token=…
+ * Android's intent filter (AndroidManifest) routes that scheme back into the
+ * Capacitor process and this listener fires. We pull the tokens out of the
+ * URL fragment, hand them to Supabase, close the Custom Tabs window, and
+ * navigate the WebView to /trips so the user lands where they expect.
+ */
+async function attachOAuthDeepLinkListener(): Promise<void> {
+  if (oauthListenerAttached) return
+  oauthListenerAttached = true
+  try {
+    const [{ App }, { Browser }, { createClient }] = await Promise.all([
+      import('@capacitor/app'),
+      import('@capacitor/browser'),
+      import('@/lib/supabase/client'),
+    ])
+    App.addListener('appUrlOpen', async ({ url }) => {
+      if (!url.startsWith('app.tabi.travel://')) return
+      const supabase = createClient()
+
+      // PKCE flow: Supabase sends ?code=… in the query string. The client
+      // exchanges it for a session and stores it in localStorage.
+      const queryIdx = url.indexOf('?')
+      const hashIdx  = url.indexOf('#')
+      let signedIn   = false
+
+      if (queryIdx !== -1) {
+        const qs   = hashIdx > queryIdx ? url.slice(queryIdx + 1, hashIdx) : url.slice(queryIdx + 1)
+        const code = new URLSearchParams(qs).get('code')
+        if (code) {
+          const { error } = await supabase.auth.exchangeCodeForSession(code)
+          if (!error) signedIn = true
+        }
+      }
+
+      // Implicit flow: tokens land in the URL fragment.
+      if (!signedIn && hashIdx !== -1) {
+        const hashParams    = new URLSearchParams(url.slice(hashIdx + 1))
+        const access_token  = hashParams.get('access_token')
+        const refresh_token = hashParams.get('refresh_token')
+        if (access_token && refresh_token) {
+          const { error } = await supabase.auth.setSession({ access_token, refresh_token })
+          if (!error) signedIn = true
+        }
+      }
+
+      try { await Browser.close() } catch { /* already closed */ }
+
+      if (typeof window !== 'undefined') {
+        // Drop the user on /trips — the (app) layout redirects to /login if
+        // the session never actually landed.
+        window.location.replace(signedIn ? '/trips' : '/login?error=oauth_failed')
+      }
+    })
+  } catch {
+    // Plugins not installed yet — the dynamic imports fail silently. The
+    // npm run native:install script wires them up.
   }
 }
 

@@ -2,6 +2,8 @@
 import { useState } from 'react'
 import { motion } from 'framer-motion'
 import { createClient } from '@/lib/supabase/client'
+import { TabiLogo } from '@/components/brand/TabiLogo'
+import { isNativeApp, openOAuthNative } from '@/lib/capacitor'
 
 const HERO_IMAGE = 'https://images.unsplash.com/photo-1476514525535-07fb3b4ae5f1?w=1200&q=80&auto=format&fit=crop'
 
@@ -12,11 +14,39 @@ export default function LoginPage() {
   const handleGoogleLogin = async () => {
     setLoading(true)
     setError(null)
-    const { error } = await createClient().auth.signInWithOAuth({
+
+    const supabase = createClient()
+
+    // Google blocks OAuth inside the Capacitor WebView (Error 403
+    // disallowed_useragent). On native we let Supabase hand us the auth URL
+    // and open it in the system browser; the deep-link listener in
+    // CapacitorBoot finishes the exchange and sets the session.
+    if (isNativeApp()) {
+      const { data, error: oauthError } = await supabase.auth.signInWithOAuth({
+        provider: 'google',
+        options: {
+          redirectTo: 'app.tabi.travel://login-callback',
+          skipBrowserRedirect: true,
+        },
+      })
+      if (oauthError || !data?.url) {
+        setError('No se pudo abrir el inicio de sesión.')
+        setLoading(false)
+        return
+      }
+      const opened = await openOAuthNative(data.url)
+      if (!opened) {
+        setError('No se pudo abrir el navegador para iniciar sesión.')
+        setLoading(false)
+      }
+      return
+    }
+
+    const { error: webError } = await supabase.auth.signInWithOAuth({
       provider: 'google',
       options: { redirectTo: `${window.location.origin}/auth/callback` },
     })
-    if (error) {
+    if (webError) {
       setError('No se pudo iniciar sesión. Inténtalo de nuevo.')
       setLoading(false)
     }
@@ -51,14 +81,17 @@ export default function LoginPage() {
       >
         <div className="w-full max-w-xs space-y-10">
           {/* Brand */}
-          <div>
-            <div className="flex items-baseline gap-0.5 mb-2">
-              <span className="font-display text-5xl font-bold text-ink">Tabi</span>
-              <span className="font-display text-5xl font-bold text-brand-400">.</span>
+          <div className="flex flex-col items-start gap-3">
+            <TabiLogo variant="icon" size={72} />
+            <div>
+              <div className="flex items-baseline gap-0.5">
+                <span className="font-display text-4xl font-bold text-ink lowercase">tabi</span>
+                <span className="font-display text-4xl font-bold text-brand-400">.</span>
+              </div>
+              <p className="text-ink-muted text-sm mt-1">
+                Planifica viajes con tu gente.
+              </p>
             </div>
-            <p className="text-ink-muted text-base">
-              Plan your trips. Wanderlog done right.
-            </p>
           </div>
 
           {/* Auth */}

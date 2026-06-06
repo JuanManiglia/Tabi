@@ -3,6 +3,7 @@ import { Inter, Playfair_Display } from 'next/font/google'
 import { Toaster } from 'sonner'
 import { PwaRegister } from '@/components/PwaRegister'
 import { CapacitorBoot } from '@/components/CapacitorBoot'
+import { NativeIntro } from '@/components/NativeIntro'
 import './globals.css'
 
 const inter = Inter({
@@ -57,6 +58,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       </head>
       <body className="font-sans antialiased">
         <CapacitorBoot />
+        <NativeIntro />
         <PwaRegister />
         {children}
         <Toaster

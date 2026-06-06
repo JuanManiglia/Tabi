@@ -10,12 +10,13 @@
     "test": "vitest",
     "test:ui": "vitest --ui",
     "test:run": "vitest run",
-    "native:install": "npm install -D @capacitor/cli @capacitor/core @capacitor/android @capacitor/ios @capacitor/geolocation @capacitor/local-notifications @capacitor/preferences @capacitor/share @capacitor/status-bar @capacitor/splash-screen",
+    "native:install": "npm install -D @capacitor/cli @capacitor/core @capacitor/android @capacitor/ios @capacitor/app @capacitor/browser @capacitor/geolocation @capacitor/local-notifications @capacitor/preferences @capacitor/share @capacitor/status-bar @capacitor/splash-screen @capacitor/assets",
     "native:add:android": "npx cap add android",
     "native:add:ios": "npx cap add ios",
     "native:sync": "npx cap sync",
     "native:open:android": "npx cap open android",
-    "native:open:ios": "npx cap open ios"
+    "native:open:ios": "npx cap open ios",
+    "native:assets": "npx capacitor-assets generate --iconBackgroundColor '#0F0D0B' --iconBackgroundColorDark '#0F0D0B' --splashBackgroundColor '#0F0D0B' --splashBackgroundColorDark '#0F0D0B'"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.96.0",
@@ -40,6 +41,8 @@
   },
   "devDependencies": {
     "@capacitor/android": "^8.4.0",
+    "@capacitor/app": "^8.1.0",
+    "@capacitor/browser": "^8.0.3",
     "@capacitor/cli": "^8.4.0",
     "@capacitor/core": "^8.4.0",
     "@capacitor/geolocation": "^8.2.0",
