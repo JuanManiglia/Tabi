@@ -16,6 +16,8 @@ describe('LoginPage', () => {
 
   it('renders app name and tagline', () => {
     render(<LoginPage />)
-    expect(screen.getByText('Tabi')).toBeInTheDocument()
+    // Brand wordmark renders as a lowercase "tabi" + accent "." in separate spans
+    expect(screen.getByText('tabi')).toBeInTheDocument()
+    expect(screen.getByText(/planifica viajes con tu gente/i)).toBeInTheDocument()
   })
 })
