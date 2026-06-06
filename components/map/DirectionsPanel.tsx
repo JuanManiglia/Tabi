@@ -1,8 +1,8 @@
 'use client'
-import { useEffect, useState, useMemo } from 'react'
+import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { AnimatePresence, motion } from 'framer-motion'
-import { X, MapPin, Locate, Loader2 } from 'lucide-react'
+import { X, MapPin, Locate, Loader2, ExternalLink } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { type Place } from '@/lib/trips/places'
@@ -25,6 +25,27 @@ const EASE = [0.23, 1, 0.32, 1] as const
 const fmtDur = (m: number) =>
   m >= 60 ? `${Math.floor(m / 60)}h${m % 60 > 0 ? ` ${m % 60}min` : ''}` : `${m} min`
 
+const MAPS_TRAVELMODE: Record<TravelMode, string> = {
+  WALKING:   'walking',
+  DRIVING:   'driving',
+  TRANSIT:   'transit',
+  BICYCLING: 'bicycling',
+}
+
+function buildGoogleMapsUrl(dest: Place, mode: TravelMode, origin: Place | null): string {
+  const params = new URLSearchParams({
+    api: '1',
+    destination: dest.google_place_id ? `place_id:${dest.google_place_id}` : `${dest.lat},${dest.lng}`,
+    travelmode: MAPS_TRAVELMODE[mode],
+  })
+  if (dest.google_place_id) params.set('destination_place_id', dest.google_place_id)
+  if (origin?.lat != null && origin?.lng != null) {
+    params.set('origin', origin.google_place_id ? `place_id:${origin.google_place_id}` : `${origin.lat},${origin.lng}`)
+    if (origin.google_place_id) params.set('origin_place_id', origin.google_place_id)
+  }
+  return `https://www.google.com/maps/dir/?${params.toString()}`
+}
+
 export function DirectionsPanel({ destination, previousPlace, userLocation, defaultMode = 'WALKING', onClose, onRouteComputed }: Props) {
   const [originType, setOriginType] = useState<OriginType>(userLocation ? 'gps' : 'previous')
   const [mode, setMode]             = useState<TravelMode>(defaultMode)
@@ -34,24 +55,23 @@ export function DirectionsPanel({ destination, previousPlace, userLocation, defa
   const [mounted, setMounted]       = useState(false)
   useEffect(() => { setMounted(true) }, [])
 
-  // Keep stable primitives so the effect doesn't re-fire on every parent render.
-  // The destination/previousPlace objects are reconstructed by realtime sync
-  // even when nothing meaningful changed; that was kicking off computeRoute
-  // forever and leaving the panel stuck on "Calculando…".
-  const destLat = destination?.lat ?? null
-  const destLng = destination?.lng ?? null
+  // Bucket coordinates to ~110m precision so GPS watchPosition's per-second
+  // jitter does not re-fire the compute effect forever ("refresca cada
+  // milisegundo" was that churn). Three decimals keeps us well within route
+  // accuracy for any travel mode.
+  const bucket = (n: number | null | undefined) => (n != null ? Math.round(n * 1000) / 1000 : null)
+  const destLat = bucket(destination?.lat)
+  const destLng = bucket(destination?.lng)
   const destPlaceId = destination?.google_place_id ?? null
-  const userLat = userLocation?.lat ?? null
-  const userLng = userLocation?.lng ?? null
-  const prevLat = previousPlace?.lat ?? null
-  const prevLng = previousPlace?.lng ?? null
+  const userLat = bucket(userLocation?.lat)
+  const userLng = bucket(userLocation?.lng)
+  const prevLat = bucket(previousPlace?.lat)
+  const prevLng = bucket(previousPlace?.lng)
   const prevPlaceId = previousPlace?.google_place_id ?? null
 
-  const origin = useMemo<PlaceLocation | null>(() => {
-    if (originType === 'gps' && userLat != null && userLng != null) return { lat: userLat, lng: userLng }
-    if (originType === 'previous' && prevLat != null && prevLng != null) return { lat: prevLat, lng: prevLng, googlePlaceId: prevPlaceId }
-    return null
-  }, [originType, userLat, userLng, prevLat, prevLng, prevPlaceId])
+  const hasValidOrigin =
+    (originType === 'gps' && userLat != null && userLng != null) ||
+    (originType === 'previous' && prevLat != null && prevLng != null)
 
   // Force "previous" when GPS unavailable
   useEffect(() => {
@@ -59,8 +79,15 @@ export function DirectionsPanel({ destination, previousPlace, userLocation, defa
   }, [originType, userLat])
 
   // Compute when inputs change. Deps are PRIMITIVES so reference churn from
-  // realtime sync does not re-fire this effect.
+  // realtime sync does not re-fire this effect; the bucket() rounding above
+  // turns continuous GPS jitter into discrete updates.
   useEffect(() => {
+    const origin: PlaceLocation | null =
+      originType === 'gps' && userLat != null && userLng != null
+        ? { lat: userLat, lng: userLng }
+        : originType === 'previous' && prevLat != null && prevLng != null
+          ? { lat: prevLat, lng: prevLng, googlePlaceId: prevPlaceId }
+          : null
     if (destLat == null || destLng == null || !origin) {
       setResult(null); setError(null)
       onRouteComputed(null, null, mode)
@@ -85,8 +112,7 @@ export function DirectionsPanel({ destination, previousPlace, userLocation, defa
       }
     })()
     return () => { cancelled = true }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [destLat, destLng, destPlaceId, origin, mode, onRouteComputed])
+  }, [destLat, destLng, destPlaceId, originType, userLat, userLng, prevLat, prevLng, prevPlaceId, mode, onRouteComputed])
 
   const content = (
     <AnimatePresence>
@@ -179,18 +205,32 @@ export function DirectionsPanel({ destination, previousPlace, userLocation, defa
               {!loading && error && (
                 <p className="px-3 py-4 text-center text-[12px] text-ink-faint">{error}</p>
               )}
-              {!loading && !error && !origin && (
+              {!loading && !error && !hasValidOrigin && (
                 <p className="px-3 py-4 text-center text-[12px] text-ink-faint">
                   {originType === 'gps' ? 'Necesitas activar tu ubicación.' : 'No hay lugar anterior en este día.'}
                 </p>
               )}
               {!loading && result && (
                 <div className="p-3 space-y-2">
-                  <div className="flex items-baseline gap-2">
-                    <p className="font-display text-[22px] font-semibold text-ink tabular-nums">{fmtDur(result.durationMin)}</p>
-                    <p className="text-[12px] text-ink-faint">
-                      en {TRAVEL_MODE_CONFIG.find(c => c.id === mode)?.shortLabel.toLowerCase()}
-                    </p>
+                  <div className="flex items-end justify-between gap-2">
+                    <div className="flex items-baseline gap-2">
+                      <p className="font-display text-[22px] font-semibold text-ink tabular-nums">{fmtDur(result.durationMin)}</p>
+                      <p className="text-[12px] text-ink-faint">
+                        en {TRAVEL_MODE_CONFIG.find(c => c.id === mode)?.shortLabel.toLowerCase()}
+                      </p>
+                    </div>
+                    {destination && (
+                      <a
+                        href={buildGoogleMapsUrl(destination, mode, originType === 'gps' ? null : previousPlace)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium text-ink-muted hover:text-ink hover:bg-ink/[0.06] transition-colors"
+                        title="Abrir en Google Maps"
+                      >
+                        <ExternalLink size={11} />
+                        Google Maps
+                      </a>
+                    )}
                   </div>
 
                   {result.steps && result.steps.length > 0 && (
