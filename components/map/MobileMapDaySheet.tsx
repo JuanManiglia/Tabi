@@ -44,7 +44,7 @@ export function MobileMapDaySheet({ days, onPlaceFocus, bottomOffset = 64 }: Pro
       initial={false}
       animate={{ height: expanded ? expandedHeight : PEEK_HEIGHT }}
       transition={{ duration: 0.36, ease: EASE_OUT }}
-      style={{ bottom: bottomOffset }}
+      style={{ bottom: `calc(${bottomOffset}px + var(--tabi-safe-bottom))` }}
       className="fixed inset-x-0 z-20 bg-surface/96 backdrop-blur-xl border-t border-ink/[0.08] rounded-t-3xl overflow-hidden flex flex-col touch-none"
     >
       {/* Drag handle */}

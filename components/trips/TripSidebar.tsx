@@ -181,7 +181,10 @@ function DayTreeItem({ day, color, onSelect }: { day: DayWithPlaces; color: stri
 
 export function TripBottomNav({ activeSection, onSectionChange }: Omit<Props, 'trip' | 'itinerary'>) {
   return (
-    <div className="md:hidden fixed bottom-0 inset-x-0 z-20 bg-surface border-t border-ink/[0.06] flex overflow-x-auto scrollbar-hide">
+    <div
+      className="md:hidden fixed bottom-0 inset-x-0 z-20 bg-surface border-t border-ink/[0.06] flex overflow-x-auto scrollbar-hide"
+      style={{ paddingBottom: 'var(--tabi-safe-bottom)' }}
+    >
       {TRIP_SECTIONS.map(({ id, label, icon: Icon }) => (
         <button
           key={id}

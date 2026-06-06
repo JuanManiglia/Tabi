@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from 'next'
 import { Inter, Playfair_Display } from 'next/font/google'
 import { Toaster } from 'sonner'
 import { PwaRegister } from '@/components/PwaRegister'
+import { CapacitorBoot } from '@/components/CapacitorBoot'
 import './globals.css'
 
 const inter = Inter({
@@ -17,9 +18,12 @@ const playfair = Playfair_Display({
 })
 
 export const viewport: Viewport = {
-  themeColor: '#FF6B6B',
+  themeColor: '#0F0D0B',
   width: 'device-width',
   initialScale: 1,
+  maximumScale: 1,
+  userScalable: false,
+  viewportFit: 'cover',
 }
 
 export const metadata: Metadata = {
@@ -28,7 +32,7 @@ export const metadata: Metadata = {
   manifest: '/manifest.json',
   appleWebApp: {
     capable: true,
-    statusBarStyle: 'default',
+    statusBarStyle: 'black-translucent',
     title: 'Tabi',
   },
   icons: {
@@ -52,6 +56,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <meta name="tabi-build" content={process.env.VERCEL_GIT_COMMIT_SHA?.slice(0, 7) ?? 'local'} />
       </head>
       <body className="font-sans antialiased">
+        <CapacitorBoot />
         <PwaRegister />
         {children}
         <Toaster

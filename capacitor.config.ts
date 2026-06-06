@@ -5,66 +5,97 @@ type CapacitorConfig = {
   appId: string
   appName: string
   webDir: string
-  server?: { url?: string; cleartext?: boolean; androidScheme?: string }
+  server?: {
+    url?: string
+    cleartext?: boolean
+    androidScheme?: string
+    iosScheme?: string
+    hostname?: string
+    allowNavigation?: string[]
+  }
   plugins?: Record<string, unknown>
   android?: Record<string, unknown>
   ios?: Record<string, unknown>
 }
 
 /**
- * Capacitor wraps the live PWA at https://tabi-app-six.vercel.app in a native
- * shell. Every UI update on Vercel is instantly live in the app — no app store
- * re-submission for HTML/CSS/JS changes.
+ * Capacitor wraps the live PWA in a native shell. The native shell adds:
+ *  - Splash screen with brand color while the WebView boots
+ *  - Status bar styled to match the app instead of falling back to OS default
+ *  - Edge-to-edge WebView (no browser chrome, no URL bar)
+ *  - Native plugins available via lib/capacitor — see lib/capacitor/index.ts
  *
- * Native plugins (geolocation, local notifications, splash, status bar) talk
- * back to the WebView via the `window.Capacitor` bridge, so the existing PWA
- * code keeps working in the browser and the app gets background GPS + lock
- * screen notifications on top.
- *
- * If you ever want offline-first instead of "thin client", switch `server.url`
- * to `webDir: 'out'` and add `output: 'export'` to next.config.js (requires
- * removing server-only paths first — Supabase auth + server actions don't
- * static-export).
+ * Every UI deploy to Vercel updates the app instantly. Only re-publish to the
+ * stores when bumping plugin versions or touching the AndroidManifest / Info.plist.
  */
 const config: CapacitorConfig = {
   appId: 'app.tabi.travel',
   appName: 'Tabi',
   webDir: 'out',
   server: {
-    url: 'https://tabi-app-six.vercel.app',
+    // Land directly on the app — bypasses the marketing landing. If the user
+    // isn't authenticated, the (app) layout immediately redirects to /login.
+    url: 'https://tabi-app-six.vercel.app/trips',
     cleartext: false,
     androidScheme: 'https',
+    iosScheme: 'https',
+    // Cookies and localStorage persist on this hostname so login survives
+    // closing the app.
+    hostname: 'tabi-app-six.vercel.app',
+    // Whitelist outgoing navigation so external links (Google Maps, OAuth)
+    // open inside the WebView when desired.
+    allowNavigation: [
+      'tabi-app-six.vercel.app',
+      '*.supabase.co',
+      'accounts.google.com',
+      'maps.googleapis.com',
+      'www.google.com',
+    ],
   },
   plugins: {
     SplashScreen: {
-      launchShowDuration: 800,
-      backgroundColor: '#181614',
-      androidSplashResourceName: 'splash',
-      showSpinner: false,
+      launchShowDuration: 1200,
+      launchAutoHide: false,
+      backgroundColor: '#0F0D0B',
+      androidScaleType: 'CENTER_CROP',
+      showSpinner: true,
+      androidSpinnerStyle: 'large',
+      iosSpinnerStyle: 'large',
+      spinnerColor: '#FF6B6B',
+      splashFullScreen: true,
+      splashImmersive: true,
     },
     StatusBar: {
       style: 'DARK',
       backgroundColor: '#0F0D0B',
+      // overlaysWebView = true → WebView paints under the status bar; combined
+      // with env(safe-area-inset-top) on the app shell it looks edge-to-edge
+      // like Slack / Instagram.
+      overlaysWebView: true,
     },
-    Geolocation: {
-      // Permissions are requested on first use through the JS API.
-      // Background location requires extra Android Manifest + iOS plist
-      // entries documented in NATIVE_APP.md.
+    Keyboard: {
+      resize: 'native',
+      resizeOnFullScreen: true,
     },
     LocalNotifications: {
       smallIcon: 'ic_stat_icon_config_sample',
       iconColor: '#FF6B6B',
-      sound: 'beep.wav',
     },
   },
   android: {
     backgroundColor: '#0F0D0B',
     allowMixedContent: false,
+    captureInput: true,
+    webContentsDebuggingEnabled: true,
   },
   ios: {
-    contentInset: 'always',
+    // contentInset 'never' lets the WebView paint under the notch + home indicator
+    // so the app looks edge-to-edge. The web side handles safe areas via CSS env().
+    contentInset: 'never',
     backgroundColor: '#0F0D0B',
     preferredContentMode: 'mobile',
+    scrollEnabled: true,
+    limitsNavigationsToAppBoundDomains: true,
   },
 }
 

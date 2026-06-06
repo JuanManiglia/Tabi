@@ -33,7 +33,13 @@ export default function AppShell({ children, userEmail, userName, userAvatar, ti
             proUnlockUntil={proUnlockUntil}
           />
         )}
-        <div className={!isTripPage ? 'md:pl-[240px] pb-[64px] md:pb-0 min-h-screen' : 'min-h-screen'}>
+        <div
+          className={
+            !isTripPage
+              ? 'md:pl-[240px] md:pb-0 pb-[calc(64px+var(--tabi-safe-bottom))] pt-[var(--tabi-safe-top)] min-h-screen'
+              : 'min-h-screen'
+          }
+        >
           {children}
         </div>
         {!isTripPage && <BottomNav />}

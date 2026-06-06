@@ -21,9 +21,12 @@ export default function BottomNav() {
       animate={{ y: 0, opacity: 1 }}
       transition={{ duration: 0.35, ease: [0.23, 1, 0.32, 1], delay: 0.1 }}
       className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-surface/95 backdrop-blur-md border-t border-ink/[0.06]"
-      style={{ height: 64 }}
+      style={{
+        height: 'calc(64px + var(--tabi-safe-bottom))',
+        paddingBottom: 'var(--tabi-safe-bottom)',
+      }}
     >
-      <div className="flex items-center justify-around h-full px-4">
+      <div className="flex items-center justify-around h-16 px-4">
         <NavItem
           href={navItems[0].href}
           label={navItems[0].label}

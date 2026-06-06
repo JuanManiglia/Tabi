@@ -56,7 +56,14 @@ export function TripDetailHeader({ trip }: Props) {
   return (
     <>
       {/* ── Hero ────────────────────────────────────────────── */}
-      <div ref={heroRef} className="relative" style={{ height: 260 }}>
+      {/* Hero height auto-extends by the safe-area inset so the cover photo
+          actually paints under the status bar (edge-to-edge) instead of leaving
+          a dark band above it. */}
+      <div
+        ref={heroRef}
+        className="relative"
+        style={{ height: 'calc(260px + var(--tabi-safe-top))' }}
+      >
         {/* Cover photo */}
         <div className="absolute inset-0 overflow-hidden">
           {trip.cover_url ? (
@@ -73,8 +80,8 @@ export function TripDetailHeader({ trip }: Props) {
         {/* Lighter scrim — only bottom 60% */}
         <div className="absolute inset-0 bg-gradient-to-t from-ink/75 via-ink/20 to-transparent" />
 
-        {/* Top actions */}
-        <div className="absolute top-0 left-0 right-0 flex items-center justify-between px-4 pt-4 md:px-6">
+        {/* Top actions — clear status bar so icons don't hide under the notch */}
+        <div className="absolute top-0 left-0 right-0 flex items-center justify-between px-4 pt-4 md:px-6 safe-top">
           <Link
             href="/trips"
             className="flex items-center justify-center w-8 h-8 rounded-full glass text-ink hover:bg-white/80 transition-colors"
@@ -144,7 +151,7 @@ export function TripDetailHeader({ trip }: Props) {
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -8 }}
             transition={{ duration: 0.18 }}
-            className="fixed top-0 left-0 right-0 md:left-[240px] z-30 bg-surface/95 backdrop-blur-md border-b border-ink/[0.07] px-4 py-2.5 flex items-center gap-3"
+            className="fixed top-0 left-0 right-0 md:left-[240px] z-30 bg-surface/95 backdrop-blur-md border-b border-ink/[0.07] px-4 py-2.5 flex items-center gap-3 safe-top"
           >
             <Link href="/trips" className="p-1.5 rounded-lg text-ink-muted hover:text-ink transition-colors flex-shrink-0">
               <ArrowLeft size={16} />

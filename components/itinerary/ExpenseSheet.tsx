@@ -104,7 +104,8 @@ export function ExpenseSheet({
             animate={{ y: 0 }}
             exit={{ y: '100%' }}
             transition={{ type: 'spring', damping: 30, stiffness: 320 }}
-            className="fixed bottom-0 inset-x-0 z-50 bg-surface rounded-t-3xl shadow-hero px-5 pt-3 pb-10 max-w-xl mx-auto"
+            className="fixed bottom-0 inset-x-0 z-50 bg-surface rounded-t-3xl shadow-hero px-5 pt-3 max-w-xl mx-auto"
+            style={{ paddingBottom: 'calc(40px + var(--tabi-safe-bottom))' }}
           >
             {/* Handle */}
             <div className="w-10 h-1 bg-ink/10 rounded-full mx-auto mb-4" />

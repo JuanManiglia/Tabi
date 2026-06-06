@@ -37,6 +37,43 @@
     --tabi-panel-left:   12px;
     --tabi-panel-right:  12px;
     --tabi-panel-bottom: 244px;
+
+    /* Native safe area (status bar / notch / home indicator). On the web these
+       resolve to 0px; inside the Capacitor WebView with overlaysWebView=true
+       they expand to the actual hardware insets, so the app paints edge-to-edge
+       without any content hiding under the notch or nav bar. */
+    --tabi-safe-top:    env(safe-area-inset-top,    0px);
+    --tabi-safe-bottom: env(safe-area-inset-bottom, 0px);
+    --tabi-safe-left:   env(safe-area-inset-left,   0px);
+    --tabi-safe-right:  env(safe-area-inset-right,  0px);
+  }
+
+  /* Inside the Capacitor native app, the WebView paints edge-to-edge under the
+     status bar / home indicator. CapacitorBoot adds .tabi-native to <html>.
+     We deliberately DO NOT pad body — every page extends under the notch so
+     hero images and the map paint full-bleed, like Slack and Instagram do.
+     Individual chrome (top bars, bottom nav, sheets) opt in to safe-area
+     padding via the .safe-top / .safe-bottom utilities. */
+  html.tabi-native {
+    /* Prevent the rubber-band overscroll glow so the app doesn't feel like a
+       browser page. */
+    overscroll-behavior: none;
+  }
+  html.tabi-native body {
+    overscroll-behavior: none;
+    /* Disable text selection by default (apps don't let you select chrome) —
+       restore it on content surfaces via `.select-text`. */
+    -webkit-user-select: none;
+    user-select: none;
+    /* Kill the iOS WebView tap delay + tap-highlight callouts. */
+    -webkit-touch-callout: none;
+  }
+  html.tabi-native input,
+  html.tabi-native textarea,
+  html.tabi-native [contenteditable="true"],
+  html.tabi-native .select-text {
+    -webkit-user-select: text;
+    user-select: text;
   }
 
   @media (min-width: 768px) {
@@ -134,6 +171,13 @@
   .text-balance {
     text-wrap: balance;
   }
+
+  /* Use these on any element that needs to clear the status bar / notch / home
+     indicator. They're additive — combine with existing top/bottom padding. */
+  .safe-top    { padding-top:    var(--tabi-safe-top); }
+  .safe-bottom { padding-bottom: var(--tabi-safe-bottom); }
+  .safe-x      { padding-left:   var(--tabi-safe-left);
+                 padding-right:  var(--tabi-safe-right); }
 }
 
 @keyframes shimmer {
