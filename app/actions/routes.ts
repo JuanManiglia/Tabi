@@ -85,35 +85,40 @@ export async function computeRoute(
 
   const result: RouteResult = { path, durationMin: Math.round(leg.duration.value / 60) }
 
-  if (mode === 'TRANSIT') {
-    result.steps = (leg.steps as DirectionsStep[]).map(step => {
-      const distanceM   = step.distance?.value ?? 0
-      const durationMin = Math.round((step.duration?.value ?? 0) / 60)
-      if (step.travel_mode === 'TRANSIT' && step.transit_details) {
-        const td = step.transit_details
-        return {
-          kind: 'transit',
-          line:          td.line?.short_name || td.line?.name || '',
-          vehicleType:   td.line?.vehicle?.name || td.line?.vehicle?.type || 'Transporte',
-          agency:        td.line?.agencies?.[0]?.name,
-          departureStop: td.departure_stop?.name ?? '',
-          arrivalStop:   td.arrival_stop?.name ?? '',
-          departureTime: td.departure_time?.text,
-          arrivalTime:   td.arrival_time?.text,
-          numStops:      td.num_stops ?? 0,
-          headsign:      td.headsign,
-          distanceM,
-          durationMin,
-        }
-      }
+  // Steps are produced for every mode now — walking, driving and cycling also
+  // benefit from a turn-by-turn list. Transit steps preserve the line / stop
+  // / time metadata; other modes fall through to a plain instruction row.
+  result.steps = (leg.steps as DirectionsStep[]).map(step => {
+    const distanceM   = step.distance?.value ?? 0
+    const durationMin = Math.max(1, Math.round((step.duration?.value ?? 0) / 60))
+    if (step.travel_mode === 'TRANSIT' && step.transit_details) {
+      const td = step.transit_details
       return {
-        kind: 'walk',
+        kind: 'transit',
+        line:          td.line?.short_name || td.line?.name || '',
+        vehicleType:   td.line?.vehicle?.name || td.line?.vehicle?.type || 'Transporte',
+        agency:        td.line?.agencies?.[0]?.name,
+        departureStop: td.departure_stop?.name ?? '',
+        arrivalStop:   td.arrival_stop?.name ?? '',
+        departureTime: td.departure_time?.text,
+        arrivalTime:   td.arrival_time?.text,
+        numStops:      td.num_stops ?? 0,
+        headsign:      td.headsign,
         distanceM,
         durationMin,
-        instruction: stripHtml(step.html_instructions ?? 'Camina'),
       }
-    })
-  }
+    }
+    const verb =
+      step.travel_mode === 'DRIVING'   ? 'Conduce'
+    : step.travel_mode === 'BICYCLING' ? 'Pedalea'
+    :                                    'Camina'
+    return {
+      kind: 'walk',
+      distanceM,
+      durationMin,
+      instruction: stripHtml(step.html_instructions ?? verb),
+    }
+  })
 
   return result
 }

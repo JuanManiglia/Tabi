@@ -34,20 +34,34 @@ export function DirectionsPanel({ destination, previousPlace, userLocation, defa
   const [mounted, setMounted]       = useState(false)
   useEffect(() => { setMounted(true) }, [])
 
+  // Keep stable primitives so the effect doesn't re-fire on every parent render.
+  // The destination/previousPlace objects are reconstructed by realtime sync
+  // even when nothing meaningful changed; that was kicking off computeRoute
+  // forever and leaving the panel stuck on "Calculando…".
+  const destLat = destination?.lat ?? null
+  const destLng = destination?.lng ?? null
+  const destPlaceId = destination?.google_place_id ?? null
+  const userLat = userLocation?.lat ?? null
+  const userLng = userLocation?.lng ?? null
+  const prevLat = previousPlace?.lat ?? null
+  const prevLng = previousPlace?.lng ?? null
+  const prevPlaceId = previousPlace?.google_place_id ?? null
+
   const origin = useMemo<PlaceLocation | null>(() => {
-    if (originType === 'gps' && userLocation) return { lat: userLocation.lat, lng: userLocation.lng }
-    if (originType === 'previous' && previousPlace?.lat && previousPlace?.lng) return { lat: previousPlace.lat, lng: previousPlace.lng, googlePlaceId: previousPlace.google_place_id }
+    if (originType === 'gps' && userLat != null && userLng != null) return { lat: userLat, lng: userLng }
+    if (originType === 'previous' && prevLat != null && prevLng != null) return { lat: prevLat, lng: prevLng, googlePlaceId: prevPlaceId }
     return null
-  }, [originType, userLocation, previousPlace])
+  }, [originType, userLat, userLng, prevLat, prevLng, prevPlaceId])
 
   // Force "previous" when GPS unavailable
   useEffect(() => {
-    if (originType === 'gps' && !userLocation) setOriginType('previous')
-  }, [originType, userLocation])
+    if (originType === 'gps' && userLat == null) setOriginType('previous')
+  }, [originType, userLat])
 
-  // Compute when inputs change
+  // Compute when inputs change. Deps are PRIMITIVES so reference churn from
+  // realtime sync does not re-fire this effect.
   useEffect(() => {
-    if (!destination?.lat || !destination?.lng || !origin) {
+    if (destLat == null || destLng == null || !origin) {
       setResult(null); setError(null)
       onRouteComputed(null, null, mode)
       return
@@ -56,7 +70,7 @@ export function DirectionsPanel({ destination, previousPlace, userLocation, defa
     setLoading(true); setError(null); setResult(null)
     ;(async () => {
       try {
-        const dest: PlaceLocation = { lat: destination.lat!, lng: destination.lng!, googlePlaceId: destination.google_place_id }
+        const dest: PlaceLocation = { lat: destLat, lng: destLng, googlePlaceId: destPlaceId }
         const r = await computeRoute(origin, dest, mode)
         if (cancelled) return
         setResult(r)
@@ -71,7 +85,8 @@ export function DirectionsPanel({ destination, previousPlace, userLocation, defa
       }
     })()
     return () => { cancelled = true }
-  }, [destination, origin, mode, onRouteComputed])
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [destLat, destLng, destPlaceId, origin, mode, onRouteComputed])
 
   const content = (
     <AnimatePresence>
@@ -207,11 +222,13 @@ export function DirectionsPanel({ destination, previousPlace, userLocation, defa
                             </>
                           ) : (
                             <>
-                              <span className="flex-shrink-0 mt-0.5 inline-flex items-center justify-center w-7 h-5 rounded text-[10.5px] font-medium text-ink-muted bg-ink/[0.06]">🚶</span>
+                              <span className="flex-shrink-0 mt-0.5 inline-flex items-center justify-center w-7 h-5 rounded text-[10.5px] font-medium text-ink-muted bg-ink/[0.06]">
+                                {mode === 'DRIVING' ? '🚗' : mode === 'BICYCLING' ? '🚴' : '🚶'}
+                              </span>
                               <div className="flex-1 min-w-0">
                                 <p className="text-[12px] text-ink-muted leading-snug">{step.instruction}</p>
                                 <p className="text-[10.5px] text-ink-faint/70 mt-0.5 tabular-nums">
-                                  {step.durationMin} min{step.distanceM > 0 && ` · ${(step.distanceM / 1000).toFixed(1)} km`}
+                                  {step.durationMin} min{step.distanceM > 0 && ` · ${step.distanceM < 1000 ? `${step.distanceM} m` : `${(step.distanceM / 1000).toFixed(1)} km`}`}
                                 </p>
                               </div>
                             </>
