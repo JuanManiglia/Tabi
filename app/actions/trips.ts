@@ -173,6 +173,11 @@ export async function exportTripData(tripId: string): Promise<TripExportData> {
       .map(({ trip_day_id: _id, ...p }: any) => p),
   }))
 
+  // Wishlist = places not assigned to any day (trip_day_id = NULL)
+  const wishlist = (places ?? [])
+    .filter((p: any) => !p.trip_day_id)
+    .map(({ trip_day_id: _id, ...p }: any) => p)
+
   return {
     version: 1,
     exported_at: new Date().toISOString(),
@@ -181,6 +186,7 @@ export async function exportTripData(tripId: string): Promise<TripExportData> {
     days: exportDays,
     accommodations: stays ?? [],
     flights: flights ?? [],
+    wishlist,
   }
 }
 
@@ -206,9 +212,11 @@ export async function importTrip(raw: unknown): Promise<void> {
 
   // Fake day rows using index as stable key for mapping
   const fakeDays = days.map((d, i) => ({ id: `__import_day_${i}`, day_number: d.day_number, date: d.date, title: d.title }))
-  const fakePlaces = days.flatMap((d, i) =>
-    d.places.map(p => ({ ...p, trip_day_id: `__import_day_${i}` })),
-  )
+  const fakePlaces = [
+    ...days.flatMap((d, i) => d.places.map(p => ({ ...p, trip_day_id: `__import_day_${i}` }))),
+    // Wishlist places carry a null day so _insertClonedData stores them unassigned
+    ...(raw.wishlist ?? []).map(p => ({ ...p, trip_day_id: null })),
+  ]
 
   await _insertClonedData(sb, newTrip.id, destinations, fakeDays, fakePlaces, accommodations, flights)
 
@@ -285,27 +293,36 @@ async function _insertClonedData(
     )
   }
 
-  if (srcDays.length === 0) return
-
-  const { data: newDays, error: daysErr } = await sb
-    .from('trip_days')
-    .insert(srcDays.map((d: any) => ({ trip_id: newTripId, day_number: d.day_number, date: d.date, title: d.title })))
-    .select('id, day_number')
-  if (daysErr) throw daysErr
-
   const dayIdMap = new Map<string, string>()
-  for (const src of srcDays) {
-    const match = (newDays as any[]).find((nd: any) => nd.day_number === src.day_number)
-    if (match) dayIdMap.set(src.id, match.id)
+  if (srcDays.length > 0) {
+    const { data: newDays, error: daysErr } = await sb
+      .from('trip_days')
+      .insert(srcDays.map((d: any) => ({ trip_id: newTripId, day_number: d.day_number, date: d.date, title: d.title })))
+      .select('id, day_number')
+    if (daysErr) throw daysErr
+
+    for (const src of srcDays) {
+      const match = (newDays as any[]).find((nd: any) => nd.day_number === src.day_number)
+      if (match) dayIdMap.set(src.id, match.id)
+    }
   }
 
-  const placesToInsert = (srcPlaces ?? [])
+  const dayPlaces = (srcPlaces ?? [])
     .filter((p: any) => p.trip_day_id && dayIdMap.has(p.trip_day_id))
     .map(({ trip_day_id, id: _id, ...p }: any) => ({
       ...p,
       trip_id: newTripId,
       trip_day_id: dayIdMap.get(trip_day_id),
     }))
+  // Wishlist places (trip_day_id = NULL) are carried over unassigned
+  const wishlistPlaces = (srcPlaces ?? [])
+    .filter((p: any) => !p.trip_day_id)
+    .map(({ trip_day_id: _d, id: _id, ...p }: any) => ({
+      ...p,
+      trip_id: newTripId,
+      trip_day_id: null,
+    }))
+  const placesToInsert = [...dayPlaces, ...wishlistPlaces]
   if (placesToInsert.length > 0) {
     await sb.from('places').insert(placesToInsert)
   }

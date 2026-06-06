@@ -1,3 +1,22 @@
+export interface PlaceExport {
+  title: string
+  category: string
+  notes: string | null
+  address: string | null
+  lat: number | null
+  lng: number | null
+  google_place_id: string | null
+  photo_url: string | null
+  start_time: string | null
+  end_time: string | null
+  duration_min: number | null
+  cost: number | null
+  is_shared: boolean
+  split_count: number
+  segment_note: string | null
+  sort_order: number
+}
+
 export interface TripExportData {
   version: 1
   exported_at: string
@@ -22,24 +41,7 @@ export interface TripExportData {
     day_number: number
     date: string | null
     title: string | null
-    places: Array<{
-      title: string
-      category: string
-      notes: string | null
-      address: string | null
-      lat: number | null
-      lng: number | null
-      google_place_id: string | null
-      photo_url: string | null
-      start_time: string | null
-      end_time: string | null
-      duration_min: number | null
-      cost: number | null
-      is_shared: boolean
-      split_count: number
-      segment_note: string | null
-      sort_order: number
-    }>
+    places: PlaceExport[]
   }>
   accommodations: Array<{
     name: string
@@ -70,6 +72,9 @@ export interface TripExportData {
     notes: string | null
     sort_order: number
   }>
+  // Optional: places not assigned to any day (trip_day_id = NULL).
+  // Older export files won't have this — treated as an empty list on import.
+  wishlist?: PlaceExport[]
 }
 
 export function isTripExportData(v: unknown): v is TripExportData {
@@ -82,6 +87,7 @@ export function isTripExportData(v: unknown): v is TripExportData {
     Array.isArray(d.destinations) &&
     Array.isArray(d.days) &&
     Array.isArray(d.accommodations) &&
-    Array.isArray(d.flights)
+    Array.isArray(d.flights) &&
+    (d.wishlist === undefined || Array.isArray(d.wishlist))
   )
 }
