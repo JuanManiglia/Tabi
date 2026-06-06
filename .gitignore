@@ -68,6 +68,11 @@ images/generated-*.png
 *.iml
 local.properties
 
+# Capacitor's webDir gets regenerated; we only commit the fallback index.html
+# at /out/index.html so cap sync has something to copy when offline.
+/out/*
+!/out/index.html
+
 # temp/design files
 /public/design-options.html
 
