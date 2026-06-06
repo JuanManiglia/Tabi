@@ -18,13 +18,20 @@ El flujo en nativo abre Google en el navegador del sistema (Custom Tabs en Andro
 
 ## Iconos y splash (logo de Tabi)
 
-El logo fuente vive en `public/tabi-logo.png` (composición Pencil). Para generar los iconos del launcher y el splash en todas las densidades:
+El icono limpio vive en `public/tabi-icon.png` (1024×1024 transparente, usado in-app por `<TabiLogo>`). Las fuentes ediables están en el root:
 
-1. Crea `resources/icon.png` (1024×1024, transparente) — solo el icono de la maleta del logo
-2. Crea `resources/splash.png` (2732×2732, fondo `#0F0D0B`) — icono centrado
-3. Corre `npm run native:assets` — `@capacitor/assets` genera todas las variantes (`mipmap-mdpi`, `mipmap-hdpi`, …, `mipmap-xxxhdpi` + splash drawables)
-4. `npm run native:sync` para copiar al proyecto Android/iOS
-5. Rebuild APK en Android Studio
+- `icon.png` — render del logo en cualquier proporción (lo recorta el script)
+- `splash.png` — render del logo para el splash (lo re-fondea el script)
+
+Para regenerar iconos + splash en todas las densidades:
+
+```bash
+node scripts/build-app-icons.mjs     # icon.png/splash.png → assets/*.png
+npm run native:assets                # assets/*.png → android/ios res folders
+npm run native:sync                  # copia config + JS al proyecto nativo
+```
+
+Después abre el proyecto en Android Studio y haz Build → Build APK(s).
 
 ## Modelo de arquitectura
 

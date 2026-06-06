@@ -3,15 +3,11 @@
 import { cn } from '@/lib/utils'
 
 /**
- * The brand mark for Tabi. Renders the suitcase + mountain icon and, optionally,
- * the "tabi" wordmark below it. Source asset is /public/tabi-logo.png — a single
- * composition that contains every variant; we crop with object-fit + position
- * so we don't have to ship a dozen separate PNGs.
+ * The brand mark for Tabi: a suitcase with a tag bearing 旅 ("travel") and a
+ * mountain motif. Source is /public/tabi-icon.png (a clean 1024×1024 export
+ * produced by scripts/build-app-icons.mjs from /icon.png at the repo root).
  *
- * The PNG layout (~600×400) places the full icon+wordmark lockup on the left
- * (roughly x 0–48%, y 0–88%) and a clean icon-only variant on the top right
- * (roughly x 50–67%, y 6–32%). The crop values below were tuned to those
- * regions so the icon shows cleanly without any of the neighbouring artwork.
+ * `variant` controls whether we stack the wordmark below the icon.
  */
 
 type Variant = 'icon' | 'lockup'
@@ -21,37 +17,50 @@ interface Props {
   /** Pixel size of the icon. The wordmark in lockup mode scales from it. */
   size?: number
   className?: string
+  /** Optional className applied to the "tabi" wordmark in lockup mode. */
+  wordmarkClassName?: string
 }
 
-const ICON_CROP = {
-  // The icon-only sample on the top-right of the source image.
-  backgroundSize: '215% auto',
-  backgroundPosition: '76% 14%',
-}
-
-const LOCKUP_CROP = {
-  // The big lockup on the left (icon over the "tabi" wordmark).
-  backgroundSize: '255% auto',
-  backgroundPosition: '13% 45%',
-}
-
-export function TabiLogo({ variant = 'icon', size = 96, className }: Props) {
-  const crop = variant === 'lockup' ? LOCKUP_CROP : ICON_CROP
-  const height = variant === 'lockup' ? Math.round(size * 1.35) : size
+export function TabiLogo({
+  variant = 'icon',
+  size = 96,
+  className,
+  wordmarkClassName,
+}: Props) {
+  if (variant === 'lockup') {
+    return (
+      <div className={cn('flex flex-col items-center gap-2', className)}>
+        <img
+          src="/tabi-icon.png"
+          alt="Tabi"
+          width={size}
+          height={size}
+          style={{ width: size, height: size }}
+          className="block select-none pointer-events-none"
+          draggable={false}
+        />
+        <span
+          className={cn(
+            'font-display font-bold tracking-tight lowercase leading-none',
+            wordmarkClassName,
+          )}
+          style={{ fontSize: Math.round(size * 0.38) }}
+        >
+          tabi
+        </span>
+      </div>
+    )
+  }
 
   return (
-    <div
-      role="img"
-      aria-label="Tabi"
-      className={cn('shrink-0', className)}
-      style={{
-        width: size,
-        height,
-        backgroundImage: 'url(/tabi-logo.png)',
-        backgroundRepeat: 'no-repeat',
-        backgroundSize: crop.backgroundSize,
-        backgroundPosition: crop.backgroundPosition,
-      }}
+    <img
+      src="/tabi-icon.png"
+      alt="Tabi"
+      width={size}
+      height={size}
+      style={{ width: size, height: size }}
+      className={cn('block select-none pointer-events-none', className)}
+      draggable={false}
     />
   )
 }
