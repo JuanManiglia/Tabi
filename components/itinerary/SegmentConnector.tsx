@@ -87,9 +87,9 @@ export function SegmentConnector({ mode, durationMin, transitSteps, onModeChange
             <button
               onClick={onInsertHere}
               className="inline-flex items-center gap-0.5 text-ink-muted hover:text-brand-400 transition-colors font-medium"
-              title="Añadir un lugar entre estos dos"
+              title="Agregar un lugar entre estos dos"
             >
-              + insertar
+              + agregar aquí
             </button>
           </>
         )}

@@ -225,16 +225,22 @@ export function DayColumn({
                           tripId={tripId}
                           dayId={day.id}
                           maxSortOrder={(prevPlace.sort_order + place.sort_order) / 2 - 1}
+                          destination={destination}
+                          biasLat={prevPlace.lat}
+                          biasLng={prevPlace.lng}
                           autoFocus
                           onAdded={p => {
                             setInsertAfterId(null)
                             onPlaceAdded(day.id, {
                               id: p.id, trip_id: tripId, trip_day_id: day.id,
                               title: p.title, category: p.category as PlaceCategory,
-                              notes: null, address: null, start_time: null, end_time: null,
+                              notes: null, address: p.address ?? null, start_time: null, end_time: null,
                               duration_min: null, cost: null, is_shared: false, split_count: 1,
-                              segment_note: null, lat: null, lng: null, google_place_id: null,
-                              photo_url: null, sort_order: p.sort_order,
+                              segment_note: null,
+                              lat: p.lat ?? null, lng: p.lng ?? null,
+                              google_place_id: p.googlePlaceId ?? null,
+                              photo_url: p.photoUrl ?? null,
+                              sort_order: p.sort_order,
                             })
                           }}
                           onCancel={() => setInsertAfterId(null)}
@@ -295,13 +301,19 @@ export function DayColumn({
               tripId={tripId}
               dayId={day.id}
               maxSortOrder={maxSortOrder}
+              destination={destination}
+              biasLat={lastPlace?.lat}
+              biasLng={lastPlace?.lng}
               onAdded={place => onPlaceAdded(day.id, {
                 id: place.id, trip_id: tripId, trip_day_id: day.id,
                 title: place.title, category: place.category as PlaceCategory,
-                notes: null, address: null, start_time: null, end_time: null,
+                notes: null, address: place.address ?? null, start_time: null, end_time: null,
                 duration_min: null, cost: null, is_shared: false, split_count: 1,
-                segment_note: null, lat: null, lng: null, google_place_id: null,
-                photo_url: null, sort_order: place.sort_order,
+                segment_note: null,
+                lat: place.lat ?? null, lng: place.lng ?? null,
+                google_place_id: place.googlePlaceId ?? null,
+                photo_url: place.photoUrl ?? null,
+                sort_order: place.sort_order,
               })}
             />
           </div>

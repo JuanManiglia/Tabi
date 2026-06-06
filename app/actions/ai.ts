@@ -402,6 +402,67 @@ export interface HotelSuggestion {
   lng: number
 }
 
+// ─── Generic place search (used by the "Añadir actividad" autocomplete) ──────
+
+export interface PlaceSuggestion {
+  placeId:  string
+  name:     string
+  address:  string
+  lat:      number
+  lng:      number
+  photoUrl: string | null
+}
+
+/**
+ * Quick autocomplete for the inline "add place" input. Biases by destination
+ * text and optional lat/lng so a query like "shibuya" inside a Japan trip
+ * surfaces the Shibuya in Tokyo first. Returns up to 5 hits with photo so the
+ * user can disambiguate visually before tapping.
+ */
+export async function searchPlaceSuggestions(
+  query: string,
+  destination?: string,
+  bias?: { lat: number; lng: number },
+): Promise<PlaceSuggestion[]> {
+  const trimmed = query.trim()
+  if (trimmed.length < 2) return []
+  const apiKey = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY!
+
+  const body: Record<string, unknown> = {
+    textQuery: destination ? `${trimmed} ${destination}` : trimmed,
+    maxResultCount: 5,
+  }
+  if (bias) {
+    body.locationBias = { circle: { center: { latitude: bias.lat, longitude: bias.lng }, radius: 10_000 } }
+  }
+
+  const res = await fetch('https://places.googleapis.com/v1/places:searchText', {
+    method: 'POST',
+    headers: {
+      'Content-Type':    'application/json',
+      'X-Goog-Api-Key':  apiKey,
+      'X-Goog-FieldMask': 'places.id,places.displayName,places.formattedAddress,places.location,places.photos',
+    },
+    body: JSON.stringify(body),
+  })
+  if (!res.ok) return []
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const data = await res.json() as { places?: any[] }
+  return (data.places ?? []).map((p: any) => {
+    const photoName = p.photos?.[0]?.name ?? null
+    return {
+      placeId:  p.id,
+      name:     p.displayName?.text ?? trimmed,
+      address:  p.formattedAddress ?? '',
+      lat:      p.location?.latitude  ?? 0,
+      lng:      p.location?.longitude ?? 0,
+      photoUrl: photoName
+        ? `https://places.googleapis.com/v1/${photoName}/media?maxWidthPx=320&key=${apiKey}`
+        : null,
+    }
+  })
+}
+
 export async function searchHotelSuggestions(query: string): Promise<HotelSuggestion[]> {
   if (!query.trim()) return []
   const apiKey = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY!

@@ -1,43 +1,118 @@
 'use client'
 import { useState, useRef, useEffect } from 'react'
-import { Plus, X, Search } from 'lucide-react'
+import { Plus, X, Loader2, MapPin } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { type PlaceCategory } from '@/lib/trips/places'
 import { createPlace } from '@/app/actions/places'
+import { searchPlaceSuggestions, type PlaceSuggestion } from '@/app/actions/ai'
 import { CATEGORIES } from './categoryConfig'
 
 interface Props {
   tripId: string
   dayId: string
   maxSortOrder: number
-  onAdded: (place: { id: string; title: string; category: PlaceCategory; sort_order: number }) => void
-  /** When true the form is open from mount, used by the "+ insertar" affordance in SegmentConnector */
+  /** Trip / day destination, used to bias the Google search ("shibuya" → "shibuya Tokio") */
+  destination?: string
+  /** Lat/lng anchor for nearby biasing — usually the last place added that day */
+  biasLat?: number | null
+  biasLng?: number | null
+  onAdded: (place: {
+    id: string
+    title: string
+    category: PlaceCategory
+    sort_order: number
+    address?: string | null
+    lat?: number | null
+    lng?: number | null
+    googlePlaceId?: string | null
+    photoUrl?: string | null
+  }) => void
+  /** When true the form is open from mount, used by the "+ agregar" affordance in SegmentConnector */
   autoFocus?: boolean
   onCancel?: () => void
 }
 
-export function AddPlaceInline({ tripId, dayId, maxSortOrder, onAdded, autoFocus, onCancel }: Props) {
-  const [open, setOpen] = useState(autoFocus ?? false)
-  const [title, setTitle] = useState('')
-  const [category, setCategory] = useState<PlaceCategory>('attraction')
-  const [loading, setLoading] = useState(false)
+const DEBOUNCE_MS = 240
+
+export function AddPlaceInline({
+  tripId, dayId, maxSortOrder, destination, biasLat, biasLng,
+  onAdded, autoFocus, onCancel,
+}: Props) {
+  const [open, setOpen]               = useState(autoFocus ?? false)
+  const [title, setTitle]             = useState('')
+  const [category, setCategory]       = useState<PlaceCategory>('attraction')
+  const [loading, setLoading]         = useState(false)
+  const [suggestions, setSuggestions] = useState<PlaceSuggestion[]>([])
+  const [searching, setSearching]     = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
+  const reqIdRef = useRef(0)
 
   useEffect(() => { if (open) inputRef.current?.focus() }, [open])
 
-  const handleSubmit = async () => {
+  // Debounced autocomplete — bumps a request id so out-of-order responses can't
+  // overwrite fresher results.
+  useEffect(() => {
+    if (!open) return
+    const q = title.trim()
+    if (q.length < 2) { setSuggestions([]); setSearching(false); return }
+    const myId = ++reqIdRef.current
+    setSearching(true)
+    const handle = setTimeout(async () => {
+      try {
+        const bias = biasLat != null && biasLng != null ? { lat: biasLat, lng: biasLng } : undefined
+        const results = await searchPlaceSuggestions(q, destination, bias)
+        if (reqIdRef.current === myId) setSuggestions(results)
+      } catch {
+        if (reqIdRef.current === myId) setSuggestions([])
+      } finally {
+        if (reqIdRef.current === myId) setSearching(false)
+      }
+    }, DEBOUNCE_MS)
+    return () => clearTimeout(handle)
+  }, [title, open, destination, biasLat, biasLng])
+
+  const reset = () => {
+    setTitle('')
+    setCategory('attraction')
+    setSuggestions([])
+    setOpen(false)
+  }
+
+  const handleManualSubmit = async () => {
     const trimmed = title.trim()
     if (!trimmed) return
     setLoading(true)
     try {
       const { id } = await createPlace({ tripId, dayId, title: trimmed, category, maxSortOrder })
       onAdded({ id, title: trimmed, category, sort_order: maxSortOrder + 1 })
-      setTitle('')
-      setCategory('attraction')
-      setOpen(false)
+      reset()
     } catch {
-      toast.error('No se pudo añadir la actividad')
+      toast.error('No se pudo agregar la actividad')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const handlePickSuggestion = async (s: PlaceSuggestion) => {
+    setLoading(true)
+    try {
+      const { id } = await createPlace({
+        tripId, dayId, title: s.name, category, maxSortOrder,
+        address:       s.address || undefined,
+        lat:           s.lat || undefined,
+        lng:           s.lng || undefined,
+        googlePlaceId: s.placeId,
+        photoUrl:      s.photoUrl ?? undefined,
+      })
+      onAdded({
+        id, title: s.name, category, sort_order: maxSortOrder + 1,
+        address: s.address, lat: s.lat, lng: s.lng,
+        googlePlaceId: s.placeId, photoUrl: s.photoUrl,
+      })
+      reset()
+    } catch {
+      toast.error('No se pudo agregar la actividad')
     } finally {
       setLoading(false)
     }
@@ -50,10 +125,13 @@ export function AddPlaceInline({ tripId, dayId, maxSortOrder, onAdded, autoFocus
         className="flex items-center gap-2 w-full px-3 py-2 text-sm text-ink-faint hover:text-brand-400 hover:bg-brand-50 rounded-xl transition-colors"
       >
         <Plus size={15} />
-        Añadir actividad
+        Agregar actividad
       </button>
     )
   }
+
+  const hasSuggestions = suggestions.length > 0
+  const canManualAdd   = title.trim().length >= 2
 
   return (
     <div className="rounded-xl border border-brand-400/30 bg-brand-50/50 p-3 space-y-2">
@@ -86,38 +164,36 @@ export function AddPlaceInline({ tripId, dayId, maxSortOrder, onAdded, autoFocus
             value={title}
             onChange={e => setTitle(e.target.value)}
             onKeyDown={e => {
-              if (e.key === 'Enter') { e.preventDefault(); handleSubmit() }
-              if (e.key === 'Escape') { setOpen(false); setTitle(''); onCancel?.() }
+              if (e.key === 'Enter') {
+                e.preventDefault()
+                if (hasSuggestions) handlePickSuggestion(suggestions[0])
+                else handleManualSubmit()
+              }
+              if (e.key === 'Escape') { reset(); onCancel?.() }
             }}
-            placeholder="Nombre o pega un enlace…"
+            placeholder="Busca un lugar (ej. Shibuya Crossing)…"
             className="w-full pl-3 pr-9 py-2 text-sm bg-surface border border-ink/10 rounded-lg text-ink placeholder:text-ink-faint focus:outline-none focus:ring-2 focus:ring-brand-400/30 focus:border-brand-400 transition-colors"
           />
-          {title.trim().length >= 2 && (
-            <a
-              href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(title.trim())}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              title="Buscar en Google Maps"
-              className="absolute right-1 top-1/2 -translate-y-1/2 p-1.5 rounded-md text-ink-faint hover:text-brand-400 hover:bg-brand-50 transition-colors"
-            >
-              <Search size={13} />
-            </a>
+          {searching && (
+            <Loader2
+              size={14}
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-ink-faint animate-spin"
+            />
           )}
         </div>
         <button
-          onClick={handleSubmit}
-          disabled={!title.trim() || loading}
+          onClick={handleManualSubmit}
+          disabled={!canManualAdd || loading}
           className="px-3 py-2 bg-brand-400 text-white text-sm font-semibold rounded-lg hover:bg-brand-500 disabled:opacity-40 transition-colors"
-          aria-label="Añadir"
+          aria-label="Agregar tal cual"
+          title="Agregar tal cual"
         >
-          {loading ? (
-            <span className="w-4 h-4 block rounded-full border-2 border-white/30 border-t-white animate-spin" />
-          ) : (
-            <Plus size={16} />
-          )}
+          {loading
+            ? <span className="w-4 h-4 block rounded-full border-2 border-white/30 border-t-white animate-spin" />
+            : <Plus size={16} />}
         </button>
         <button
-          onClick={() => { setOpen(false); setTitle(''); onCancel?.() }}
+          onClick={() => { reset(); onCancel?.() }}
           className="px-2 py-2 text-ink-faint hover:text-red-500 rounded-lg bg-surface border border-ink/10 hover:border-red-200 hover:bg-red-50 transition-colors"
           aria-label="Descartar"
           title="Descartar"
@@ -125,9 +201,57 @@ export function AddPlaceInline({ tripId, dayId, maxSortOrder, onAdded, autoFocus
           <X size={16} />
         </button>
       </div>
-      <p className="text-[10.5px] text-ink-faint">
-        Tip: escribe y tap <Search size={9} className="inline -mt-0.5" /> para confirmar el lugar exacto en Google Maps.
-      </p>
+
+      {/* Autocomplete results */}
+      {hasSuggestions && (
+        <ul className="rounded-lg border border-ink/10 bg-surface overflow-hidden divide-y divide-ink/[0.06]">
+          {suggestions.map(s => (
+            <li key={s.placeId}>
+              <button
+                onClick={() => handlePickSuggestion(s)}
+                disabled={loading}
+                className="w-full flex items-center gap-2.5 px-2.5 py-2 text-left hover:bg-brand-50/60 active:bg-brand-50 transition-colors disabled:opacity-50"
+              >
+                {s.photoUrl
+                  ? (
+                    <img
+                      src={s.photoUrl}
+                      alt=""
+                      className="w-10 h-10 rounded-md object-cover flex-shrink-0"
+                      loading="lazy"
+                    />
+                  )
+                  : (
+                    <div className="w-10 h-10 rounded-md bg-brand-50 flex items-center justify-center flex-shrink-0">
+                      <MapPin size={14} className="text-brand-400" />
+                    </div>
+                  )
+                }
+                <div className="min-w-0 flex-1">
+                  <p className="text-[13px] font-semibold text-ink truncate">{s.name}</p>
+                  {s.address && (
+                    <p className="text-[11px] text-ink-faint truncate">{s.address}</p>
+                  )}
+                </div>
+                <Plus size={14} className="text-ink-faint flex-shrink-0" />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {/* Empty state hint */}
+      {!hasSuggestions && !searching && title.trim().length >= 2 && (
+        <p className="text-[11px] text-ink-faint">
+          Sin coincidencias. Pulsa <span className="font-semibold">+</span> para agregar tal cual lo escribiste.
+        </p>
+      )}
+
+      {!title && (
+        <p className="text-[10.5px] text-ink-faint">
+          Escribe el nombre del lugar y elige una sugerencia para guardar foto, dirección y coordenadas.
+        </p>
+      )}
     </div>
   )
 }
