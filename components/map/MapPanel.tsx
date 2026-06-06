@@ -2,7 +2,7 @@
 import { useState, useRef, useEffect, useCallback, useMemo } from 'react'
 import { APIProvider, Map, useMap, useMapsLibrary, type MapMouseEvent } from '@vis.gl/react-google-maps'
 import { motion, AnimatePresence } from 'framer-motion'
-import { Search, X, Plus, ChevronDown, Star, Phone, Globe, MapPin, Heart, Bus, Crosshair, Camera } from 'lucide-react'
+import { Search, X, Plus, ChevronDown, Star, Phone, Globe, MapPin, Heart, Bus, Crosshair, Camera, Clock, Navigation } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { type DayWithPlaces, type Place, type PlaceCategory } from '@/lib/trips/places'
@@ -14,7 +14,6 @@ import { categoryFromGoogleTypes } from '@/lib/trips/placeCategories'
 import { CATEGORY_CONFIG } from '@/components/itinerary/categoryConfig'
 import { useIsDark } from '@/lib/hooks/useIsDark'
 import { createPlacePinElement, ensurePinStyles } from '@/lib/maps/placePin'
-import { PlaceInfoCard } from './PlaceInfoCard'
 import { DirectionsPanel } from './DirectionsPanel'
 import { PhotoSpotLayer } from './PhotoSpotLayer'
 import { PhotoSpotCard } from './PhotoSpotCard'
@@ -32,12 +31,19 @@ interface SelectedPlace {
   types: string[]
   category: PlaceCategory
   photoUrl: string | null
+  /** Full photo gallery (Wanderlog-style). First entry mirrors photoUrl. */
+  photoUrls: string[]
   rating: number | null
   ratingCount: number | null
   description: string | null
   phone: string | null
   website: string | null
   googleMapsUrl: string | null
+  todayHours?: string | null
+  /** True when this is a place already in the itinerary/wishlist (vs an external POI). */
+  saved?: boolean
+  /** The itinerary place id, when `saved` — used for "Cómo llegar". */
+  savedPlaceId?: string
 }
 
 interface Props {
@@ -76,8 +82,17 @@ export function MapPanel(props: Props) {
   )
 }
 
+/** Today's opening-hours line from a Places (New) OpeningHours object. */
+function todayHoursFrom(oh: { weekdayDescriptions?: string[] } | null | undefined): string | null {
+  const wd = oh?.weekdayDescriptions
+  if (!wd?.length) return null
+  const idx = (new Date().getDay() + 6) % 7 // weekdayDescriptions is Mon→Sun
+  return wd[idx]?.replace(/^[^:]+:\s*/, '') ?? null
+}
+
 function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focusRequest, segmentModes, onDurationsComputed, onTransitStepsComputed, wishlistPlaces, onWishlistAdd }: Props) {
   const [selected, setSelected]           = useState<SelectedPlace | null>(null)
+  const [galleryIdx, setGalleryIdx]       = useState(0)
   const [selectedDayId, setSelectedDayId] = useState<string>(days[0]?.id ?? '')
   const [adding, setAdding]               = useState(false)
   const [loadingPoi, setLoadingPoi]       = useState(false)
@@ -125,6 +140,7 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
     : false
 
   useEffect(() => { setWishing(false) }, [selected])
+  useEffect(() => { setGalleryIdx(0) }, [selected?.googlePlaceId])
   const map            = useMap()
   const placesLib      = useMapsLibrary('places')
   const hasFitBounds   = useRef(false)
@@ -147,13 +163,9 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
     setDirectionsPath(null)
   }, [])
 
-  const handleInfoCardClose = useCallback(() => {
+  const closePanel = useCallback(() => {
+    setSelected(null)
     setSelectedItineraryId(null)
-  }, [])
-
-  const handleInfoCardNavigate = useCallback((p: Place) => {
-    setDirectionsDestId(p.id)
-    setSelectedItineraryId(p.id)
   }, [])
 
   const handlePhotoSpotClick = useCallback((s: PhotoSpot) => {
@@ -161,10 +173,65 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
     if (map && s.lat && s.lng) map.panTo({ lat: s.lat, lng: s.lng })
   }, [map])
 
+  // Clicking a place already in the itinerary opens the rich panel with an
+  // instant view from saved data, then enriches it (photo gallery, rating,
+  // hours, description) from Google Places — Wanderlog-style.
+  const openSavedPlace = useCallback(async (place: Place) => {
+    setSelectedItineraryId(place.id)
+    if (map && place.lat != null && place.lng != null) map.panTo({ lat: place.lat, lng: place.lng })
+    setSelected({
+      googlePlaceId: place.google_place_id ?? `saved-${place.id}`,
+      name:          place.title,
+      address:       place.address ?? '',
+      lat:           place.lat ?? 0,
+      lng:           place.lng ?? 0,
+      types:         [],
+      category:      place.category,
+      photoUrl:      place.photo_url,
+      photoUrls:     place.photo_url ? [place.photo_url] : [],
+      rating:        null,
+      ratingCount:   null,
+      description:   place.notes,
+      phone:         null,
+      website:       null,
+      googleMapsUrl: null,
+      todayHours:    null,
+      saved:         true,
+      savedPlaceId:  place.id,
+    })
+    if (!place.google_place_id || !placesLib) return
+    try {
+      const g = new placesLib.Place({ id: place.google_place_id })
+      await g.fetchFields({
+        fields: [
+          'photos', 'rating', 'userRatingCount', 'regularOpeningHours',
+          'editorialSummary', 'internationalPhoneNumber', 'websiteURI', 'googleMapsURI',
+        ],
+      })
+      const gallery = (g.photos ?? [])
+        .slice(0, 8)
+        .map(ph => ph.getURI({ maxWidth: 800, maxHeight: 600 }))
+        .filter((u): u is string => !!u)
+      setSelected(prev => (prev && prev.savedPlaceId === place.id) ? {
+        ...prev,
+        photoUrls:     gallery.length ? gallery : prev.photoUrls,
+        photoUrl:      gallery[0] ?? prev.photoUrl,
+        rating:        g.rating ?? prev.rating,
+        ratingCount:   g.userRatingCount ?? prev.ratingCount,
+        description:   g.editorialSummary ?? prev.description,
+        phone:         g.internationalPhoneNumber ?? null,
+        website:       g.websiteURI ?? null,
+        googleMapsUrl: g.googleMapsURI ?? null,
+        todayHours:    todayHoursFrom(g.regularOpeningHours),
+      } : prev)
+    } catch {
+      /* keep the instant view if enrichment fails */
+    }
+  }, [map, placesLib])
+
   const handlePlaceClick = useCallback((p: Place) => {
-    setSelectedItineraryId(p.id)
-    if (map && p.lat && p.lng) map.panTo({ lat: p.lat, lng: p.lng })
-  }, [map])
+    void openSavedPlace(p)
+  }, [openSavedPlace])
 
   // Fit map to all existing places on first load
   useEffect(() => {
@@ -185,10 +252,9 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
   // Pan to place clicked in itinerary — focusRequest always has a new key, so same place re-triggers
   useEffect(() => {
     if (!map || !focusRequest?.place.lat || !focusRequest?.place.lng) return
-    map.panTo({ lat: focusRequest.place.lat, lng: focusRequest.place.lng })
     map.setZoom(16)
-    setSelectedItineraryId(focusRequest.place.id)
-  }, [map, focusRequest])
+    void openSavedPlace(focusRequest.place)
+  }, [map, focusRequest, openSavedPlace])
 
   useEffect(() => {
     if (selected && map) {
@@ -207,6 +273,7 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
       types:         [],
       category:      place.category,
       photoUrl:      place.photo_url,
+      photoUrls:     place.photo_url ? [place.photo_url] : [],
       rating:        null,
       ratingCount:   null,
       description:   place.notes,
@@ -215,6 +282,7 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
       googleMapsUrl: null,
     })
   }, [])
+
 
   const handleMapClick = useCallback(async (event: MapMouseEvent) => {
     const placeId = event.detail.placeId
@@ -226,11 +294,15 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
       await place.fetchFields({
         fields: [
           'displayName', 'formattedAddress', 'location', 'types',
-          'photos', 'rating', 'userRatingCount',
+          'photos', 'rating', 'userRatingCount', 'regularOpeningHours',
           'editorialSummary', 'internationalPhoneNumber', 'websiteURI', 'googleMapsURI',
         ],
       })
       if (!place.location) return
+      const gallery = (place.photos ?? [])
+        .slice(0, 8)
+        .map(ph => ph.getURI({ maxWidth: 800, maxHeight: 600 }))
+        .filter((u): u is string => !!u)
       setSelected({
         googlePlaceId: placeId,
         name:          place.displayName ?? '',
@@ -239,13 +311,15 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
         lng:           place.location.lng(),
         types:         place.types ?? [],
         category:      categoryFromGoogleTypes(place.types ?? []),
-        photoUrl:      place.photos?.[0]?.getURI({ maxWidth: 600, maxHeight: 300 }) ?? null,
+        photoUrl:      gallery[0] ?? null,
+        photoUrls:     gallery,
         rating:        place.rating ?? null,
         ratingCount:   place.userRatingCount ?? null,
         description:   place.editorialSummary ?? null,
         phone:         place.internationalPhoneNumber ?? null,
         website:       place.websiteURI ?? null,
         googleMapsUrl: place.googleMapsURI ?? null,
+        todayHours:    todayHoursFrom(place.regularOpeningHours),
       })
     } catch {
       toast.error('No se pudo obtener información del lugar')
@@ -414,16 +488,6 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
         )}
       </Map>
 
-      {/* ── Itinerary place info card (top, floating) ──────────────────── */}
-      {!directionsDest && (
-        <PlaceInfoCard
-          place={places.find(p => p.id === selectedItineraryId) ?? null}
-          dayIndex={days.findIndex(d => d.places.some(p => p.id === selectedItineraryId))}
-          onClose={handleInfoCardClose}
-          onNavigate={handleInfoCardNavigate}
-        />
-      )}
-
       {/* ── Directions panel + highlighted polyline ────────────────────── */}
       <DirectionsPanel
         destination={directionsDest}
@@ -511,62 +575,91 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
               bottom: 'var(--tabi-panel-bottom, 80px)',
             }}
           >
-            {/* Photo header */}
+            {/* Photo header + gallery */}
             <div className="relative flex-shrink-0">
               {selected.photoUrl ? (
-                <div className="relative h-44">
-                  <img
-                    src={selected.photoUrl}
-                    alt={selected.name}
-                    className="w-full h-full object-cover"
-                  />
-                  <div className="absolute inset-0 bg-gradient-to-t from-surface/80 via-transparent to-transparent" />
-                  {/* Actions row over photo */}
-                  <div className="absolute top-3 right-3 flex items-center gap-1.5">
-                    <button
-                      onClick={handleWishlist}
-                      disabled={wishing}
-                      title={wished ? 'Guardado en lista de deseos' : 'Guardar en lista de deseos'}
-                      className={cn(
-                        'w-7 h-7 bg-ink/40 backdrop-blur-sm rounded-full flex items-center justify-center transition-colors',
-                        wished ? 'text-brand-400 bg-white/80' : 'text-white hover:bg-ink/60',
+                <>
+                  <div className="relative h-48">
+                    <img
+                      src={selected.photoUrls[galleryIdx] ?? selected.photoUrl}
+                      alt={selected.name}
+                      className="w-full h-full object-cover"
+                    />
+                    <div className="absolute inset-0 bg-gradient-to-t from-surface/85 via-transparent to-black/15" />
+                    {/* Photo counter */}
+                    {selected.photoUrls.length > 1 && (
+                      <span className="absolute bottom-2 left-3 text-[10.5px] font-semibold text-white/90 bg-ink/45 backdrop-blur-sm px-2 py-0.5 rounded-full tabular-nums">
+                        {galleryIdx + 1} / {selected.photoUrls.length}
+                      </span>
+                    )}
+                    {/* Actions row over photo */}
+                    <div className="absolute top-3 right-3 flex items-center gap-1.5">
+                      {!selected.saved && (
+                        <button
+                          onClick={handleWishlist}
+                          disabled={wishing}
+                          title={wished ? 'Guardado en lista de deseos' : 'Guardar en lista de deseos'}
+                          className={cn(
+                            'w-7 h-7 bg-ink/40 backdrop-blur-sm rounded-full flex items-center justify-center transition-colors',
+                            wished ? 'text-brand-400 bg-white/80' : 'text-white hover:bg-ink/60',
+                          )}
+                        >
+                          {wishing
+                            ? <span className="w-3 h-3 rounded-full border-2 border-white/30 border-t-white animate-spin" />
+                            : <Heart size={13} className={cn(wished && 'fill-brand-400')} />
+                          }
+                        </button>
                       )}
-                    >
-                      {wishing
-                        ? <span className="w-3 h-3 rounded-full border-2 border-white/30 border-t-white animate-spin" />
-                        : <Heart size={13} className={cn(wished && 'fill-brand-400')} />
-                      }
-                    </button>
-                    <button
-                      onClick={() => setSelected(null)}
-                      className="w-7 h-7 bg-ink/40 backdrop-blur-sm rounded-full flex items-center justify-center text-white hover:bg-ink/60 transition-colors"
-                    >
-                      <X size={14} />
-                    </button>
+                      <button
+                        onClick={closePanel}
+                        className="w-7 h-7 bg-ink/40 backdrop-blur-sm rounded-full flex items-center justify-center text-white hover:bg-ink/60 transition-colors"
+                      >
+                        <X size={14} />
+                      </button>
+                    </div>
                   </div>
-                </div>
+                  {/* Thumbnail strip */}
+                  {selected.photoUrls.length > 1 && (
+                    <div className="flex gap-1.5 overflow-x-auto px-3 py-2 bg-surface scrollbar-none">
+                      {selected.photoUrls.map((url, i) => (
+                        <button
+                          key={url + i}
+                          onClick={() => setGalleryIdx(i)}
+                          className={cn(
+                            'flex-shrink-0 w-14 h-14 rounded-lg overflow-hidden transition-all duration-150',
+                            i === galleryIdx ? 'ring-2 ring-brand-400 ring-offset-1 ring-offset-surface' : 'opacity-70 hover:opacity-100',
+                          )}
+                        >
+                          <img src={url} alt="" className="w-full h-full object-cover" loading="lazy" />
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </>
               ) : (
                 <div className="flex items-center justify-between px-4 pt-4 pb-2">
                   <div className={cn('w-10 h-10 rounded-xl flex items-center justify-center', CATEGORY_CONFIG[selected.category].bg)}>
                     {(() => { const Icon = CATEGORY_CONFIG[selected.category].icon; return <Icon size={18} className={CATEGORY_CONFIG[selected.category].text} /> })()}
                   </div>
                   <div className="flex items-center gap-1">
+                    {!selected.saved && (
+                      <button
+                        onClick={handleWishlist}
+                        disabled={wishing}
+                        title={wished ? 'Guardado en lista de deseos' : 'Guardar en lista de deseos'}
+                        className={cn(
+                          'w-7 h-7 rounded-full flex items-center justify-center transition-colors',
+                          wished ? 'text-brand-400 bg-brand-50' : 'text-ink-faint hover:text-brand-400 hover:bg-brand-50',
+                        )}
+                      >
+                        {wishing
+                          ? <span className="w-3 h-3 rounded-full border-2 border-brand-400/30 border-t-brand-400 animate-spin" />
+                          : <Heart size={14} className={cn(wished && 'fill-brand-400')} />
+                        }
+                      </button>
+                    )}
                     <button
-                      onClick={handleWishlist}
-                      disabled={wishing}
-                      title={wished ? 'Guardado en lista de deseos' : 'Guardar en lista de deseos'}
-                      className={cn(
-                        'w-7 h-7 rounded-full flex items-center justify-center transition-colors',
-                        wished ? 'text-brand-400 bg-brand-50' : 'text-ink-faint hover:text-brand-400 hover:bg-brand-50',
-                      )}
-                    >
-                      {wishing
-                        ? <span className="w-3 h-3 rounded-full border-2 border-brand-400/30 border-t-brand-400 animate-spin" />
-                        : <Heart size={14} className={cn(wished && 'fill-brand-400')} />
-                      }
-                    </button>
-                    <button
-                      onClick={() => setSelected(null)}
+                      onClick={closePanel}
                       className="p-1.5 text-ink-faint hover:text-ink rounded-lg transition-colors"
                     >
                       <X size={16} />
@@ -603,7 +696,15 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
               {/* Name + address */}
               <h3 className="font-display font-semibold text-ink text-base leading-snug">{selected.name}</h3>
               {selected.address && (
-                <p className="text-xs text-ink-faint mt-0.5 mb-3 line-clamp-2">{selected.address}</p>
+                <p className="text-xs text-ink-faint mt-0.5 mb-1.5 line-clamp-2">{selected.address}</p>
+              )}
+
+              {/* Today's hours */}
+              {selected.todayHours && (
+                <p className="flex items-center gap-1.5 text-xs text-ink-muted mb-3">
+                  <Clock size={12} className="text-ink-faint flex-shrink-0" />
+                  <span>{selected.todayHours}</span>
+                </p>
               )}
 
               {/* Description */}
@@ -654,36 +755,48 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
                 )}
               </div>
 
-              {/* Divider */}
-              <div className="border-t border-ink/[0.06] pt-3">
-                <p className="text-[11px] font-medium text-ink-faint mb-2">Añadir al itinerario</p>
-                <div className="flex flex-col gap-2">
-                  <div className="relative">
-                    <select
-                      value={selectedDayId}
-                      onChange={e => setSelectedDayId(e.target.value)}
-                      className="w-full appearance-none pl-3 pr-8 py-2.5 text-[13px] bg-surface-subtle border border-ink/[0.10] rounded-xl text-ink focus:outline-none focus:ring-2 focus:ring-brand-400/30 hover:border-ink/[0.18] transition-colors"
-                    >
-                      {days.map((day, i) => (
-                        <option key={day.id} value={day.id}>
-                          Día {i + 1}{day.date ? ` · ${new Date(day.date + 'T00:00:00').toLocaleDateString('es-ES', { weekday: 'short', day: 'numeric', month: 'short' })}` : ''}
-                        </option>
-                      ))}
-                    </select>
-                    <ChevronDown size={14} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-ink-faint pointer-events-none" />
-                  </div>
+              {/* Action — saved place: directions · external POI: add to itinerary */}
+              {selected.saved ? (
+                <div className="border-t border-ink/[0.06] pt-3">
                   <button
-                    onClick={handleAdd}
-                    disabled={adding}
-                    className="w-full flex items-center justify-center gap-1.5 px-4 py-2.5 bg-brand-400 text-white text-[13px] font-semibold rounded-xl shadow-sm hover:bg-brand-500 disabled:opacity-60 transition-colors"
+                    onClick={() => { if (selected.savedPlaceId) setDirectionsDestId(selected.savedPlaceId); setSelected(null) }}
+                    className="w-full flex items-center justify-center gap-1.5 px-4 py-2.5 bg-brand-400 text-white text-[13px] font-semibold rounded-xl shadow-sm hover:bg-brand-500 transition-colors"
                   >
-                    {adding
-                      ? <><span className="w-3.5 h-3.5 rounded-full border-2 border-white/30 border-t-white animate-spin" />Añadiendo…</>
-                      : <><Plus size={14} />Añadir al viaje</>
-                    }
+                    <Navigation size={14} />
+                    Cómo llegar
                   </button>
                 </div>
-              </div>
+              ) : (
+                <div className="border-t border-ink/[0.06] pt-3">
+                  <p className="text-[11px] font-medium text-ink-faint mb-2">Añadir al itinerario</p>
+                  <div className="flex flex-col gap-2">
+                    <div className="relative">
+                      <select
+                        value={selectedDayId}
+                        onChange={e => setSelectedDayId(e.target.value)}
+                        className="w-full appearance-none pl-3 pr-8 py-2.5 text-[13px] bg-surface-subtle border border-ink/[0.10] rounded-xl text-ink focus:outline-none focus:ring-2 focus:ring-brand-400/30 hover:border-ink/[0.18] transition-colors"
+                      >
+                        {days.map((day, i) => (
+                          <option key={day.id} value={day.id}>
+                            Día {i + 1}{day.date ? ` · ${new Date(day.date + 'T00:00:00').toLocaleDateString('es-ES', { weekday: 'short', day: 'numeric', month: 'short' })}` : ''}
+                          </option>
+                        ))}
+                      </select>
+                      <ChevronDown size={14} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-ink-faint pointer-events-none" />
+                    </div>
+                    <button
+                      onClick={handleAdd}
+                      disabled={adding}
+                      className="w-full flex items-center justify-center gap-1.5 px-4 py-2.5 bg-brand-400 text-white text-[13px] font-semibold rounded-xl shadow-sm hover:bg-brand-500 disabled:opacity-60 transition-colors"
+                    >
+                      {adding
+                        ? <><span className="w-3.5 h-3.5 rounded-full border-2 border-white/30 border-t-white animate-spin" />Añadiendo…</>
+                        : <><Plus size={14} />Añadir al viaje</>
+                      }
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           </motion.div>
         )}
@@ -716,7 +829,7 @@ function PlaceSearchInput({ onSelect }: { onSelect: (p: SelectedPlace | null) =>
         lng:           place.geometry.location.lng(),
         types:         place.types ?? [],
         category:      categoryFromGoogleTypes(place.types ?? []),
-        photoUrl: null, rating: null, ratingCount: null,
+        photoUrl: null, photoUrls: [], rating: null, ratingCount: null,
         description: null, phone: null, website: null, googleMapsUrl: null,
       })
       setValue(place.name ?? '')
@@ -863,7 +976,7 @@ function DayRouteLayer({ dayIndex, places, segmentModes, onDurationsComputed, on
           : <RoutePolyline    key={i} path={seg.path} color={color} />
       )}
       {ordered.map((place, i) => (
-        <NumberedMarker key={place.id} place={place} index={i + 1} selected={place.id === selectedPlaceId} onClick={onPlaceClick} />
+        <NumberedMarker key={place.id} place={place} index={i + 1} color={color} selected={place.id === selectedPlaceId} onClick={onPlaceClick} />
       ))}
     </>
   )
@@ -906,7 +1019,7 @@ function FallbackPolyline({ path, color }: { path: google.maps.LatLngLiteral[]; 
   return null
 }
 
-function NumberedMarker({ place, index, selected, onClick }: { place: Place; index: number; selected?: boolean; onClick?: (place: Place) => void }) {
+function NumberedMarker({ place, index, color, selected, onClick }: { place: Place; index: number; color: string; selected?: boolean; onClick?: (place: Place) => void }) {
   const map     = useMap()
   const mapsLib = useMapsLibrary('marker')
   // Keep a fresh reference to onClick + place inside a ref so the effect can
@@ -927,7 +1040,7 @@ function NumberedMarker({ place, index, selected, onClick }: { place: Place; ind
   useEffect(() => {
     if (!map || !mapsLib || lat == null || lng == null) return
     ensurePinStyles()
-    const el = createPlacePinElement({ category, orderNumber: index, selected })
+    const el = createPlacePinElement({ category, orderNumber: index, selected, color })
     const marker = new mapsLib.AdvancedMarkerElement({
       map,
       position: { lat, lng },
@@ -938,7 +1051,7 @@ function NumberedMarker({ place, index, selected, onClick }: { place: Place; ind
     })
     const listener = marker.addListener('click', () => onClickRef.current?.(placeRef.current))
     return () => { listener.remove(); marker.map = null }
-  }, [map, mapsLib, lat, lng, category, title, index, selected])
+  }, [map, mapsLib, lat, lng, category, title, index, selected, color])
   return null
 }
 

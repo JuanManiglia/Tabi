@@ -31,7 +31,7 @@ const fmtDuration = (min: number) =>
     : `${min} min`
 
 export function PlaceItem({
-  place, tripId, overlay, orderNumber,
+  place, tripId, overlay, orderNumber, dayColor,
   onFocus, onDelete, onExpenseChange,
 }: PlaceItemProps) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: place.id })
@@ -52,6 +52,9 @@ export function PlaceItem({
   const config      = CATEGORY_CONFIG[place.category]
   const Icon        = config.icon
   const dotColor    = config.dot
+  // Numbered badge is colour-coded by day (same within a day, distinct between
+  // days). Category is still legible via the coloured label + photo.
+  const badgeColor  = dayColor ?? dotColor
 
   const handleDelete = async () => {
     try { await deletePlace(place.id, tripId); onDelete?.(place.id) }
@@ -99,10 +102,10 @@ export function PlaceItem({
       className={cn('flex items-stretch gap-3 group', isDragging && !overlay && 'opacity-40')}
     >
       {/* Numbered category badge (sits on timeline rail) */}
-      <div className="flex-shrink-0 pt-2.5">
+      <div className="flex-shrink-0 pt-3">
         <div
           className="relative z-10 w-10 h-10 rounded-full flex items-center justify-center ring-[3px] ring-surface shadow-sm"
-          style={{ background: dotColor }}
+          style={{ background: badgeColor }}
         >
           {orderNumber != null ? (
             <span className="text-[14px] font-bold text-white leading-none tabular-nums">{orderNumber}</span>
@@ -112,14 +115,17 @@ export function PlaceItem({
         </div>
       </div>
 
-      {/* Row body */}
+      {/* Row body — a defined card with a full-height photo flush right */}
       <div className={cn(
-        'flex-1 min-w-0 py-3 flex items-stretch gap-3 border-b border-ink/[0.06]',
-        overlay && 'bg-surface rounded-2xl px-3 border border-ink/[0.10] shadow-modal rotate-1 cursor-grabbing',
+        'flex-1 min-w-0 my-1.5 flex items-stretch rounded-2xl overflow-hidden',
+        'bg-surface-muted border border-ink/[0.06] transition-shadow duration-200',
+        overlay
+          ? 'shadow-modal rotate-1 cursor-grabbing'
+          : 'shadow-[0_1px_2px_rgba(26,23,20,0.04)] group-hover:shadow-card-hover',
       )}>
 
         {/* Content */}
-        <div className="flex-1 min-w-0 flex flex-col gap-1 py-0.5">
+        <div className="flex-1 min-w-0 flex flex-col gap-1 py-3 pl-3.5 pr-3">
 
           {/* Title + actions */}
           <div className="flex items-start justify-between gap-2">
@@ -235,26 +241,26 @@ export function PlaceItem({
           )}
         </div>
 
-        {/* Large landscape photo on the right */}
+        {/* Full-height photo flush to the card's right edge */}
         <button
           type="button"
           onClick={() => !overlay && onFocus?.(place)}
-          className="flex-shrink-0 w-[104px] aspect-[4/3] rounded-xl overflow-hidden bg-surface-subtle self-start mt-0.5 transition-[transform] duration-200 active:scale-[0.98]"
-          aria-label={place.photo_url ? 'Ver en el mapa' : undefined}
+          className="flex-shrink-0 w-[116px] self-stretch min-h-[84px] overflow-hidden bg-surface-subtle group/photo relative"
+          aria-label={place.photo_url ? 'Ver detalles' : undefined}
         >
           {place.photo_url ? (
             <img
               src={place.photo_url}
               alt={place.title}
-              className="w-full h-full object-cover"
+              className="w-full h-full object-cover transition-transform duration-[400ms] ease-[cubic-bezier(0.4,0,0.2,1)] group-hover/photo:scale-105"
               loading="lazy"
             />
           ) : (
             <div
               className="w-full h-full flex items-center justify-center"
-              style={{ background: `${dotColor}18` }}
+              style={{ background: `${dotColor}14` }}
             >
-              <Icon size={28} style={{ color: dotColor }} strokeWidth={1.8} />
+              <Icon size={26} style={{ color: dotColor }} strokeWidth={1.7} />
             </div>
           )}
         </button>

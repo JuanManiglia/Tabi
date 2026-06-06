@@ -8,13 +8,17 @@ interface CreatePinOptions {
   category: PlaceCategory
   orderNumber?: number
   selected?: boolean
+  /** Body color override. Defaults to the category color; pass the day color
+   *  to colour-code pins by day (Wanderlog-style) while keeping the category
+   *  icon inside for at-a-glance type. */
+  color?: string
 }
 
 /** Premium teardrop pin: gradient body, inner highlight, soft drop shadow. */
-export function createPlacePinElement({ category, orderNumber, selected }: CreatePinOptions): HTMLElement {
+export function createPlacePinElement({ category, orderNumber, selected, color: colorOverride }: CreatePinOptions): HTMLElement {
   const cfg     = CATEGORY_CONFIG[category]
   const Icon    = cfg.icon
-  const color   = cfg.dot
+  const color   = colorOverride ?? cfg.dot
   const colorDark = darken(color, 0.22) // bottom of gradient
   const iconSvg = renderToStaticMarkup(createElement(Icon, { size: 16, color: 'white', strokeWidth: 2.4 }))
 
