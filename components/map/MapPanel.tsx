@@ -656,30 +656,30 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
 
               {/* Divider */}
               <div className="border-t border-ink/[0.06] pt-3">
-                <p className="text-xs font-medium text-ink-faint mb-2">Añadir al itinerario</p>
-                <div className="flex items-center gap-2">
-                  <div className="relative flex-1">
+                <p className="text-[11px] font-medium text-ink-faint mb-2">Añadir al itinerario</p>
+                <div className="flex flex-col gap-2">
+                  <div className="relative">
                     <select
                       value={selectedDayId}
                       onChange={e => setSelectedDayId(e.target.value)}
-                      className="w-full appearance-none pl-3 pr-7 py-2 text-xs bg-surface-subtle border border-ink/10 rounded-xl text-ink focus:outline-none focus:ring-2 focus:ring-brand-400/30"
+                      className="w-full appearance-none pl-3 pr-8 py-2.5 text-[13px] bg-surface-subtle border border-ink/[0.10] rounded-xl text-ink focus:outline-none focus:ring-2 focus:ring-brand-400/30 hover:border-ink/[0.18] transition-colors"
                     >
                       {days.map((day, i) => (
                         <option key={day.id} value={day.id}>
-                          Día {i + 1}{day.date ? ` · ${new Date(day.date + 'T00:00:00').toLocaleDateString('es-ES', { day: 'numeric', month: 'short' })}` : ''}
+                          Día {i + 1}{day.date ? ` · ${new Date(day.date + 'T00:00:00').toLocaleDateString('es-ES', { weekday: 'short', day: 'numeric', month: 'short' })}` : ''}
                         </option>
                       ))}
                     </select>
-                    <ChevronDown size={12} className="absolute right-2 top-1/2 -translate-y-1/2 text-ink-faint pointer-events-none" />
+                    <ChevronDown size={14} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-ink-faint pointer-events-none" />
                   </div>
                   <button
                     onClick={handleAdd}
                     disabled={adding}
-                    className="flex items-center gap-1 px-3 py-2 bg-brand-400 text-white text-xs font-semibold rounded-xl shadow-floating hover:bg-brand-500 disabled:opacity-60 transition-colors flex-shrink-0"
+                    className="w-full flex items-center justify-center gap-1.5 px-4 py-2.5 bg-brand-400 text-white text-[13px] font-semibold rounded-xl shadow-sm hover:bg-brand-500 disabled:opacity-60 transition-colors"
                   >
                     {adding
-                      ? <span className="w-3.5 h-3.5 rounded-full border-2 border-white/30 border-t-white animate-spin" />
-                      : <><Plus size={13} />Añadir</>
+                      ? <><span className="w-3.5 h-3.5 rounded-full border-2 border-white/30 border-t-white animate-spin" />Añadiendo…</>
+                      : <><Plus size={14} />Añadir al viaje</>
                     }
                   </button>
                 </div>

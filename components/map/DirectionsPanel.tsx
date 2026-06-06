@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { AnimatePresence, motion } from 'framer-motion'
-import { X, MapPin, Locate, Loader2, ExternalLink } from 'lucide-react'
+import { X, MapPin, Locate, Loader2, ExternalLink, ChevronDown, ChevronUp } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { type Place } from '@/lib/trips/places'
@@ -53,7 +53,10 @@ export function DirectionsPanel({ destination, previousPlace, userLocation, defa
   const [result,  setResult]        = useState<RouteResult | null>(null)
   const [error,   setError]         = useState<string | null>(null)
   const [mounted, setMounted]       = useState(false)
+  const [collapsed, setCollapsed]   = useState(false)
   useEffect(() => { setMounted(true) }, [])
+  // Collapse again every time the destination changes (fresh route = show summary)
+  useEffect(() => { setCollapsed(false) }, [destination?.id])
 
   // Bucket coordinates to ~110m precision so GPS watchPosition's per-second
   // jitter does not re-fire the compute effect forever ("refresca cada
@@ -101,7 +104,15 @@ export function DirectionsPanel({ destination, previousPlace, userLocation, defa
         const r = await computeRoute(origin, dest, mode)
         if (cancelled) return
         setResult(r)
-        if (!r) setError('No se encontró ruta')
+        if (!r) {
+          setError(
+            mode === 'TRANSIT'
+              ? 'No hay transporte público entre estos puntos. Probá otro modo o abrí en Google Maps.'
+            : mode === 'BICYCLING'
+              ? 'No se encontró ruta en bici. Probá a pie.'
+            : 'No se encontró ruta'
+          )
+        }
         onRouteComputed(r, origin, mode)
       } catch {
         if (cancelled) return
@@ -137,6 +148,14 @@ export function DirectionsPanel({ destination, previousPlace, userLocation, defa
                 <p className="text-[14px] font-semibold text-ink leading-tight truncate">{destination.title}</p>
               </div>
               <button
+                onClick={() => setCollapsed(c => !c)}
+                aria-label={collapsed ? 'Expandir' : 'Contraer'}
+                title={collapsed ? 'Ver detalles' : 'Contraer para ver el mapa'}
+                className="flex-shrink-0 p-1 rounded-md text-ink-faint hover:text-ink hover:bg-ink/[0.06] transition-colors"
+              >
+                {collapsed ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
+              </button>
+              <button
                 onClick={onClose}
                 aria-label="Cerrar"
                 className="flex-shrink-0 p-1 rounded-md text-ink-faint hover:text-ink hover:bg-ink/[0.06] transition-colors"
@@ -145,6 +164,32 @@ export function DirectionsPanel({ destination, previousPlace, userLocation, defa
               </button>
             </div>
 
+            {/* Collapsed summary — keep map visible while still showing what mode + duration */}
+            {collapsed && (
+              <div className="px-3 py-2.5 flex items-center justify-between gap-2">
+                <p className="text-[12px] text-ink-muted leading-tight">
+                  {result ? (
+                    <>
+                      <span className="font-display text-[16px] font-semibold text-ink tabular-nums">{fmtDur(result.durationMin)}</span>
+                      <span className="ml-1.5">en {TRAVEL_MODE_CONFIG.find(c => c.id === mode)?.shortLabel.toLowerCase()}</span>
+                    </>
+                  ) : loading ? 'Calculando…' : 'Sin ruta'}
+                </p>
+                {destination && (
+                  <a
+                    href={buildGoogleMapsUrl(destination, mode, originType === 'gps' ? null : previousPlace)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium text-ink-muted hover:text-ink bg-ink/[0.04] hover:bg-ink/[0.08] transition-colors"
+                  >
+                    <ExternalLink size={11} />
+                    Maps
+                  </a>
+                )}
+              </div>
+            )}
+
+            {!collapsed && <>
             {/* Origin selector */}
             <div className="flex items-center gap-1 p-2 border-b border-ink/[0.06]">
               <button
@@ -280,6 +325,7 @@ export function DirectionsPanel({ destination, previousPlace, userLocation, defa
                 </div>
               )}
             </div>
+            </>}
           </motion.div>
         </div>
       )}

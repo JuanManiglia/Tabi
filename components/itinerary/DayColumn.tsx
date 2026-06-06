@@ -45,6 +45,7 @@ export function DayColumn({
 }: Props) {
   const dayColor   = DAY_COLORS[dayIndex % DAY_COLORS.length]
   const [collapsed, setCollapsed] = useState(false)
+  const [insertAfterId, setInsertAfterId] = useState<string | null>(null)
   const { setNodeRef, isOver }    = useDroppable({ id: day.id })
   const stayForDay    = getStayForDay(accommodations ?? [], day.date)
   const checkInDay    = getCheckInForDay(accommodations ?? [], day.date)
@@ -204,7 +205,7 @@ export function DayColumn({
                 const segKey    = prevPlace ? `${prevPlace.id}-${place.id}` : null
                 return (
                   <Fragment key={place.id}>
-                    {segKey && (
+                    {segKey && insertAfterId !== prevPlace.id && (
                       <SegmentConnector
                         mode={segmentModes[segKey] ?? 'WALKING'}
                         durationMin={segmentDurations[segKey] ?? null}
@@ -215,7 +216,30 @@ export function DayColumn({
                         tripId={tripId}
                         accent={dayColor}
                         onRouteFocus={() => onPlaceFocus?.(place)}
+                        onInsertHere={() => setInsertAfterId(prevPlace.id)}
                       />
+                    )}
+                    {segKey && insertAfterId === prevPlace.id && (
+                      <div className="pl-[52px] py-2">
+                        <AddPlaceInline
+                          tripId={tripId}
+                          dayId={day.id}
+                          maxSortOrder={(prevPlace.sort_order + place.sort_order) / 2 - 1}
+                          autoFocus
+                          onAdded={p => {
+                            setInsertAfterId(null)
+                            onPlaceAdded(day.id, {
+                              id: p.id, trip_id: tripId, trip_day_id: day.id,
+                              title: p.title, category: p.category as PlaceCategory,
+                              notes: null, address: null, start_time: null, end_time: null,
+                              duration_min: null, cost: null, is_shared: false, split_count: 1,
+                              segment_note: null, lat: null, lng: null, google_place_id: null,
+                              photo_url: null, sort_order: p.sort_order,
+                            })
+                          }}
+                          onCancel={() => setInsertAfterId(null)}
+                        />
+                      </div>
                     )}
                     <PlaceItem
                       place={place}

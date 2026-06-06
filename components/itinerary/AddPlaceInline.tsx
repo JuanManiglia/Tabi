@@ -12,10 +12,13 @@ interface Props {
   dayId: string
   maxSortOrder: number
   onAdded: (place: { id: string; title: string; category: PlaceCategory; sort_order: number }) => void
+  /** When true the form is open from mount, used by the "+ insertar" affordance in SegmentConnector */
+  autoFocus?: boolean
+  onCancel?: () => void
 }
 
-export function AddPlaceInline({ tripId, dayId, maxSortOrder, onAdded }: Props) {
-  const [open, setOpen] = useState(false)
+export function AddPlaceInline({ tripId, dayId, maxSortOrder, onAdded, autoFocus, onCancel }: Props) {
+  const [open, setOpen] = useState(autoFocus ?? false)
   const [title, setTitle] = useState('')
   const [category, setCategory] = useState<PlaceCategory>('attraction')
   const [loading, setLoading] = useState(false)
@@ -83,7 +86,7 @@ export function AddPlaceInline({ tripId, dayId, maxSortOrder, onAdded }: Props) 
           onChange={e => setTitle(e.target.value)}
           onKeyDown={e => {
             if (e.key === 'Enter') { e.preventDefault(); handleSubmit() }
-            if (e.key === 'Escape') { setOpen(false); setTitle('') }
+            if (e.key === 'Escape') { setOpen(false); setTitle(''); onCancel?.() }
           }}
           placeholder="Nombre de la actividad…"
           className="flex-1 px-3 py-2 text-sm bg-surface border border-ink/10 rounded-lg text-ink placeholder:text-ink-faint focus:outline-none focus:ring-2 focus:ring-brand-400/30 focus:border-brand-400 transition-colors"
@@ -100,7 +103,7 @@ export function AddPlaceInline({ tripId, dayId, maxSortOrder, onAdded }: Props) 
           )}
         </button>
         <button
-          onClick={() => { setOpen(false); setTitle('') }}
+          onClick={() => { setOpen(false); setTitle(''); onCancel?.() }}
           className="p-2 text-ink-faint hover:text-ink rounded-lg hover:bg-surface-subtle transition-colors"
           aria-label="Cancelar"
         >

@@ -17,6 +17,7 @@ interface Props {
   tripId?: string
   accent?: string
   onRouteFocus?: () => void
+  onInsertHere?: () => void
 }
 
 const MODE_VERB: Record<TravelMode, string> = {
@@ -26,7 +27,7 @@ const MODE_VERB: Record<TravelMode, string> = {
   BICYCLING: 'en bici',
 }
 
-export function SegmentConnector({ mode, durationMin, transitSteps, onModeChange, note, toPlaceId, tripId, onRouteFocus }: Props) {
+export function SegmentConnector({ mode, durationMin, transitSteps, onModeChange, note, toPlaceId, tripId, onRouteFocus, onInsertHere }: Props) {
   const [editing,    setEditing]    = useState(false)
   const [noteValue,  setNoteValue]  = useState(note ?? '')
   const [saving,     setSaving]     = useState(false)
@@ -76,6 +77,19 @@ export function SegmentConnector({ mode, durationMin, transitSteps, onModeChange
               className="text-brand-400/70 hover:text-brand-400 transition-colors"
             >
               Ver ruta
+            </button>
+          </>
+        )}
+
+        {onInsertHere && (
+          <>
+            <span className="text-ink-faint/30">·</span>
+            <button
+              onClick={onInsertHere}
+              className="inline-flex items-center gap-0.5 text-ink-muted hover:text-brand-400 transition-colors font-medium"
+              title="Añadir un lugar entre estos dos"
+            >
+              + insertar
             </button>
           </>
         )}
