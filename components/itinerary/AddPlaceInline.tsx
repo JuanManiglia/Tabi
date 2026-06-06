@@ -1,6 +1,6 @@
 'use client'
 import { useState, useRef, useEffect } from 'react'
-import { Plus, X } from 'lucide-react'
+import { Plus, X, Search } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { type PlaceCategory } from '@/lib/trips/places'
@@ -78,23 +78,37 @@ export function AddPlaceInline({ tripId, dayId, maxSortOrder, onAdded, autoFocus
       </div>
 
       {/* Title input */}
-      <div className="flex gap-2">
-        <input
-          ref={inputRef}
-          type="text"
-          value={title}
-          onChange={e => setTitle(e.target.value)}
-          onKeyDown={e => {
-            if (e.key === 'Enter') { e.preventDefault(); handleSubmit() }
-            if (e.key === 'Escape') { setOpen(false); setTitle(''); onCancel?.() }
-          }}
-          placeholder="Nombre de la actividad…"
-          className="flex-1 px-3 py-2 text-sm bg-surface border border-ink/10 rounded-lg text-ink placeholder:text-ink-faint focus:outline-none focus:ring-2 focus:ring-brand-400/30 focus:border-brand-400 transition-colors"
-        />
+      <div className="flex gap-1.5">
+        <div className="relative flex-1">
+          <input
+            ref={inputRef}
+            type="text"
+            value={title}
+            onChange={e => setTitle(e.target.value)}
+            onKeyDown={e => {
+              if (e.key === 'Enter') { e.preventDefault(); handleSubmit() }
+              if (e.key === 'Escape') { setOpen(false); setTitle(''); onCancel?.() }
+            }}
+            placeholder="Nombre o pega un enlace…"
+            className="w-full pl-3 pr-9 py-2 text-sm bg-surface border border-ink/10 rounded-lg text-ink placeholder:text-ink-faint focus:outline-none focus:ring-2 focus:ring-brand-400/30 focus:border-brand-400 transition-colors"
+          />
+          {title.trim().length >= 2 && (
+            <a
+              href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(title.trim())}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              title="Buscar en Google Maps"
+              className="absolute right-1 top-1/2 -translate-y-1/2 p-1.5 rounded-md text-ink-faint hover:text-brand-400 hover:bg-brand-50 transition-colors"
+            >
+              <Search size={13} />
+            </a>
+          )}
+        </div>
         <button
           onClick={handleSubmit}
           disabled={!title.trim() || loading}
-          className="px-3 py-2 bg-brand-400 text-white text-sm font-medium rounded-lg hover:bg-brand-500 disabled:opacity-40 transition-colors"
+          className="px-3 py-2 bg-brand-400 text-white text-sm font-semibold rounded-lg hover:bg-brand-500 disabled:opacity-40 transition-colors"
+          aria-label="Añadir"
         >
           {loading ? (
             <span className="w-4 h-4 block rounded-full border-2 border-white/30 border-t-white animate-spin" />
@@ -104,12 +118,16 @@ export function AddPlaceInline({ tripId, dayId, maxSortOrder, onAdded, autoFocus
         </button>
         <button
           onClick={() => { setOpen(false); setTitle(''); onCancel?.() }}
-          className="p-2 text-ink-faint hover:text-ink rounded-lg hover:bg-surface-subtle transition-colors"
-          aria-label="Cancelar"
+          className="px-2 py-2 text-ink-faint hover:text-red-500 rounded-lg bg-surface border border-ink/10 hover:border-red-200 hover:bg-red-50 transition-colors"
+          aria-label="Descartar"
+          title="Descartar"
         >
           <X size={16} />
         </button>
       </div>
+      <p className="text-[10.5px] text-ink-faint">
+        Tip: escribe y tap <Search size={9} className="inline -mt-0.5" /> para confirmar el lugar exacto en Google Maps.
+      </p>
     </div>
   )
 }

@@ -98,7 +98,7 @@ export function TripDetailView({ trip, itinerary, initialStays, initialWishlist,
   const handleMobilePlaceAdded = useCallback((dayId: string, place: Place) => {
     setItems(prev => ({
       ...prev,
-      [dayId]: [...(prev[dayId] ?? []), place],
+      [dayId]: [...(prev[dayId] ?? []), place].sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0)),
     }))
   }, [])
 
@@ -259,7 +259,13 @@ function ItineraryTab({ trip, itinerary, items, setItems, onExpenseChange, accom
   const allPlaces = useMemo(() => daysForMap.flatMap(d => d.places), [daysForMap])
 
   const handlePlaceAdded = useCallback((dayId: string, place: Place) => {
-    setItems(prev => ({ ...prev, [dayId]: [...(prev[dayId] ?? []), place] }))
+    // Re-sort by sort_order so "+ insertar" between two places shows up at the
+    // right position right away (otherwise the new place appears at the end
+    // until the user refreshes).
+    setItems(prev => ({
+      ...prev,
+      [dayId]: [...(prev[dayId] ?? []), place].sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0)),
+    }))
   }, [setItems])
 
   const defaultCenter = useMemo(() => {

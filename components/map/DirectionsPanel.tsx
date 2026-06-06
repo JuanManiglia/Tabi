@@ -107,9 +107,9 @@ export function DirectionsPanel({ destination, previousPlace, userLocation, defa
         if (!r) {
           setError(
             mode === 'TRANSIT'
-              ? 'No hay transporte público entre estos puntos. Probá otro modo o abrí en Google Maps.'
+              ? 'No hay transporte público entre estos puntos según Google Directions. Intenta abrirlo en Google Maps que usa más fuentes de datos.'
             : mode === 'BICYCLING'
-              ? 'No se encontró ruta en bici. Probá a pie.'
+              ? 'No se encontró ruta en bici. Intenta a pie.'
             : 'No se encontró ruta'
           )
         }
