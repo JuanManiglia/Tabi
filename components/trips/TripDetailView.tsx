@@ -22,6 +22,7 @@ import { MapPanel } from '@/components/map/MapPanel'
 import { MobileMapDaySheet } from '@/components/map/MobileMapDaySheet'
 import { type TravelMode } from '@/lib/trips/routes'
 import { type DirectionStep } from '@/app/actions/routes'
+import { useIsDesktop } from '@/lib/hooks/useIsDesktop'
 import { CurrencyContext } from '@/lib/context/CurrencyContext'
 import { CollaboratorsSection } from './CollaboratorsSection'
 import { cn } from '@/lib/utils'
@@ -232,6 +233,7 @@ interface ItineraryTabProps {
 }
 
 function ItineraryTab({ trip, itinerary, items, setItems, onExpenseChange, accommodations, wishlistPlaces, onWishlistAdd, isLive, focusRequest, onPlaceFocus }: ItineraryTabProps) {
+  const isDesktop = useIsDesktop()
   const [segmentModes,     setSegmentModes]     = useState<Record<string, TravelMode>>({})
   const [segmentDurations, setSegmentDurations] = useState<Record<string, number | null>>({})
   const [segmentTransit,   setSegmentTransit]   = useState<Record<string, DirectionStep[]>>({})
@@ -304,22 +306,26 @@ function ItineraryTab({ trip, itinerary, items, setItems, onExpenseChange, accom
         />
       </div>
 
-      {/* Map — sticky, fills remaining space */}
-      <div className="hidden md:block flex-1 min-w-0 sticky top-0 h-screen -mt-[var(--hero-h,0px)]">
-        <MapPanel
-          tripId={trip.id}
-          days={daysForMap}
-          places={allPlaces}
-          defaultCenter={defaultCenter}
-          onPlaceAdded={handlePlaceAdded}
-          focusRequest={focusRequest}
-          segmentModes={segmentModes}
-          onDurationsComputed={handleDurationsComputed}
-          onTransitStepsComputed={handleTransitStepsComputed}
-          wishlistPlaces={wishlistPlaces}
-          onWishlistAdd={onWishlistAdd}
-        />
-      </div>
+      {/* Map — desktop only. On mobile the user has the dedicated Mapa tab; mounting
+            it here too would leave portaled overlays (PlaceInfoCard, DirectionsPanel)
+            stuck on screen even when this column is CSS-hidden. */}
+      {isDesktop && (
+        <div className="hidden md:block flex-1 min-w-0 sticky top-0 h-screen -mt-[var(--hero-h,0px)]">
+          <MapPanel
+            tripId={trip.id}
+            days={daysForMap}
+            places={allPlaces}
+            defaultCenter={defaultCenter}
+            onPlaceAdded={handlePlaceAdded}
+            focusRequest={focusRequest}
+            segmentModes={segmentModes}
+            onDurationsComputed={handleDurationsComputed}
+            onTransitStepsComputed={handleTransitStepsComputed}
+            wishlistPlaces={wishlistPlaces}
+            onWishlistAdd={onWishlistAdd}
+          />
+        </div>
+      )}
     </div>
   )
 }

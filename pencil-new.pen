@@ -12,6 +12,467 @@
       "height": 600,
       "fill": "#FFFFFF",
       "layout": "none"
+    },
+    {
+      "type": "frame",
+      "id": "TStSY",
+      "x": 960,
+      "y": 0,
+      "name": "Tabi · App Screens · Mobile + Web",
+      "clip": true,
+      "width": 3880,
+      "height": 2520,
+      "fill": "#0F0D0B",
+      "layout": "vertical",
+      "gap": 48,
+      "padding": 80,
+      "children": [
+        {
+          "type": "frame",
+          "id": "c5BrfR",
+          "name": "Header",
+          "width": "fill_container",
+          "layout": "vertical",
+          "gap": 10,
+          "children": [
+            {
+              "type": "text",
+              "id": "lGuOk",
+              "name": "Eyebrow",
+              "fill": "#FF6B6B",
+              "content": "TABI  ·  APP SCREENS",
+              "fontFamily": "Inter",
+              "fontSize": 13,
+              "fontWeight": "500",
+              "letterSpacing": 0.16
+            },
+            {
+              "type": "text",
+              "id": "gq5AY",
+              "name": "Title",
+              "fill": "#F2EDE9",
+              "content": "Trip planner — mobile + web",
+              "fontFamily": "Playfair Display",
+              "fontSize": 42,
+              "fontWeight": "600"
+            },
+            {
+              "type": "text",
+              "id": "lG02t",
+              "name": "Sub",
+              "fill": "#A89E94",
+              "textGrowth": "fixed-width",
+              "width": 1600,
+              "content": "Dark mode warm charcoal · acento coral #FF6B6B · estructura Wanderlog (itinerario día a día, mapa, presupuesto, deseos) · diseño premium real, no marketing mock",
+              "fontFamily": "Inter",
+              "fontSize": 14,
+              "fontWeight": "normal"
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "id": "yjkD1",
+          "name": "MobileSectionLabel",
+          "fill": "#6C625A",
+          "content": "MOBILE  ·  ANDROID  ·  PIXEL MOCKUP",
+          "fontFamily": "Inter",
+          "fontSize": 11,
+          "fontWeight": "600",
+          "letterSpacing": 0.2
+        },
+        {
+          "type": "frame",
+          "id": "gM9Jy",
+          "name": "Mobile Row",
+          "width": "fill_container",
+          "gap": 60,
+          "justifyContent": "center",
+          "children": [
+            {
+              "type": "frame",
+              "id": "NxarG",
+              "name": "M Slot 01",
+              "width": 540,
+              "layout": "vertical",
+              "gap": 12,
+              "children": [
+                {
+                  "type": "text",
+                  "id": "r264LB",
+                  "name": "N",
+                  "fill": "#FF6B6B",
+                  "content": "M·01",
+                  "fontFamily": "Inter",
+                  "fontSize": 11,
+                  "fontWeight": "600",
+                  "letterSpacing": 0.14
+                },
+                {
+                  "type": "text",
+                  "id": "adsxc",
+                  "name": "L",
+                  "fill": "#F2EDE9",
+                  "content": "Mis viajes",
+                  "fontFamily": "Inter",
+                  "fontSize": 14,
+                  "fontWeight": "500"
+                },
+                {
+                  "type": "rectangle",
+                  "cornerRadius": 32,
+                  "id": "x2OylV",
+                  "name": "img",
+                  "fill": {
+                    "type": "image",
+                    "enabled": true,
+                    "url": "./images/generated-1780162899261.png",
+                    "mode": "fill"
+                  },
+                  "width": 540,
+                  "height": 1110
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "Z8acfI",
+              "name": "M Slot 02",
+              "width": 540,
+              "layout": "vertical",
+              "gap": 12,
+              "children": [
+                {
+                  "type": "text",
+                  "id": "GZiX1",
+                  "name": "N",
+                  "fill": "#FF6B6B",
+                  "content": "M·02",
+                  "fontFamily": "Inter",
+                  "fontSize": 11,
+                  "fontWeight": "600",
+                  "letterSpacing": 0.14
+                },
+                {
+                  "type": "text",
+                  "id": "yqPkQ",
+                  "name": "L",
+                  "fill": "#F2EDE9",
+                  "content": "Trip · Itinerario  (core)",
+                  "fontFamily": "Inter",
+                  "fontSize": 14,
+                  "fontWeight": "500"
+                },
+                {
+                  "type": "rectangle",
+                  "cornerRadius": 32,
+                  "id": "hJYh5",
+                  "name": "img",
+                  "fill": {
+                    "type": "image",
+                    "enabled": true,
+                    "url": "./images/generated-1780162921921.png",
+                    "mode": "fill"
+                  },
+                  "width": 540,
+                  "height": 1110
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "jqcMC",
+              "name": "M Slot 03",
+              "width": 540,
+              "layout": "vertical",
+              "gap": 12,
+              "children": [
+                {
+                  "type": "text",
+                  "id": "NHVuF",
+                  "name": "N",
+                  "fill": "#FF6B6B",
+                  "content": "M·03",
+                  "fontFamily": "Inter",
+                  "fontSize": 11,
+                  "fontWeight": "600",
+                  "letterSpacing": 0.14
+                },
+                {
+                  "type": "text",
+                  "id": "ElMkQ",
+                  "name": "L",
+                  "fill": "#F2EDE9",
+                  "content": "Trip · Mapa",
+                  "fontFamily": "Inter",
+                  "fontSize": 14,
+                  "fontWeight": "500"
+                },
+                {
+                  "type": "rectangle",
+                  "cornerRadius": 32,
+                  "id": "oxmJE",
+                  "name": "img",
+                  "fill": {
+                    "type": "image",
+                    "enabled": true,
+                    "url": "./images/generated-1780162921925.png",
+                    "mode": "fill"
+                  },
+                  "width": 540,
+                  "height": 1110
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "t9VAln",
+              "name": "M Slot 04",
+              "width": 540,
+              "layout": "vertical",
+              "gap": 12,
+              "children": [
+                {
+                  "type": "text",
+                  "id": "OWEXK",
+                  "name": "N",
+                  "fill": "#FF6B6B",
+                  "content": "M·04",
+                  "fontFamily": "Inter",
+                  "fontSize": 11,
+                  "fontWeight": "600",
+                  "letterSpacing": 0.14
+                },
+                {
+                  "type": "text",
+                  "id": "PT3NA",
+                  "name": "L",
+                  "fill": "#F2EDE9",
+                  "content": "Trip · Presupuesto",
+                  "fontFamily": "Inter",
+                  "fontSize": 14,
+                  "fontWeight": "500"
+                },
+                {
+                  "type": "rectangle",
+                  "cornerRadius": 32,
+                  "id": "Y3takm",
+                  "name": "img",
+                  "fill": {
+                    "type": "image",
+                    "enabled": true,
+                    "url": "./images/generated-1780162948346.png",
+                    "mode": "fill"
+                  },
+                  "width": 540,
+                  "height": 1110
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "HF28p",
+              "name": "M Slot 05",
+              "width": 540,
+              "layout": "vertical",
+              "gap": 12,
+              "children": [
+                {
+                  "type": "text",
+                  "id": "zatv2",
+                  "name": "N",
+                  "fill": "#FF6B6B",
+                  "content": "M·05",
+                  "fontFamily": "Inter",
+                  "fontSize": 11,
+                  "fontWeight": "600",
+                  "letterSpacing": 0.14
+                },
+                {
+                  "type": "text",
+                  "id": "C08VOZ",
+                  "name": "L",
+                  "fill": "#F2EDE9",
+                  "content": "Trip · Lista de deseos",
+                  "fontFamily": "Inter",
+                  "fontSize": 14,
+                  "fontWeight": "500"
+                },
+                {
+                  "type": "rectangle",
+                  "cornerRadius": 32,
+                  "id": "TjIfh",
+                  "name": "img",
+                  "fill": {
+                    "type": "image",
+                    "enabled": true,
+                    "url": "./images/generated-1780162963267.png",
+                    "mode": "fill"
+                  },
+                  "width": 540,
+                  "height": 1110
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "id": "VXyAh",
+          "name": "WebSectionLabel",
+          "fill": "#6C625A",
+          "content": "WEB  ·  DESKTOP  ·  BROWSER MOCKUP",
+          "fontFamily": "Inter",
+          "fontSize": 11,
+          "fontWeight": "600",
+          "letterSpacing": 0.2
+        },
+        {
+          "type": "frame",
+          "id": "D7w1cW",
+          "name": "Web Row",
+          "width": "fill_container",
+          "gap": 60,
+          "justifyContent": "center",
+          "children": [
+            {
+              "type": "frame",
+              "id": "DzheW",
+              "name": "W Slot 01",
+              "width": 1200,
+              "layout": "vertical",
+              "gap": 12,
+              "children": [
+                {
+                  "type": "text",
+                  "id": "oRPAA",
+                  "name": "N",
+                  "fill": "#FF6B6B",
+                  "content": "W·01",
+                  "fontFamily": "Inter",
+                  "fontSize": 11,
+                  "fontWeight": "600",
+                  "letterSpacing": 0.14
+                },
+                {
+                  "type": "text",
+                  "id": "E3x19",
+                  "name": "L",
+                  "fill": "#F2EDE9",
+                  "content": "Mis viajes  ·  dashboard",
+                  "fontFamily": "Inter",
+                  "fontSize": 14,
+                  "fontWeight": "500"
+                },
+                {
+                  "type": "rectangle",
+                  "cornerRadius": 18,
+                  "id": "AoVuS",
+                  "name": "img",
+                  "fill": {
+                    "type": "image",
+                    "enabled": true,
+                    "url": "./images/generated-1780162983431.png",
+                    "mode": "fill"
+                  },
+                  "width": 1200,
+                  "height": 750
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "GwuE6",
+              "name": "W Slot 02",
+              "width": 1200,
+              "layout": "vertical",
+              "gap": 12,
+              "children": [
+                {
+                  "type": "text",
+                  "id": "nP5uy",
+                  "name": "N",
+                  "fill": "#FF6B6B",
+                  "content": "W·02",
+                  "fontFamily": "Inter",
+                  "fontSize": 11,
+                  "fontWeight": "600",
+                  "letterSpacing": 0.14
+                },
+                {
+                  "type": "text",
+                  "id": "cIqv0",
+                  "name": "L",
+                  "fill": "#F2EDE9",
+                  "content": "Trip · Itinerario  +  Mapa  (core)",
+                  "fontFamily": "Inter",
+                  "fontSize": 14,
+                  "fontWeight": "500"
+                },
+                {
+                  "type": "rectangle",
+                  "cornerRadius": 18,
+                  "id": "iY6Zy",
+                  "name": "img",
+                  "fill": {
+                    "type": "image",
+                    "enabled": true,
+                    "url": "./images/generated-1780163012673.png",
+                    "mode": "fill"
+                  },
+                  "width": 1200,
+                  "height": 750
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "NjBF1",
+              "name": "W Slot 03",
+              "width": 1200,
+              "layout": "vertical",
+              "gap": 12,
+              "children": [
+                {
+                  "type": "text",
+                  "id": "OU5jY",
+                  "name": "N",
+                  "fill": "#FF6B6B",
+                  "content": "W·03",
+                  "fontFamily": "Inter",
+                  "fontSize": 11,
+                  "fontWeight": "600",
+                  "letterSpacing": 0.14
+                },
+                {
+                  "type": "text",
+                  "id": "ZCWju",
+                  "name": "L",
+                  "fill": "#F2EDE9",
+                  "content": "Trip · Presupuesto",
+                  "fontFamily": "Inter",
+                  "fontSize": 14,
+                  "fontWeight": "500"
+                },
+                {
+                  "type": "rectangle",
+                  "cornerRadius": 18,
+                  "id": "BaUnM",
+                  "name": "img",
+                  "fill": {
+                    "type": "image",
+                    "enabled": true,
+                    "url": "./images/generated-1780163036137.png",
+                    "mode": "fill"
+                  },
+                  "width": 1200,
+                  "height": 750
+                }
+              ]
+            }
+          ]
+        }
+      ]
     }
   ]
 }

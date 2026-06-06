@@ -135,6 +135,32 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
     map.setZoom(Math.max(map.getZoom() ?? 14, 15))
   }, [map, userLocation])
 
+  // Stable callbacks so child components don't see a fresh function reference on every
+  // render — DirectionsPanel's useEffect depends on `onRouteComputed`, and an unstable
+  // ref was re-firing computeRoute() forever, leaving the UI in "Calculando…" limbo.
+  const handleRouteComputed = useCallback((result: { path: { lat: number; lng: number }[] } | null) => {
+    setDirectionsPath(result?.path ?? null)
+  }, [])
+
+  const handleDirectionsClose = useCallback(() => {
+    setDirectionsDestId(null)
+    setDirectionsPath(null)
+  }, [])
+
+  const handleInfoCardClose = useCallback(() => {
+    setSelectedItineraryId(null)
+  }, [])
+
+  const handleInfoCardNavigate = useCallback((p: Place) => {
+    setDirectionsDestId(p.id)
+    setSelectedItineraryId(p.id)
+  }, [])
+
+  const handlePhotoSpotClick = useCallback((s: PhotoSpot) => {
+    setSelectedPhotoSpot(s)
+    if (map && s.lat && s.lng) map.panTo({ lat: s.lat, lng: s.lng })
+  }, [map])
+
   // Fit map to all existing places on first load
   useEffect(() => {
     if (!map || hasFitBounds.current) return
@@ -372,10 +398,7 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
         {showPhotoSpots && (
           <PhotoSpotLayer
             key={photoSpotReloadKey}
-            onSpotClick={s => {
-              setSelectedPhotoSpot(s)
-              if (map && s.lat && s.lng) map.panTo({ lat: s.lat, lng: s.lng })
-            }}
+            onSpotClick={handlePhotoSpotClick}
             selectedId={selectedPhotoSpot?.id}
           />
         )}
@@ -394,8 +417,8 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
         <PlaceInfoCard
           place={places.find(p => p.id === selectedItineraryId) ?? null}
           dayIndex={days.findIndex(d => d.places.some(p => p.id === selectedItineraryId))}
-          onClose={() => setSelectedItineraryId(null)}
-          onNavigate={(p) => { setDirectionsDestId(p.id); setSelectedItineraryId(p.id) }}
+          onClose={handleInfoCardClose}
+          onNavigate={handleInfoCardNavigate}
         />
       )}
 
@@ -404,8 +427,8 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
         destination={directionsDest}
         previousPlace={previousPlaceInDay}
         userLocation={userLocation}
-        onClose={() => { setDirectionsDestId(null); setDirectionsPath(null) }}
-        onRouteComputed={(result) => setDirectionsPath(result?.path ?? null)}
+        onClose={handleDirectionsClose}
+        onRouteComputed={handleRouteComputed}
       />
 
       {/* ── Floating action cluster (bottom-right) ───────────────────────
