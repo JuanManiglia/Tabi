@@ -43,6 +43,11 @@ export function PhotoSpotLayer({ onSpotClick, selectedId }: Props) {
     return () => { listener.remove(); if (debounceRef.current) clearTimeout(debounceRef.current) }
   }, [map])
 
+  // Refs so we can call the latest callbacks/data inside long-lived listeners
+  // without re-subscribing every render (= avoids marker flicker).
+  const onSpotClickRef = useRef(onSpotClick)
+  useEffect(() => { onSpotClickRef.current = onSpotClick }, [onSpotClick])
+
   // Render markers
   useEffect(() => {
     if (!map || !mapsLib) return
@@ -75,10 +80,11 @@ export function PhotoSpotLayer({ onSpotClick, selectedId }: Props) {
         gmpClickable: true,
       })
       ;(marker as unknown as { _selected: boolean })._selected = selectedId === spot.id
-      marker.addListener('click', () => onSpotClick(spot))
+      const spotSnapshot = spot
+      marker.addListener('click', () => onSpotClickRef.current(spotSnapshot))
       markersRef.current.set(spot.id, marker)
     }
-  }, [map, mapsLib, spots, selectedId, onSpotClick])
+  }, [map, mapsLib, spots, selectedId])
 
   // Cleanup all markers on unmount
   const cleanupRef = useCallback(() => {

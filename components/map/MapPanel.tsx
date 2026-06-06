@@ -161,6 +161,11 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
     if (map && s.lat && s.lng) map.panTo({ lat: s.lat, lng: s.lng })
   }, [map])
 
+  const handlePlaceClick = useCallback((p: Place) => {
+    setSelectedItineraryId(p.id)
+    if (map && p.lat && p.lng) map.panTo({ lat: p.lat, lng: p.lng })
+  }, [map])
+
   // Fit map to all existing places on first load
   useEffect(() => {
     if (!map || hasFitBounds.current) return
@@ -388,10 +393,7 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
             onDurationsComputed={onDurationsComputed}
             onTransitStepsComputed={onTransitStepsComputed}
             selectedPlaceId={selectedItineraryId}
-            onPlaceClick={p => {
-              setSelectedItineraryId(p.id)
-              if (map && p.lat && p.lng) { map.panTo({ lat: p.lat, lng: p.lng }) }
-            }}
+            onPlaceClick={handlePlaceClick}
           />
         ))}
         {showTransit && <TransitOverlay />}
@@ -907,21 +909,36 @@ function FallbackPolyline({ path, color }: { path: google.maps.LatLngLiteral[]; 
 function NumberedMarker({ place, index, selected, onClick }: { place: Place; index: number; selected?: boolean; onClick?: (place: Place) => void }) {
   const map     = useMap()
   const mapsLib = useMapsLibrary('marker')
+  // Keep a fresh reference to onClick + place inside a ref so the effect can
+  // call them without re-subscribing every render (would recreate the marker
+  // each time → flicker).
+  const onClickRef = useRef(onClick)
+  const placeRef   = useRef(place)
+  useEffect(() => { onClickRef.current = onClick }, [onClick])
+  useEffect(() => { placeRef.current   = place   }, [place])
+
+  // Primitives only — realtime sync rebuilds the place object every push, but
+  // the actual lat/lng/category don't change, so the marker stays put.
+  const lat       = place.lat
+  const lng       = place.lng
+  const category  = place.category
+  const title     = place.title
+
   useEffect(() => {
-    if (!map || !mapsLib || !place.lat || !place.lng) return
+    if (!map || !mapsLib || lat == null || lng == null) return
     ensurePinStyles()
-    const el = createPlacePinElement({ category: place.category, orderNumber: index, selected })
+    const el = createPlacePinElement({ category, orderNumber: index, selected })
     const marker = new mapsLib.AdvancedMarkerElement({
       map,
-      position: { lat: place.lat!, lng: place.lng! },
+      position: { lat, lng },
       content: el,
-      title: place.title,
+      title,
       zIndex: selected ? 999 : 1,
       gmpClickable: true,
     })
-    const listener = marker.addListener('click', () => onClick?.(place))
+    const listener = marker.addListener('click', () => onClickRef.current?.(placeRef.current))
     return () => { listener.remove(); marker.map = null }
-  }, [map, mapsLib, place, index, selected, onClick])
+  }, [map, mapsLib, lat, lng, category, title, index, selected])
   return null
 }
 

@@ -7,13 +7,15 @@ interface CreateOptions {
   selected?: boolean
 }
 
-const COLOR = '#a78bfa' // violet — clearly differentiated from category pins
+const COLOR     = '#a78bfa' // violet — clearly differentiated from category pins
+const COLOR_DARK = '#7c5fd6'
 
-/** Builds a teardrop pin used to represent a community photo spot. */
+/** Premium teardrop pin used to represent a community photo spot. */
 export function createPhotoSpotPinElement({ selected }: CreateOptions = {}): HTMLElement {
   const iconSvg = renderToStaticMarkup(createElement(Camera, { size: 14, color: 'white', strokeWidth: 2.4 }))
-  const w  = selected ? 38 : 32
-  const h  = selected ? 44 : 38
+  const w  = selected ? 40 : 34
+  const h  = selected ? 48 : 42
+  const gid = `tabi-spot-pin-${selected ? 's' : 'n'}`
 
   const wrapper = document.createElement('div')
   wrapper.className = 'tabi-photo-spot-pin'
@@ -27,27 +29,34 @@ export function createPhotoSpotPinElement({ selected }: CreateOptions = {}): HTM
   ].join(';')
 
   wrapper.innerHTML = `
-    <svg width="${w}" height="${h}" viewBox="0 0 32 38" xmlns="http://www.w3.org/2000/svg"
-         style="display:block;filter:drop-shadow(0 3px 6px rgba(0,0,0,${selected ? 0.45 : 0.3}));">
-      <path d="M16 0C7.16 0 0 7.16 0 16C0 28 16 38 16 38S32 28 32 16C32 7.16 24.84 0 16 0Z"
-            fill="${COLOR}" stroke="white" stroke-width="${selected ? 2.4 : 2}"/>
+    <svg width="${w}" height="${h}" viewBox="0 0 34 42" xmlns="http://www.w3.org/2000/svg"
+         style="display:block;filter:drop-shadow(0 4px 6px rgba(0,0,0,${selected ? 0.45 : 0.32})) drop-shadow(0 1px 2px rgba(0,0,0,0.15));">
+      <defs>
+        <linearGradient id="${gid}-body" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%"  stop-color="${COLOR}"/>
+          <stop offset="100%" stop-color="${COLOR_DARK}"/>
+        </linearGradient>
+        <radialGradient id="${gid}-shine" cx="0.35" cy="0.28" r="0.55">
+          <stop offset="0%"  stop-color="white" stop-opacity="0.55"/>
+          <stop offset="60%" stop-color="white" stop-opacity="0"/>
+        </radialGradient>
+      </defs>
+      <path d="M17 0C7.61 0 0 7.61 0 17C0 30 17 42 17 42S34 30 34 17C34 7.61 26.39 0 17 0Z"
+            fill="url(#${gid}-body)" stroke="white" stroke-width="${selected ? 2.6 : 2.2}"/>
+      <path d="M17 0C7.61 0 0 7.61 0 17C0 30 17 42 17 42S34 30 34 17C34 7.61 26.39 0 17 0Z"
+            fill="url(#${gid}-shine)"/>
+      <circle cx="17" cy="15" r="11.5" fill="rgba(0,0,0,0.10)"/>
     </svg>
-    <div style="position:absolute;top:${selected ? 7 : 5}px;left:50%;transform:translateX(-50%);width:16px;height:16px;display:flex;align-items:center;justify-content:center;color:white;">
+    <div style="position:absolute;top:${selected ? 7 : 5}px;left:50%;transform:translateX(-50%);width:16px;height:16px;display:flex;align-items:center;justify-content:center;color:white;filter:drop-shadow(0 1px 1px rgba(0,0,0,0.35));">
       ${iconSvg}
     </div>
+    ${selected ? `
+      <div style="position:absolute;left:50%;bottom:6px;transform:translateX(-50%);width:${w + 16}px;height:${w + 16}px;border-radius:50%;background:${COLOR};opacity:0.4;animation:tabi-pin-pulse 1.8s ease-out infinite;pointer-events:none;z-index:-1;"></div>
+    ` : ''}
   `
 
   return wrapper
 }
 
-let stylesInjected = false
-export function ensurePhotoSpotPinStyles() {
-  if (typeof document === 'undefined' || stylesInjected) return
-  const style = document.createElement('style')
-  style.id = 'tabi-photo-spot-pin-styles'
-  style.textContent = `
-    .tabi-photo-spot-pin:hover { transform: translateY(-2px) scale(1.08); }
-  `
-  document.head.appendChild(style)
-  stylesInjected = true
-}
+/** Kept as a no-op for backwards compat — pulse keyframes live in placePin.ts */
+export function ensurePhotoSpotPinStyles() {}
