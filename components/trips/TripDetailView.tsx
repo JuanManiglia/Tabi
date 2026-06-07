@@ -1,5 +1,5 @@
 'use client'
-import { useState, useCallback, useMemo, useRef } from 'react'
+import { useState, useCallback, useMemo, useRef, useEffect } from 'react'
 import { useRealtimeItinerary } from '@/hooks/useRealtimeItinerary'
 import { AnimatePresence, motion } from 'framer-motion'
 import { Calendar, Users, FileText, BedDouble, Plane, Heart } from 'lucide-react'
@@ -20,7 +20,7 @@ import { type Collaborator } from '@/lib/trips/collaborators'
 import { ItineraryBoard, buildMap, type PlaceMap } from '@/components/itinerary/ItineraryBoard'
 import { MapPanel } from '@/components/map/MapPanel'
 import { MobileMapDaySheet } from '@/components/map/MobileMapDaySheet'
-import { type TravelMode } from '@/lib/trips/routes'
+import { type TravelMode, DAY_COLORS } from '@/lib/trips/routes'
 import { type DirectionStep } from '@/app/actions/routes'
 import { useIsDesktop } from '@/lib/hooks/useIsDesktop'
 import { CurrencyContext } from '@/lib/context/CurrencyContext'
@@ -216,6 +216,78 @@ export function TripDetailView({ trip, itinerary, initialStays, initialWishlist,
   )
 }
 
+// ─── Mobile day selector (Wanderlog-style horizontal day chips) ────────────────
+
+function DaySelector({ days, items }: { days: DayWithPlaces[]; items: PlaceMap }) {
+  const [activeId, setActiveId] = useState<string | null>(days[0]?.id ?? null)
+  const chipsRef = useRef<Record<string, HTMLButtonElement | null>>({})
+
+  // Scroll-spy: highlight the day whose card sits near the top of the viewport.
+  useEffect(() => {
+    const observer = new IntersectionObserver(
+      entries => {
+        const top = entries
+          .filter(e => e.isIntersecting)
+          .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)[0]
+        if (top) setActiveId(top.target.id.replace('day-', ''))
+      },
+      { rootMargin: '-80px 0px -70% 0px' },
+    )
+    days.forEach(d => {
+      const el = document.getElementById(`day-${d.id}`)
+      if (el) observer.observe(el)
+    })
+    return () => observer.disconnect()
+  }, [days])
+
+  // Keep the active chip centred in the horizontal strip.
+  useEffect(() => {
+    if (activeId) chipsRef.current[activeId]?.scrollIntoView({ inline: 'center', block: 'nearest' })
+  }, [activeId])
+
+  const go = (id: string) => {
+    setActiveId(id)
+    document.getElementById(`day-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }
+
+  return (
+    <div
+      className="md:hidden sticky z-20 -mx-4 px-4 py-2 mb-3 bg-surface-muted/95 backdrop-blur-sm border-b border-ink/[0.06]"
+      style={{ top: 'var(--tabi-safe-top)' }}
+    >
+      <div className="flex gap-1.5 overflow-x-auto scrollbar-none">
+        {days.map((d, i) => {
+          const dt      = d.date ? new Date(d.date + 'T00:00:00') : null
+          const weekday = dt ? dt.toLocaleDateString('es-ES', { weekday: 'short' }).replace('.', '') : 'Día'
+          const dayNum  = dt ? dt.getDate() : d.day_number
+          const active  = d.id === activeId
+          const color   = DAY_COLORS[i % DAY_COLORS.length]
+          const count   = (items[d.id] ?? []).length
+          return (
+            <button
+              key={d.id}
+              ref={el => { chipsRef.current[d.id] = el }}
+              onClick={() => go(d.id)}
+              className={cn(
+                'flex-shrink-0 flex flex-col items-center justify-center min-w-[46px] px-2.5 py-1.5 rounded-xl border transition-colors',
+                active ? 'bg-brand-50 border-brand-400/40' : 'bg-surface border-ink/[0.06] hover:border-ink/[0.12]',
+              )}
+            >
+              <span className={cn('text-[9.5px] font-semibold uppercase tracking-wide leading-none', active ? 'text-brand-500' : 'text-ink-faint')}>
+                {weekday}
+              </span>
+              <span className={cn('text-[15px] font-bold tabular-nums leading-tight mt-0.5', active ? 'text-brand-500' : 'text-ink')}>
+                {dayNum}
+              </span>
+              <span className="mt-1 w-1.5 h-1.5 rounded-full" style={{ background: count > 0 ? color : 'transparent' }} />
+            </button>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
 // ─── Itinerary section ────────────────────────────────────────────────────────
 
 interface ItineraryTabProps {
@@ -288,6 +360,7 @@ function ItineraryTab({ trip, itinerary, items, setItems, onExpenseChange, accom
   return (
     <div className="flex gap-5 items-start">
       <div className="w-full md:w-[460px] flex-shrink-0">
+        <DaySelector days={itinerary} items={items} />
         {isLive && (
           <div className="flex items-center gap-1.5 mb-3 text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
