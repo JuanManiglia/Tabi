@@ -2,7 +2,7 @@
 import { useState, useRef, useEffect, useCallback, useMemo } from 'react'
 import { APIProvider, Map, useMap, useMapsLibrary, type MapMouseEvent } from '@vis.gl/react-google-maps'
 import { motion, AnimatePresence } from 'framer-motion'
-import { Search, X, Plus, ChevronDown, Star, Phone, Globe, MapPin, Heart, Bus, Crosshair, Camera, Clock, Navigation, Check, StickyNote, Wallet, Utensils } from 'lucide-react'
+import { Search, X, Plus, ChevronDown, Star, Phone, Globe, MapPin, Heart, Bus, Crosshair, Camera, Clock, Navigation, Check, StickyNote, Wallet, Utensils, Sparkles } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { type DayWithPlaces, type Place, type PlaceCategory } from '@/lib/trips/places'
@@ -20,6 +20,7 @@ import { PhotoSpotLayer } from './PhotoSpotLayer'
 import { PhotoSpotCard } from './PhotoSpotCard'
 import { AddPhotoSpotModal } from './AddPhotoSpotModal'
 import { NearbyFoodSheet } from './NearbyFoodSheet'
+import { getPlaceGuide, type PlaceGuide } from '@/app/actions/ai'
 import { type PhotoSpot } from '@/app/actions/photoSpots'
 
 const API_KEY = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY!
@@ -108,6 +109,19 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
   const [costVal, setCostVal]         = useState('')
   const [foodOpen, setFoodOpen]       = useState(false)
   const [foodCenter, setFoodCenter]   = useState<{ lat: number; lng: number } | null>(null)
+  const [guide, setGuide]             = useState<PlaceGuide | null>(null)
+  const [guideLoading, setGuideLoading] = useState(false)
+
+  const loadGuide = async () => {
+    if (!selected) return
+    setGuideLoading(true)
+    try {
+      const g = await getPlaceGuide(selected.name, { category: selected.category, address: selected.address })
+      setGuide(g)
+      if (!g) toast('No encontré datos fiables de este lugar')
+    } catch { toast.error('No se pudo cargar la guía') }
+    finally { setGuideLoading(false) }
+  }
 
   // Sync card-action state when a saved place is selected
   useEffect(() => {
@@ -186,7 +200,7 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
     : false
 
   useEffect(() => { setWishing(false) }, [selected])
-  useEffect(() => { setGalleryIdx(0) }, [selected?.googlePlaceId])
+  useEffect(() => { setGalleryIdx(0); setGuide(null); setGuideLoading(false) }, [selected?.googlePlaceId])
   useEffect(() => { onPlacePanelOpenChange?.(!!selected) }, [selected, onPlacePanelOpenChange])
   const map            = useMap()
   const placesLib      = useMapsLibrary('places')
@@ -780,6 +794,44 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
               {selected.description && (
                 <p className="text-xs text-ink-muted leading-relaxed mb-3 line-clamp-4">{selected.description}</p>
               )}
+
+              {/* AI guide — history + curious facts, like a local guide (lazy) */}
+              <div className="mb-3">
+                {!guide && !guideLoading && (
+                  <button
+                    onClick={loadGuide}
+                    className="inline-flex items-center gap-1.5 text-xs px-2.5 py-1.5 rounded-lg bg-brand-50 text-brand-500 font-semibold hover:bg-brand-100 transition-colors"
+                  >
+                    <Sparkles size={12} />
+                    Datos curiosos
+                  </button>
+                )}
+                {guideLoading && (
+                  <p className="flex items-center gap-1.5 text-xs text-ink-faint">
+                    <span className="w-3 h-3 rounded-full border-2 border-brand-400/30 border-t-brand-400 animate-spin" />
+                    El guía está investigando…
+                  </p>
+                )}
+                {guide && (
+                  <div className="rounded-xl bg-surface-subtle/60 border border-ink/[0.06] p-3 space-y-2">
+                    <div className="flex items-center gap-1.5 text-[11px] font-semibold text-brand-500">
+                      <Sparkles size={11} /> Guía
+                    </div>
+                    {guide.summary && <p className="text-[12.5px] text-ink-muted leading-relaxed">{guide.summary}</p>}
+                    {guide.facts.length > 0 && (
+                      <ul className="space-y-1.5">
+                        {guide.facts.map((f, i) => (
+                          <li key={i} className="flex gap-2 text-[12px] text-ink-muted leading-snug">
+                            <span className="text-brand-400 flex-shrink-0">•</span>
+                            <span>{f}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                    <p className="text-[10px] text-ink-faint/70">Generado por IA · puede contener errores</p>
+                  </div>
+                )}
+              </div>
 
               {/* Contact info */}
               {(selected.phone || selected.website) && (
