@@ -2,12 +2,13 @@
 import { useState, useRef, useEffect, useCallback, useMemo } from 'react'
 import { APIProvider, Map, useMap, useMapsLibrary, type MapMouseEvent } from '@vis.gl/react-google-maps'
 import { motion, AnimatePresence } from 'framer-motion'
-import { Search, X, Plus, ChevronDown, Star, Phone, Globe, MapPin, Heart, Bus, Crosshair, Camera, Clock, Navigation } from 'lucide-react'
+import { Search, X, Plus, ChevronDown, Star, Phone, Globe, MapPin, Heart, Bus, Crosshair, Camera, Clock, Navigation, Check, StickyNote, Wallet } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { type DayWithPlaces, type Place, type PlaceCategory } from '@/lib/trips/places'
 import { type TravelMode, DAY_COLORS } from '@/lib/trips/routes'
-import { createPlace } from '@/app/actions/places'
+import { createPlace, updatePlaceNotes, updatePlaceExpense } from '@/app/actions/places'
+import { useCurrency, currencySymbol } from '@/lib/context/CurrencyContext'
 import { addToWishlist } from '@/app/actions/wishlist'
 import { computeRoute, type PlaceLocation, type DirectionStep } from '@/app/actions/routes'
 import { categoryFromGoogleTypes } from '@/lib/trips/placeCategories'
@@ -93,6 +94,45 @@ function todayHoursFrom(oh: { weekdayDescriptions?: string[] } | null | undefine
 function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focusRequest, segmentModes, onDurationsComputed, onTransitStepsComputed, wishlistPlaces, onWishlistAdd }: Props) {
   const [selected, setSelected]           = useState<SelectedPlace | null>(null)
   const [galleryIdx, setGalleryIdx]       = useState(0)
+  // Wanderlog-style place-card actions (only for saved places)
+  const currency = useCurrency()
+  const symbol   = currencySymbol(currency)
+  const [visited, setVisited]         = useState(false)
+  const [noteEditing, setNoteEditing] = useState(false)
+  const [noteVal, setNoteVal]         = useState('')
+  const [costEditing, setCostEditing] = useState(false)
+  const [costVal, setCostVal]         = useState('')
+
+  // Sync card-action state when a saved place is selected
+  useEffect(() => {
+    if (!selected?.savedPlaceId) return
+    const sp = places.find(p => p.id === selected.savedPlaceId)
+    setVisited(typeof window !== 'undefined' && window.localStorage.getItem(`tabi:visited:${selected.savedPlaceId}`) === '1')
+    setNoteEditing(false); setCostEditing(false)
+    setNoteVal(sp?.notes ?? '')
+    setCostVal(sp?.cost != null ? String(sp.cost) : '')
+  }, [selected?.savedPlaceId]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const toggleVisited = () => {
+    const id = selected?.savedPlaceId
+    if (!id) return
+    setVisited(v => { const n = !v; try { window.localStorage.setItem(`tabi:visited:${id}`, n ? '1' : '0') } catch { /* ignore */ } return n })
+  }
+  const saveNote = async () => {
+    const id = selected?.savedPlaceId
+    if (!id) return
+    setNoteEditing(false)
+    try { await updatePlaceNotes(id, noteVal.trim(), tripId); toast.success('Nota guardada') }
+    catch { toast.error('No se pudo guardar la nota') }
+  }
+  const saveCost = async () => {
+    const id = selected?.savedPlaceId
+    if (!id) return
+    const c = costVal ? parseFloat(costVal) : null
+    setCostEditing(false)
+    try { await updatePlaceExpense(id, c, false, 1, tripId); toast.success('Coste guardado') }
+    catch { toast.error('No se pudo guardar el coste') }
+  }
   const [selectedDayId, setSelectedDayId] = useState<string>(days[0]?.id ?? '')
   const [adding, setAdding]               = useState(false)
   const [loadingPoi, setLoadingPoi]       = useState(false)
@@ -755,9 +795,71 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
                 )}
               </div>
 
-              {/* Action — saved place: directions · external POI: add to itinerary */}
+              {/* Action — saved place: Wanderlog-style card actions · external POI: add to itinerary */}
               {selected.saved ? (
-                <div className="border-t border-ink/[0.06] pt-3">
+                <div className="border-t border-ink/[0.06] pt-3 space-y-2.5">
+                  {/* Quick actions row */}
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <button
+                      onClick={toggleVisited}
+                      className={cn(
+                        'inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[12px] font-semibold transition-colors',
+                        visited ? 'bg-brand-400 text-white' : 'bg-surface-subtle text-ink-muted hover:text-ink',
+                      )}
+                    >
+                      <Check size={13} strokeWidth={3} />
+                      {visited ? 'Visitado' : 'Marcar visitado'}
+                    </button>
+                    <button
+                      onClick={() => { setNoteEditing(v => !v); setCostEditing(false) }}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[12px] font-medium bg-surface-subtle text-ink-muted hover:text-ink transition-colors"
+                    >
+                      <StickyNote size={13} />
+                      {noteVal ? 'Nota' : '+ Nota'}
+                    </button>
+                    <button
+                      onClick={() => { setCostEditing(v => !v); setNoteEditing(false) }}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[12px] font-medium bg-surface-subtle text-ink-muted hover:text-ink transition-colors"
+                    >
+                      <Wallet size={13} />
+                      {costVal ? `${symbol} ${costVal}` : '+ Costo'}
+                    </button>
+                  </div>
+
+                  {/* Note editor */}
+                  {noteEditing && (
+                    <textarea
+                      value={noteVal}
+                      onChange={e => setNoteVal(e.target.value)}
+                      onBlur={saveNote}
+                      rows={2}
+                      autoFocus
+                      placeholder="Añadir notas, enlaces, etc."
+                      className="w-full text-[13px] text-ink bg-surface-subtle border border-brand-400/30 rounded-xl px-3 py-2 resize-none focus:outline-none focus:ring-2 focus:ring-brand-400/30 placeholder:text-ink-faint"
+                    />
+                  )}
+                  {!noteEditing && noteVal && (
+                    <p className="text-[12.5px] text-ink-muted italic leading-snug">{noteVal}</p>
+                  )}
+
+                  {/* Cost editor */}
+                  {costEditing && (
+                    <div className="flex items-center gap-2">
+                      <span className="text-[13px] text-ink-faint">{symbol}</span>
+                      <input
+                        type="number" min="0" step="0.01"
+                        value={costVal}
+                        onChange={e => setCostVal(e.target.value)}
+                        autoFocus
+                        placeholder="0"
+                        className="flex-1 text-[13px] text-ink bg-surface-subtle border border-brand-400/30 rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-brand-400/30"
+                      />
+                      <button onClick={saveCost} className="px-3 py-2 bg-brand-400 text-white text-[12px] font-semibold rounded-xl hover:bg-brand-500 transition-colors">
+                        Guardar
+                      </button>
+                    </div>
+                  )}
+
                   <button
                     onClick={() => { if (selected.savedPlaceId) setDirectionsDestId(selected.savedPlaceId); setSelected(null) }}
                     className="w-full flex items-center justify-center gap-1.5 px-4 py-2.5 bg-brand-400 text-white text-[13px] font-semibold rounded-xl shadow-sm hover:bg-brand-500 transition-colors"
