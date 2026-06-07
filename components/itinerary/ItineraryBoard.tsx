@@ -185,7 +185,7 @@ export function ItineraryBoard({ days, tripId, tripTitle, destination, items, se
     const next = [...ordered, ...arr.filter(p => p.lat == null || p.lng == null)]
 
     if (next.every((p, i) => p.id === arr[i].id)) {
-      toast('La ruta ya está optimizada')
+      toast('Este día ya está en el orden más corto ✓ · nada que reordenar')
       return
     }
     const prevOrder = arr // snapshot for the in-header "Deshacer"
