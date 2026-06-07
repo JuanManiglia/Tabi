@@ -2,7 +2,7 @@
 import { Fragment, useState, useRef, useEffect } from 'react'
 import { useDroppable } from '@dnd-kit/core'
 import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable'
-import { BedDouble, ChevronDown, Route, Undo2, Plane, TrainFront, Bus, ArrowRight } from 'lucide-react'
+import { BedDouble, ChevronDown, Route, Undo2, Plane, TrainFront, Bus, ArrowRight, Utensils } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { type DayWithPlaces, type Place, type PlaceCategory } from '@/lib/trips/places'
@@ -16,6 +16,7 @@ import { AddPlaceInline } from './AddPlaceInline'
 import { SuggestPlacesButton } from './SuggestPlacesButton'
 import { SegmentConnector } from './SegmentConnector'
 import { HotelPinnedItem } from './HotelPinnedItem'
+import { NearbyFoodSheet } from '@/components/map/NearbyFoodSheet'
 import { useCurrency, currencySymbol } from '@/lib/context/CurrencyContext'
 
 interface Props {
@@ -51,6 +52,9 @@ export function DayColumn({
   const dayColor   = DAY_COLORS[dayIndex % DAY_COLORS.length]
   const [collapsed, setCollapsed] = useState(false)
   const [insertAfterId, setInsertAfterId] = useState<string | null>(null)
+  const [foodOpen, setFoodOpen] = useState(false)
+  // Anchor restaurant search at the day's last located stop
+  const foodAnchor = [...places].reverse().find(p => p.lat != null && p.lng != null) ?? null
   const { setNodeRef, isOver }    = useDroppable({ id: day.id })
   const stayForDay    = getStayForDay(accommodations ?? [], day.date)
   const checkInDay    = getCheckInForDay(accommodations ?? [], day.date)
@@ -347,7 +351,26 @@ export function DayColumn({
                 sort_order: place.sort_order,
               })}
             />
+            {foodAnchor && (
+              <button
+                onClick={() => setFoodOpen(true)}
+                className="flex items-center gap-2 w-full px-3 py-2 text-sm text-orange-600 dark:text-orange-300 hover:bg-orange-50 dark:hover:bg-orange-500/10 rounded-xl transition-colors"
+              >
+                <Utensils size={15} />
+                Sugerir comida cerca
+              </button>
+            )}
           </div>
+
+          <NearbyFoodSheet
+            open={foodOpen}
+            center={foodAnchor ? { lat: foodAnchor.lat!, lng: foodAnchor.lng! } : null}
+            days={[{ ...day, places }]}
+            tripId={tripId}
+            fixedDayId={day.id}
+            onClose={() => setFoodOpen(false)}
+            onAdded={(dayId, place) => onPlaceAdded(dayId, place)}
+          />
         </div>
       )}
     </div>

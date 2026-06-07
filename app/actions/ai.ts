@@ -486,3 +486,69 @@ export async function searchHotelSuggestions(query: string): Promise<HotelSugges
     lng:     p.location?.longitude ?? 0,
   }))
 }
+
+// ─── Nearby food recommendations (Google Places New · searchNearby) ────────────
+
+export interface FoodSuggestion {
+  placeId: string
+  name: string
+  address: string
+  lat: number
+  lng: number
+  rating: number | null
+  ratingCount: number | null
+  cuisine: string | null
+  priceLevel: string | null   // "$", "$$", "$$$", "$$$$"
+  photoUrl: string | null
+}
+
+const PRICE_MAP: Record<string, string> = {
+  PRICE_LEVEL_INEXPENSIVE: '$',
+  PRICE_LEVEL_MODERATE: '$$',
+  PRICE_LEVEL_EXPENSIVE: '$$$',
+  PRICE_LEVEL_VERY_EXPENSIVE: '$$$$',
+}
+
+export async function searchNearbyFood(
+  lat: number,
+  lng: number,
+  radius = 1200,
+): Promise<FoodSuggestion[]> {
+  const apiKey = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY!
+  const res = await fetch('https://places.googleapis.com/v1/places:searchNearby', {
+    method: 'POST',
+    headers: {
+      'Content-Type':    'application/json',
+      'X-Goog-Api-Key':  apiKey,
+      'X-Goog-FieldMask': 'places.id,places.displayName,places.formattedAddress,places.location,places.rating,places.userRatingCount,places.photos,places.priceLevel,places.primaryTypeDisplayName',
+    },
+    body: JSON.stringify({
+      includedTypes: ['restaurant'],
+      maxResultCount: 18,
+      rankPreference: 'POPULARITY',
+      locationRestriction: { circle: { center: { latitude: lat, longitude: lng }, radius } },
+      languageCode: 'es',
+    }),
+  })
+  if (!res.ok) return []
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const data = await res.json() as { places?: any[] }
+  return (data.places ?? [])
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    .map((p: any): FoodSuggestion => {
+      const photoName = p.photos?.[0]?.name ?? null
+      return {
+        placeId:     p.id,
+        name:        p.displayName?.text ?? 'Restaurante',
+        address:     p.formattedAddress ?? '',
+        lat:         p.location?.latitude  ?? 0,
+        lng:         p.location?.longitude ?? 0,
+        rating:      p.rating ?? null,
+        ratingCount: p.userRatingCount ?? null,
+        cuisine:     p.primaryTypeDisplayName?.text ?? null,
+        priceLevel:  p.priceLevel ? (PRICE_MAP[p.priceLevel] ?? null) : null,
+        photoUrl:    photoName ? `https://places.googleapis.com/v1/${photoName}/media?maxWidthPx=400&key=${apiKey}` : null,
+      }
+    })
+    .sort((a: FoodSuggestion, b: FoodSuggestion) => (b.rating ?? 0) - (a.rating ?? 0))
+}

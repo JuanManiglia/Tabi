@@ -2,7 +2,7 @@
 import { useState, useRef, useEffect, useCallback, useMemo } from 'react'
 import { APIProvider, Map, useMap, useMapsLibrary, type MapMouseEvent } from '@vis.gl/react-google-maps'
 import { motion, AnimatePresence } from 'framer-motion'
-import { Search, X, Plus, ChevronDown, Star, Phone, Globe, MapPin, Heart, Bus, Crosshair, Camera, Clock, Navigation, Check, StickyNote, Wallet } from 'lucide-react'
+import { Search, X, Plus, ChevronDown, Star, Phone, Globe, MapPin, Heart, Bus, Crosshair, Camera, Clock, Navigation, Check, StickyNote, Wallet, Utensils } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { type DayWithPlaces, type Place, type PlaceCategory } from '@/lib/trips/places'
@@ -19,6 +19,7 @@ import { DirectionsPanel } from './DirectionsPanel'
 import { PhotoSpotLayer } from './PhotoSpotLayer'
 import { PhotoSpotCard } from './PhotoSpotCard'
 import { AddPhotoSpotModal } from './AddPhotoSpotModal'
+import { NearbyFoodSheet } from './NearbyFoodSheet'
 import { type PhotoSpot } from '@/app/actions/photoSpots'
 
 const API_KEY = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY!
@@ -105,6 +106,8 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
   const [noteVal, setNoteVal]         = useState('')
   const [costEditing, setCostEditing] = useState(false)
   const [costVal, setCostVal]         = useState('')
+  const [foodOpen, setFoodOpen]       = useState(false)
+  const [foodCenter, setFoodCenter]   = useState<{ lat: number; lng: number } | null>(null)
 
   // Sync card-action state when a saved place is selected
   useEffect(() => {
@@ -592,7 +595,29 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
           <Bus size={13} />
           Transporte
         </button>
+        <button
+          onClick={() => {
+            const c = map?.getCenter()
+            const center = c ? { lat: c.lat(), lng: c.lng() } : defaultCenter ?? null
+            if (!center) { toast('Mueve el mapa a una zona primero'); return }
+            setFoodCenter(center); setFoodOpen(true)
+          }}
+          title="Restaurantes mejor valorados cerca del centro del mapa"
+          className="flex items-center gap-1.5 px-3 py-2 rounded-full text-[12px] font-semibold shadow-card border bg-orange-500 text-white border-orange-500 hover:bg-orange-600 transition-colors"
+        >
+          <Utensils size={13} />
+          Comer cerca
+        </button>
       </div>
+
+      <NearbyFoodSheet
+        open={foodOpen}
+        center={foodCenter}
+        days={days}
+        tripId={tripId}
+        onClose={() => setFoodOpen(false)}
+        onAdded={(dayId, place) => onPlaceAdded(dayId, place)}
+      />
 
       <PhotoSpotCard spot={selectedPhotoSpot} onClose={() => setSelectedPhotoSpot(null)} />
       <AddPhotoSpotModal
@@ -799,10 +824,10 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
                 )}
                 {selected.category === 'food' && (
                   <a
-                    href={`https://tabelog.com/rstLst/?sw=${encodeURIComponent(selected.name)}`}
+                    href={`https://www.google.com/search?q=${encodeURIComponent(selected.name + ' tabelog')}`}
                     target="_blank"
                     rel="noopener noreferrer"
-                    title="Ver reseñas locales en Tabelog (Japón)"
+                    title="Buscar reseñas locales en Tabelog (Japón)"
                     className="inline-flex items-center gap-1.5 text-xs px-2.5 py-1.5 rounded-lg bg-surface-subtle hover:bg-orange-50 dark:hover:bg-orange-500/10 text-ink-muted hover:text-orange-600 dark:hover:text-orange-300 border border-ink/10 transition-colors"
                   >
                     🍜 Tabelog
