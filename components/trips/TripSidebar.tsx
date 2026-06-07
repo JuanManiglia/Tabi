@@ -41,9 +41,9 @@ export function TripSidebar({ trip, activeSection, onSectionChange, itinerary = 
       <div className="flex-shrink-0">
         {/* Cover photo strip */}
         {trip.cover_url && (
-          <div className="relative h-[120px] overflow-hidden">
+          <div className="relative h-[112px] overflow-hidden border-b border-ink/[0.06]">
             <img src={trip.cover_url} alt={trip.title} className="w-full h-full object-cover" />
-            <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/25 to-black/10" />
+            <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/30 to-black/5" />
             <Link
               href="/trips"
               className="absolute top-3 left-3 inline-flex items-center gap-1 text-[11px] text-white/80 hover:text-white transition-colors"
@@ -89,13 +89,13 @@ export function TripSidebar({ trip, activeSection, onSectionChange, itinerary = 
               key={id}
               onClick={() => onSectionChange(id)}
               className={cn(
-                'w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-[12px] font-medium transition-colors text-left',
+                'w-full flex items-center gap-2.5 px-3 h-9 rounded-lg text-[13px] transition-colors text-left',
                 activeSection === id
-                  ? 'bg-brand-50 text-brand-500'
-                  : 'text-ink-muted hover:text-ink hover:bg-surface-subtle'
+                  ? 'bg-brand-50 text-brand-500 font-semibold'
+                  : 'text-ink-muted font-medium hover:text-ink hover:bg-surface-subtle'
               )}
             >
-              <Icon size={14} className={cn('flex-shrink-0', activeSection === id ? 'text-brand-400' : '')} />
+              <Icon size={17} className={cn('flex-shrink-0', activeSection === id ? 'text-brand-500' : '')} />
               {label}
             </button>
           ))}
@@ -103,7 +103,7 @@ export function TripSidebar({ trip, activeSection, onSectionChange, itinerary = 
 
         {/* ── Itinerary tree ─────────────────────────── */}
         {itinerary.length > 0 && (
-          <div className="mt-2 border-t border-ink/[0.05]">
+          <div className="mt-2 border-t border-ink/[0.06]">
             <p className="px-4 pt-3 pb-1.5 text-[11px] font-semibold text-ink-faint">
               Días
             </p>
@@ -128,7 +128,7 @@ export function TripSidebar({ trip, activeSection, onSectionChange, itinerary = 
       </div>
 
       {/* ── Footer ─────────────────────────────────────────── */}
-      <div className="flex-shrink-0 px-2 pb-3 pt-2 border-t border-ink/[0.05]">
+      <div className="flex-shrink-0 px-2 pb-3 pt-2 border-t border-ink/[0.06]">
         <ThemeToggle />
       </div>
     </aside>
@@ -147,7 +147,7 @@ function DayTreeItem({ day, color, onSelect }: { day: DayWithPlaces; color: stri
     <div>
       <button
         onClick={() => { setOpen(v => !v); onSelect() }}
-        className="w-full flex items-center gap-2 px-2 py-1.5 rounded-xl hover:bg-surface-subtle transition-colors text-left group"
+        className="w-full flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-surface-subtle transition-colors text-left group"
       >
         {/* Color dot */}
         <div className="flex-shrink-0 w-2 h-2 rounded-full" style={{ background: color }} />
@@ -191,11 +191,11 @@ export function TripBottomNav({ activeSection, onSectionChange }: Omit<Props, 't
           onClick={() => onSectionChange(id)}
           className={cn(
             'flex flex-col items-center gap-1 px-3.5 py-2.5 flex-shrink-0 transition-colors',
-            activeSection === id ? 'text-brand-400' : 'text-ink-faint'
+            activeSection === id ? 'text-brand-400' : 'text-ink-muted'
           )}
         >
-          <Icon size={18} />
-          <span className="text-[9px] font-medium">{label.split(' ')[0]}</span>
+          <Icon size={18} strokeWidth={activeSection === id ? 2.25 : 1.75} />
+          <span className={cn('text-[9px]', activeSection === id ? 'font-semibold' : 'font-medium')}>{label.split(' ')[0]}</span>
         </button>
       ))}
     </div>

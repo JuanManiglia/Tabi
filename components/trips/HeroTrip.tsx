@@ -33,37 +33,37 @@ export function HeroTrip({ trip }: { trip: TripWithStatus }) {
 
   return (
     <motion.div
-      initial={{ opacity: 0, y: 16 }}
+      initial={{ opacity: 0, y: 12 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.5, ease: [0.23, 1, 0.32, 1] }}
+      transition={{ duration: 0.4, ease: [0.4, 0, 0.2, 1] }}
     >
       <Link href={`/trips/${trip.id}`} className="block group">
-        <div className="relative rounded-2xl overflow-hidden shadow-card group-hover:shadow-card-hover transition-shadow duration-250" style={{ minHeight: 280 }}>
+        <div className="relative overflow-hidden rounded-xl border border-ink/[0.06] shadow-[0_1px_2px_rgba(26,23,20,0.04)] transition-[box-shadow,border-color] duration-200 group-hover:border-ink/[0.12] group-hover:shadow-card-hover" style={{ minHeight: 240 }}>
 
           {/* Full-bleed photo */}
           {trip.cover_url ? (
             <img
               src={trip.cover_url}
               alt={trip.title}
-              className="absolute inset-0 w-full h-full object-cover transition-transform duration-700 ease-[cubic-bezier(0.23,1,0.32,1)] [@media(hover:hover)]:group-hover:scale-[1.03]"
+              className="absolute inset-0 h-full w-full object-cover transition-transform duration-500 ease-[cubic-bezier(0.4,0,0.2,1)] [@media(hover:hover)]:group-hover:scale-[1.02]"
             />
           ) : (
             <div className="absolute inset-0 bg-gradient-to-br from-brand-300 via-brand-400 to-brand-500" />
           )}
 
-          {/* Gradient overlay */}
-          <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/30 to-black/10" />
+          {/* Vignette (text sits directly on photo) */}
+          <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/25 to-black/5" />
 
           {/* Content */}
-          <div className="relative h-full flex flex-col justify-between p-5 md:p-6" style={{ minHeight: 280 }}>
+          <div className="relative flex h-full flex-col justify-between p-4 md:p-5" style={{ minHeight: 240 }}>
 
             {/* Top: label + countdown */}
             <div className="flex items-start justify-between">
-              <span className="text-[12px] font-medium text-white/70">
+              <span className="text-[11px] font-semibold uppercase tracking-[0.04em] text-white/70">
                 Próximo viaje
               </span>
               {countdownLabel && (
-                <span className="px-3 py-1.5 rounded-full bg-brand-400 text-white text-[12px] font-semibold shadow-sm shadow-brand-400/30">
+                <span className="rounded-md bg-brand-400 px-2 py-0.5 text-[11px] font-semibold text-white">
                   {countdownLabel}
                 </span>
               )}
@@ -71,27 +71,26 @@ export function HeroTrip({ trip }: { trip: TripWithStatus }) {
 
             {/* Bottom: title + meta + CTA */}
             <div>
-              <h2 className="font-display text-2xl md:text-3xl text-white font-bold leading-snug text-balance max-w-lg mb-3">
+              <h2 className="mb-2 max-w-lg text-balance font-display text-2xl font-bold leading-snug text-white md:text-[28px]">
                 {trip.title}
               </h2>
 
-              {/* Stats pills */}
-              <div className="flex flex-wrap items-center gap-2 mb-4">
+              {/* Meta row */}
+              <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-white/70">
+                {dateRange && (
+                  <span className="inline-flex items-center gap-1.5">
+                    <Calendar size={13} className="flex-shrink-0" />
+                    {dateRange}
+                  </span>
+                )}
                 {duration && (
-                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-white/80 bg-white/10 backdrop-blur-sm px-2.5 py-1 rounded-full border border-white/10">
+                  <span className="text-white/60">
                     {duration} {duration === 1 ? 'día' : 'días'}
                   </span>
                 )}
                 {destCount > 0 && (
-                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-white/80 bg-white/10 backdrop-blur-sm px-2.5 py-1 rounded-full border border-white/10">
-                    <MapPin size={9} />
+                  <span className="text-white/60">
                     {destCount} {destCount === 1 ? 'destino' : 'destinos'}
-                  </span>
-                )}
-                {dateRange && (
-                  <span className="inline-flex items-center gap-1 text-[11px] text-white/60 bg-white/[0.08] px-2.5 py-1 rounded-full">
-                    <Calendar size={9} />
-                    {dateRange}
                   </span>
                 )}
               </div>
@@ -99,12 +98,12 @@ export function HeroTrip({ trip }: { trip: TripWithStatus }) {
               {/* Cities row + CTA */}
               <div className="flex items-center justify-between gap-4">
                 {cityList && (
-                  <p className="text-sm text-white/55 flex items-center gap-1.5">
-                    <MapPin size={12} className="text-brand-300 flex-shrink-0" />
-                    {cityList}
+                  <p className="flex items-center gap-1.5 text-[13px] text-white/75">
+                    <MapPin size={13} className="flex-shrink-0 text-brand-300" />
+                    <span className="truncate">{cityList}</span>
                   </p>
                 )}
-                <span className="flex-shrink-0 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white/15 backdrop-blur-sm border border-white/20 text-sm font-bold text-white group-hover:bg-white/25 transition-colors duration-200">
+                <span className="inline-flex flex-shrink-0 items-center gap-1.5 rounded-lg border border-white/20 bg-white/15 px-3 py-1.5 text-[13px] font-semibold text-white backdrop-blur-sm transition-colors duration-200 group-hover:bg-white/25">
                   Ver viaje
                   <ArrowRight size={14} />
                 </span>

@@ -46,18 +46,18 @@ export function DashboardHeader({ trips, userName }: Props) {
     >
       <motion.div variants={fadeUp} transition={{ duration: 0.4, ease: [0.23, 1, 0.32, 1] }} className="flex items-start justify-between gap-4">
         <div>
-          <p className="text-xs font-medium text-ink-faint mb-1.5">
+          <p className="text-[13px] font-medium text-ink-faint mb-0.5">
             {greeting}{firstName ? `, ${firstName}` : ''}
           </p>
-          <h1 className="font-display text-display-sm text-ink font-bold leading-tight">Mis viajes</h1>
+          <h1 className="font-display text-2xl text-ink font-bold leading-tight">Mis viajes</h1>
         </div>
-        <div className="mt-1">
+        <div className="mt-0.5">
           <ImportButton />
         </div>
       </motion.div>
 
       {stats.trips > 0 && (
-        <motion.div variants={fadeUp} transition={{ duration: 0.4, ease: [0.23, 1, 0.32, 1] }} className="flex items-center gap-2.5">
+        <motion.div variants={fadeUp} transition={{ duration: 0.4, ease: [0.23, 1, 0.32, 1] }} className="flex items-center gap-2">
           <StatPill icon={Map} value={stats.trips} label={stats.trips === 1 ? 'viaje' : 'viajes'} />
           {stats.countries > 0 && (
             <StatPill icon={Globe} value={stats.countries} label={stats.countries === 1 ? 'país' : 'países'} />
@@ -73,10 +73,10 @@ export function DashboardHeader({ trips, userName }: Props) {
 
 function StatPill({ icon: Icon, value, label }: { icon: React.ElementType; value: number; label: string }) {
   return (
-    <div className="flex items-center gap-1.5 px-3 py-1.5 bg-surface rounded-xl border border-ink/[0.07] shadow-sm">
-      <Icon size={12} className="text-brand-400 flex-shrink-0" />
-      <span className="text-sm font-semibold text-ink tabular-nums">{value}</span>
-      <span className="text-xs text-ink-faint">{label}</span>
+    <div className="flex items-center gap-1.5 px-2.5 py-1.5 bg-surface rounded-lg border border-ink/[0.06] shadow-[0_1px_2px_rgba(26,23,20,0.04)]">
+      <Icon size={14} className="text-brand-400 flex-shrink-0" />
+      <span className="text-[13px] font-semibold text-ink tabular-nums">{value}</span>
+      <span className="text-[13px] text-ink-faint">{label}</span>
     </div>
   )
 }

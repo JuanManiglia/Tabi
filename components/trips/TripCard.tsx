@@ -46,65 +46,60 @@ export function TripCard({ trip, priority }: TripCardProps) {
   return (
     <Link href={`/trips/${trip.id}`} className="block group">
       <motion.article
-        whileHover={{ y: -4, transition: { duration: 0.22, ease: [0.23, 1, 0.32, 1] } }}
-        whileTap={{ scale: 0.97, transition: { duration: 0.1, ease: [0.4, 0, 0.2, 1] } }}
-        className="relative rounded-2xl overflow-hidden shadow-card group-hover:shadow-card-hover transition-shadow duration-250"
-        style={{ aspectRatio: '4/5' }}
+        whileHover={{ y: -2, transition: { duration: 0.18, ease: [0.4, 0, 0.2, 1] } }}
+        whileTap={{ scale: 0.985, transition: { duration: 0.1, ease: [0.4, 0, 0.2, 1] } }}
+        className="overflow-hidden rounded-xl border border-ink/[0.06] bg-surface shadow-[0_1px_2px_rgba(26,23,20,0.04)] transition-[box-shadow,border-color] duration-200 group-hover:border-ink/[0.12] group-hover:shadow-card-hover"
       >
         {/* Cover */}
-        {trip.cover_url ? (
-          <img
-            src={trip.cover_url}
-            alt={trip.title}
-            className="absolute inset-0 w-full h-full object-cover transition-transform duration-500 ease-[cubic-bezier(0.23,1,0.32,1)] [@media(hover:hover)]:group-hover:scale-[1.04]"
-            loading={priority ? 'eager' : 'lazy'}
-          />
-        ) : (
-          <div className="absolute inset-0 bg-gradient-to-br from-brand-200 via-brand-300 to-brand-500" />
-        )}
-
-        {/* Vignette gradient */}
-        <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-black/5" />
-
-        {/* Top badges */}
-        <div className="absolute top-3 left-3 right-3 flex items-start justify-between">
-          <span className={cn(
-            'text-[10px] font-bold px-2.5 py-1 rounded-full backdrop-blur-sm',
-            STATUS_STYLES[trip.status],
-          )}>
-            {STATUS_LABELS[trip.status]}
-          </span>
-
-          {countdownLabel && (
-            <span className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-brand-400 text-white shadow-sm">
-              {countdownLabel}
-            </span>
+        <div className="relative overflow-hidden" style={{ aspectRatio: '16/10' }}>
+          {trip.cover_url ? (
+            <img
+              src={trip.cover_url}
+              alt={trip.title}
+              className="absolute inset-0 h-full w-full object-cover transition-transform duration-500 ease-[cubic-bezier(0.4,0,0.2,1)] [@media(hover:hover)]:group-hover:scale-[1.03]"
+              loading={priority ? 'eager' : 'lazy'}
+            />
+          ) : (
+            <div className="absolute inset-0 bg-gradient-to-br from-brand-200 via-brand-300 to-brand-400" />
           )}
+
+          {/* Top badges */}
+          <div className="absolute inset-x-2.5 top-2.5 flex items-start justify-between">
+            <span className={cn(
+              'rounded-md px-2 py-0.5 text-[10px] font-semibold backdrop-blur-sm',
+              STATUS_STYLES[trip.status],
+            )}>
+              {STATUS_LABELS[trip.status]}
+            </span>
+
+            {countdownLabel && (
+              <span className="rounded-md bg-brand-400 px-2 py-0.5 text-[10px] font-semibold text-white">
+                {countdownLabel}
+              </span>
+            )}
+          </div>
         </div>
 
-        {/* Bottom info */}
-        <div className="absolute inset-x-0 bottom-0 px-4 pb-4 pt-12">
-          {duration && (
-            <p className="text-[10px] font-semibold text-white/40 uppercase tracking-[0.1em] mb-1">
-              {duration} {duration === 1 ? 'día' : 'días'}
-            </p>
-          )}
-
-          <h3 className="font-display text-base font-bold text-white leading-snug line-clamp-2 mb-2.5">
+        {/* Body */}
+        <div className="px-3.5 py-3">
+          <h3 className="mb-1.5 line-clamp-1 font-display text-[17px] font-bold leading-snug text-ink">
             {trip.title}
           </h3>
 
           <div className="space-y-1">
             {cityList && (
-              <div className="flex items-center gap-1.5 text-white/65 text-[11px]">
-                <MapPin size={10} className="flex-shrink-0 text-brand-300" />
+              <div className="flex items-center gap-1.5 text-[12px] text-ink-muted">
+                <MapPin size={13} className="flex-shrink-0 text-brand-400" />
                 <span className="truncate">{cityList}</span>
               </div>
             )}
             {dateRange && (
-              <div className="flex items-center gap-1.5 text-white/45 text-[11px]">
-                <Calendar size={10} className="flex-shrink-0" />
+              <div className="flex items-center gap-1.5 text-[12px] text-ink-faint">
+                <Calendar size={13} className="flex-shrink-0" />
                 <span>{dateRange}</span>
+                {duration && (
+                  <span className="text-ink-faint/80">· {duration} {duration === 1 ? 'día' : 'días'}</span>
+                )}
               </div>
             )}
           </div>

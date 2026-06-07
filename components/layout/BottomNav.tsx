@@ -61,7 +61,7 @@ function NavItem({ href, label, icon: Icon, active }: { href: string; label: str
       href={href}
       className={cn(
         'relative flex flex-col items-center gap-1 px-5 py-1.5 transition-colors duration-150',
-        active ? 'text-brand-400' : 'text-ink-faint'
+        active ? 'text-brand-400' : 'text-ink-muted'
       )}
     >
       {/* Active indicator dot */}
@@ -84,7 +84,7 @@ function NavItem({ href, label, icon: Icon, active }: { href: string; label: str
       >
         <Icon size={22} strokeWidth={active ? 2.25 : 1.75} />
       </motion.span>
-      <span className="text-[10px] font-medium">{label}</span>
+      <span className={cn('text-[10px]', active ? 'font-semibold' : 'font-medium')}>{label}</span>
     </Link>
   )
 }

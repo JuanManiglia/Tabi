@@ -61,12 +61,13 @@ export default function LoginPage() {
           alt="Landscape de viaje"
           className="absolute inset-0 w-full h-full object-cover"
         />
-        <div className="absolute inset-0 bg-gradient-to-r from-ink/50 to-ink/10" />
-        <div className="absolute bottom-12 left-10 right-10">
-          <p className="font-display text-display-md text-white text-balance leading-snug">
+        {/* Vignette — keep: text sits directly over photo */}
+        <div className="absolute inset-0 bg-gradient-to-t from-ink/70 via-ink/20 to-transparent" />
+        <div className="absolute bottom-10 left-10 right-10">
+          <p className="font-display text-display-sm text-white text-balance leading-snug">
             Tu próxima aventura empieza aquí.
           </p>
-          <p className="mt-3 text-white/70 text-base">
+          <p className="mt-2 text-sm text-white/80 max-w-sm">
             Planifica, organiza y comparte tus viajes en un solo lugar.
           </p>
         </div>
@@ -77,16 +78,16 @@ export default function LoginPage() {
         initial={{ opacity: 0, x: 20 }}
         animate={{ opacity: 1, x: 0 }}
         transition={{ duration: 0.45, ease: [0.23, 1, 0.32, 1] }}
-        className="w-full md:w-[460px] flex flex-col items-center justify-center bg-surface px-8 py-12 md:px-12"
+        className="w-full md:w-[440px] flex flex-col items-center justify-center bg-surface px-8 py-12 md:px-12"
       >
-        <div className="w-full max-w-xs space-y-10">
+        <div className="w-full max-w-xs space-y-8">
           {/* Brand */}
-          <div className="flex flex-col items-start gap-3">
-            <TabiLogo variant="icon" size={72} />
+          <div className="flex flex-col items-start gap-2.5">
+            <TabiLogo variant="icon" size={56} />
             <div>
               <div className="flex items-baseline gap-0.5">
-                <span className="font-display text-4xl font-bold text-ink lowercase">tabi</span>
-                <span className="font-display text-4xl font-bold text-brand-400">.</span>
+                <span className="font-display text-3xl font-bold text-ink lowercase">tabi</span>
+                <span className="font-display text-3xl font-bold text-brand-400">.</span>
               </div>
               <p className="text-ink-muted text-sm mt-1">
                 Planifica viajes con tu gente.
@@ -95,11 +96,11 @@ export default function LoginPage() {
           </div>
 
           {/* Auth */}
-          <div className="space-y-4">
+          <div className="space-y-3">
             <button
               onClick={handleGoogleLogin}
               disabled={loading}
-              className="w-full flex items-center justify-center gap-3 px-5 py-3.5 bg-surface border border-ink/10 rounded-xl text-ink font-medium shadow-card hover:shadow-card-hover hover:border-ink/20 active:scale-[0.97] transition-[background-color,box-shadow,border-color,transform] duration-150 disabled:opacity-60 disabled:cursor-not-allowed"
+              className="w-full flex items-center justify-center gap-2.5 px-4 py-3 bg-surface border border-ink/[0.06] rounded-xl text-sm font-medium text-ink shadow-[0_1px_2px_rgba(26,23,20,0.04)] hover:border-ink/[0.12] hover:bg-surface-subtle active:scale-[0.98] transition-[background-color,box-shadow,border-color,transform] duration-150 disabled:opacity-60 disabled:cursor-not-allowed"
             >
               {loading ? (
                 <span className="w-5 h-5 rounded-full border-2 border-ink/20 border-t-ink animate-spin" />

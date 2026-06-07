@@ -45,18 +45,18 @@ export default function Sidebar({ userEmail, userName, userAvatar, tier = 'free'
       initial={{ x: -20, opacity: 0 }}
       animate={{ x: 0, opacity: 1 }}
       transition={{ duration: 0.3, ease: [0.4, 0, 0.2, 1] }}
-      className="hidden md:flex flex-col fixed left-0 top-0 h-full w-[240px] bg-surface border-r border-ink/[0.06] z-40 py-6"
+      className="hidden md:flex flex-col fixed left-0 top-0 h-full w-[240px] bg-surface border-r border-ink/[0.06] z-40 py-5"
     >
       {/* Logo */}
-      <div className="px-6 mb-8">
+      <div className="px-5 mb-6">
         <TabiLogo />
       </div>
 
       {/* Create button */}
-      <div className="px-3 mb-4">
+      <div className="px-3 mb-3">
         <button
           onClick={openCreateModal}
-          className="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-brand-400 text-white text-sm font-semibold rounded-xl shadow-floating hover:bg-brand-500 transition-colors duration-150"
+          className="w-full flex items-center justify-center gap-2 px-4 py-2 bg-brand-400 text-white text-[13px] font-semibold rounded-lg shadow-floating hover:bg-brand-500 transition-colors duration-150"
         >
           <PlusCircle size={16} />
           Nuevo viaje
@@ -64,19 +64,19 @@ export default function Sidebar({ userEmail, userName, userAvatar, tier = 'free'
       </div>
 
       {/* Search trigger */}
-      <div className="px-3 mb-2">
+      <div className="px-3 mb-3">
         <button
           onClick={() => openSearch(true)}
-          className="w-full flex items-center gap-2 px-3 py-2 rounded-xl text-ink-faint hover:text-ink hover:bg-surface-subtle transition-colors text-sm border border-ink/[0.08]"
+          className="w-full flex items-center gap-2 px-3 h-9 rounded-lg text-ink-faint hover:text-ink hover:bg-surface-subtle transition-colors text-[13px] border border-ink/[0.06]"
         >
-          <Search size={14} />
+          <Search size={16} />
           <span className="flex-1 text-left">Buscar…</span>
           <kbd className="text-[10px] font-mono border border-ink/[0.1] rounded px-1 py-0.5 leading-none">⌘K</kbd>
         </button>
       </div>
 
       {/* Nav */}
-      <nav className="flex-1 px-3 space-y-1">
+      <nav className="flex-1 px-3 space-y-0.5">
         {navItems.map(({ href, label, icon: Icon }) => {
           const isActive = pathname === href || pathname.startsWith(href + '/')
           return (
@@ -84,20 +84,20 @@ export default function Sidebar({ userEmail, userName, userAvatar, tier = 'free'
               key={href}
               href={href}
               className={cn(
-                'relative flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors duration-150 group',
+                'relative flex items-center gap-2.5 px-3 h-9 rounded-lg text-[13px] transition-colors duration-150 group',
                 isActive
-                  ? 'text-brand-400'
-                  : 'text-ink-muted hover:text-ink hover:bg-surface-subtle'
+                  ? 'text-brand-500 font-semibold'
+                  : 'text-ink-muted font-medium hover:text-ink hover:bg-surface-subtle'
               )}
             >
               {isActive && (
                 <motion.div
                   layoutId="sidebar-active"
-                  className="absolute inset-0 bg-brand-50 rounded-xl"
+                  className="absolute inset-0 bg-brand-50 rounded-lg"
                   transition={{ duration: 0.2, ease: [0.4, 0, 0.2, 1] }}
                 />
               )}
-              <Icon size={18} className="relative z-10 flex-shrink-0" />
+              <Icon size={17} className="relative z-10 flex-shrink-0" />
               <span className="relative z-10">{label}</span>
             </Link>
           )
@@ -109,7 +109,7 @@ export default function Sidebar({ userEmail, userName, userAvatar, tier = 'free'
 
       {/* User + sign out */}
       <div className="px-3 pt-3 border-t border-ink/[0.06]">
-        <div className="flex items-center gap-3 px-3 py-2.5 rounded-xl">
+        <div className="flex items-center gap-2.5 px-2 py-2 rounded-lg">
           {userAvatar ? (
             <img src={userAvatar} alt="" className="w-8 h-8 rounded-full object-cover flex-shrink-0" />
           ) : (
@@ -118,8 +118,8 @@ export default function Sidebar({ userEmail, userName, userAvatar, tier = 'free'
             </div>
           )}
           <div className="flex-1 min-w-0">
-            <p className="text-sm font-medium text-ink truncate">{userName ?? userEmail}</p>
-            {userName && <p className="text-xs text-ink-faint truncate">{userEmail}</p>}
+            <p className="text-[13px] font-medium text-ink truncate">{userName ?? userEmail}</p>
+            {userName && <p className="text-[11px] text-ink-faint truncate">{userEmail}</p>}
           </div>
           <button
             onClick={handleSignOut}
@@ -143,7 +143,7 @@ function TierBadge({ tier, proUnlockUntil }: { tier: Tier; proUnlockUntil?: stri
       <div className="px-3 pt-3">
         <Link
           href="/pricing"
-          className="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-brand-400/[0.08] hover:bg-brand-400/[0.14] border border-brand-400/15 transition-colors group"
+          className="flex items-center gap-2.5 px-3 py-2 rounded-lg bg-brand-50 hover:bg-brand-100 border border-brand-400/15 transition-colors group"
         >
           <span className="flex-shrink-0 w-7 h-7 rounded-lg bg-brand-400/15 flex items-center justify-center">
             <Sparkles size={13} className="text-brand-400" />
@@ -166,7 +166,7 @@ function TierBadge({ tier, proUnlockUntil }: { tier: Tier; proUnlockUntil?: stri
     <div className="px-3 pt-3">
       <Link
         href="/pricing"
-        className="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-brand-400/[0.06] hover:bg-brand-400/[0.10] border border-brand-400/15 transition-colors"
+        className="flex items-center gap-2.5 px-3 py-2 rounded-lg bg-brand-50 hover:bg-brand-100 border border-brand-400/15 transition-colors"
       >
         <span className="flex-shrink-0 w-7 h-7 rounded-lg bg-brand-400 flex items-center justify-center">
           <Sparkles size={13} className="text-white" />

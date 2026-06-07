@@ -27,31 +27,31 @@ export function EmptyState() {
     >
       <TravelIllustration />
 
-      <h2 className="font-display text-display-sm text-ink mt-8 font-semibold text-center">
+      <h2 className="font-display text-2xl text-ink mt-7 font-semibold text-center">
         Tu próxima aventura te espera
       </h2>
-      <p className="text-ink-muted text-base mt-3 max-w-sm text-center text-balance">
+      <p className="text-ink-muted text-sm mt-2.5 max-w-sm text-center text-balance leading-relaxed">
         Planifica destinos, fechas y actividades en un solo lugar. Comparte con quien quieras.
       </p>
 
       {/* CTAs */}
-      <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
+      <div className="mt-7 flex flex-wrap items-center justify-center gap-2.5">
         <button
           onClick={openCreateModal}
-          className="px-6 py-3 bg-brand-400 text-white font-semibold rounded-2xl shadow-floating hover:bg-brand-500 active:scale-[0.97] transition-[background-color,transform] duration-150"
+          className="px-5 py-2.5 bg-brand-400 text-white text-sm font-semibold rounded-xl shadow-floating hover:bg-brand-500 active:scale-[0.97] transition-[background-color,transform] duration-150"
         >
           Crear mi primer viaje
         </button>
         <Link
           href="/templates"
-          className="px-6 py-3 bg-surface border border-ink/[0.12] text-ink font-semibold rounded-2xl hover:bg-surface-subtle active:scale-[0.97] transition-[background-color,transform] duration-150"
+          className="px-5 py-2.5 bg-surface border border-ink/[0.12] text-ink text-sm font-semibold rounded-xl hover:bg-surface-subtle hover:border-ink/[0.18] active:scale-[0.97] transition-[background-color,border-color,transform] duration-150"
         >
           Ver plantillas →
         </Link>
       </div>
 
       {/* Feature hints — staggered */}
-      <div className="mt-14 grid grid-cols-1 sm:grid-cols-3 gap-4 w-full max-w-2xl">
+      <div className="mt-12 grid grid-cols-1 sm:grid-cols-3 gap-3 w-full max-w-2xl">
         {hints.map((h, i) => (
           <motion.div
             key={h.label}
@@ -59,12 +59,12 @@ export function EmptyState() {
             variants={fadeUp}
             initial="hidden"
             animate="visible"
-            className="flex flex-col items-center text-center p-5 bg-surface rounded-2xl border border-ink/[0.06] shadow-card"
+            className="flex flex-col items-start text-left p-4 bg-surface rounded-xl border border-ink/[0.06] shadow-[0_1px_2px_rgba(26,23,20,0.04)] transition-[border-color,box-shadow] duration-150 hover:border-ink/[0.12] hover:shadow-card-hover"
           >
-            <span className="w-10 h-10 rounded-xl bg-brand-400/10 flex items-center justify-center mb-3">
-              <h.icon size={18} className="text-brand-400" strokeWidth={1.75} />
+            <span className="w-9 h-9 rounded-lg bg-brand-50 flex items-center justify-center mb-3">
+              <h.icon size={18} className="text-brand-500" strokeWidth={1.75} />
             </span>
-            <p className="font-semibold text-sm text-ink mb-1">{h.label}</p>
+            <p className="font-semibold text-[13px] text-ink mb-1">{h.label}</p>
             <p className="text-xs text-ink-muted leading-relaxed">{h.desc}</p>
           </motion.div>
         ))}
