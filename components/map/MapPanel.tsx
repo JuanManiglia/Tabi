@@ -797,6 +797,17 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
                     Google Maps
                   </a>
                 )}
+                {selected.category === 'food' && (
+                  <a
+                    href={`https://tabelog.com/rstLst/?sw=${encodeURIComponent(selected.name)}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    title="Ver reseñas locales en Tabelog (Japón)"
+                    className="inline-flex items-center gap-1.5 text-xs px-2.5 py-1.5 rounded-lg bg-surface-subtle hover:bg-orange-50 dark:hover:bg-orange-500/10 text-ink-muted hover:text-orange-600 dark:hover:text-orange-300 border border-ink/10 transition-colors"
+                  >
+                    🍜 Tabelog
+                  </a>
+                )}
               </div>
 
               {/* Action — saved place: Wanderlog-style card actions · external POI: add to itinerary */}

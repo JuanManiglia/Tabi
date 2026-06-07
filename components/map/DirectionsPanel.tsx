@@ -308,12 +308,38 @@ export function DirectionsPanel({ destination, previousPlace, userLocation, defa
                 </div>
               )}
               {!loading && error && (
-                <p className="px-3 py-4 text-center text-[12px] text-ink-faint">{error}</p>
+                <div className="px-3 py-4 text-center space-y-3">
+                  <p className="text-[12px] text-ink-faint">{error}</p>
+                  {destination && (
+                    <a
+                      href={buildGoogleMapsUrl(destination, mode, originType === 'gps' ? null : previousPlace)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-[12.5px] font-semibold bg-brand-400 text-white hover:bg-brand-500 transition-colors"
+                    >
+                      <ExternalLink size={13} />
+                      Abrir en Google Maps
+                    </a>
+                  )}
+                </div>
               )}
               {!loading && !error && !hasValidOrigin && (
-                <p className="px-3 py-4 text-center text-[12px] text-ink-faint">
-                  {originType === 'gps' ? 'Necesitas activar tu ubicación.' : 'No hay lugar anterior en este día.'}
-                </p>
+                <div className="px-3 py-4 text-center space-y-3">
+                  <p className="text-[12px] text-ink-faint">
+                    {originType === 'gps' ? 'Necesitas activar tu ubicación.' : 'No hay lugar anterior en este día.'}
+                  </p>
+                  {destination && (
+                    <a
+                      href={buildGoogleMapsUrl(destination, mode, originType === 'gps' ? null : previousPlace)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-[12.5px] font-semibold bg-brand-400 text-white hover:bg-brand-500 transition-colors"
+                    >
+                      <ExternalLink size={13} />
+                      Abrir en Google Maps
+                    </a>
+                  )}
+                </div>
               )}
               {!loading && result && (
                 <div className="p-3 space-y-2">
