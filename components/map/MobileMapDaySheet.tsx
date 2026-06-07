@@ -1,34 +1,45 @@
 'use client'
 import { useState, useMemo } from 'react'
-import { motion, AnimatePresence } from 'framer-motion'
-import { ChevronUp, MapPin } from 'lucide-react'
+import { motion } from 'framer-motion'
+import { ChevronUp, MapPin, StickyNote, Plane, TrainFront, Bus, ArrowRight } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { type DayWithPlaces, type Place } from '@/lib/trips/places'
+import { type Flight, type TransportType, getTransportForDay } from '@/lib/trips/flights'
 import { DAY_COLORS } from '@/lib/trips/routes'
 import { CATEGORY_CONFIG } from '@/components/itinerary/categoryConfig'
 
 interface Props {
   days: DayWithPlaces[]
+  flights?: Flight[]
   onPlaceFocus: (place: Place) => void
   bottomOffset?: number
 }
 
-const PEEK_HEIGHT     = 168
-const EXPANDED_RATIO  = 0.62
-const EASE_OUT        = [0.23, 1, 0.32, 1] as const
+const PEEK_RATIO     = 0.46
+const EXPANDED_RATIO = 0.86
+const EASE_OUT       = [0.23, 1, 0.32, 1] as const
 
-export function MobileMapDaySheet({ days, onPlaceFocus, bottomOffset = 64 }: Props) {
-  const daysWithPlaces = useMemo(() => days.filter(d => d.places.length > 0), [days])
-  const firstId        = daysWithPlaces[0]?.id ?? days[0]?.id ?? ''
+const TRANSPORT: Record<TransportType, { label: string; icon: React.ElementType; tile: string; color: string }> = {
+  flight: { label: 'Vuelo', icon: Plane,      tile: 'bg-sky-100 dark:bg-sky-500/15',         color: 'text-sky-600 dark:text-sky-300' },
+  train:  { label: 'Tren',  icon: TrainFront, tile: 'bg-emerald-100 dark:bg-emerald-500/15', color: 'text-emerald-600 dark:text-emerald-300' },
+  bus:    { label: 'Bus',   icon: Bus,        tile: 'bg-amber-100 dark:bg-amber-500/15',     color: 'text-amber-600 dark:text-amber-300' },
+}
+
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
+
+export function MobileMapDaySheet({ days, flights = [], onPlaceFocus, bottomOffset = 64 }: Props) {
+  const firstId = useMemo(() => days.find(d => d.places.length > 0)?.id ?? days[0]?.id ?? '', [days])
   const [activeId, setActiveId] = useState(firstId)
   const [expanded, setExpanded] = useState(false)
 
-  const active = days.find(d => d.id === activeId) ?? days[0]
-  const places = active?.places ?? []
+  const active        = days.find(d => d.id === activeId) ?? days[0]
+  const places        = active?.places ?? []
+  const dayIndex      = Math.max(0, days.findIndex(d => d.id === active?.id))
+  const dayColor      = DAY_COLORS[dayIndex % DAY_COLORS.length]
+  const transportToday = getTransportForDay(flights, active?.date ?? null)
 
-  const expandedHeight = typeof window !== 'undefined'
-    ? Math.round(window.innerHeight * EXPANDED_RATIO)
-    : 480
+  const peekHeight     = typeof window !== 'undefined' ? Math.round(window.innerHeight * PEEK_RATIO) : 360
+  const expandedHeight = typeof window !== 'undefined' ? Math.round(window.innerHeight * EXPANDED_RATIO) : 560
 
   if (days.length === 0) return null
 
@@ -42,177 +53,144 @@ export function MobileMapDaySheet({ days, onPlaceFocus, bottomOffset = 64 }: Pro
         else if (info.offset.y > 40 || info.velocity.y > 300) setExpanded(false)
       }}
       initial={false}
-      animate={{ height: expanded ? expandedHeight : PEEK_HEIGHT }}
+      animate={{ height: expanded ? expandedHeight : peekHeight }}
       transition={{ duration: 0.36, ease: EASE_OUT }}
       style={{ bottom: `calc(${bottomOffset}px + var(--tabi-safe-bottom))` }}
-      className="fixed inset-x-0 z-20 bg-surface/96 backdrop-blur-xl border-t border-ink/[0.08] rounded-t-3xl overflow-hidden flex flex-col touch-none"
+      className="fixed inset-x-0 z-20 bg-surface/97 backdrop-blur-xl border-t border-ink/[0.08] rounded-t-3xl overflow-hidden flex flex-col shadow-[0_-8px_32px_rgba(26,23,20,0.12)]"
     >
       {/* Drag handle */}
       <button
         onClick={() => setExpanded(v => !v)}
-        className="flex-shrink-0 w-full flex items-center justify-center pt-2 pb-1"
+        className="flex-shrink-0 w-full flex items-center justify-center pt-2 pb-1 touch-none"
         aria-label={expanded ? 'Contraer' : 'Expandir'}
       >
         <div className="w-10 h-1 rounded-full bg-ink/[0.20]" />
       </button>
 
-      {/* Header */}
-      <div className="flex-shrink-0 flex items-center justify-between gap-3 px-4 pt-1 pb-2">
-        <div className="flex items-center gap-2 min-w-0">
-          <p className="font-display text-[16px] text-ink font-semibold leading-none truncate">
-            Lugares del día
-          </p>
-          <span className="text-[12px] text-ink-faint flex-shrink-0">
-            {places.length}
-          </span>
+      {/* Date chips */}
+      <div className="flex-shrink-0 overflow-x-auto scrollbar-hide px-3 pt-1 pb-2.5 touch-pan-x">
+        <div className="flex items-center gap-1.5">
+          {days.map((d, i) => {
+            const color    = DAY_COLORS[i % DAY_COLORS.length]
+            const isActive = d.id === activeId
+            const dt       = d.date ? new Date(d.date + 'T00:00:00') : null
+            const wd       = dt ? cap(dt.toLocaleDateString('es-ES', { weekday: 'short' }).replace('.', '')) : 'Día'
+            const md       = dt ? `${dt.getDate()}/${dt.getMonth() + 1}` : String(d.day_number)
+            return (
+              <button
+                key={d.id}
+                onClick={() => setActiveId(d.id)}
+                className={cn(
+                  'flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[12px] font-semibold whitespace-nowrap transition-colors flex-shrink-0 border',
+                  isActive
+                    ? 'bg-brand-50 border-brand-400/40 text-brand-500'
+                    : 'bg-surface border-ink/[0.06] text-ink-muted hover:text-ink',
+                )}
+              >
+                <span className="w-1.5 h-1.5 rounded-full" style={{ background: color }} />
+                {wd} {md}
+              </button>
+            )
+          })}
         </div>
-        <button
-          onClick={() => setExpanded(v => !v)}
-          className="flex items-center gap-1 text-[12px] font-medium text-brand-400 hover:text-brand-500 transition-colors"
-        >
-          {expanded ? 'Contraer' : 'Expandir'}
-          <ChevronUp
-            size={13}
-            className={cn(
-              'transition-transform duration-300 ease-[cubic-bezier(0.23,1,0.32,1)]',
-              !expanded && 'rotate-180',
-            )}
-          />
-        </button>
       </div>
 
-      {/* Day chip selector */}
-      {days.length > 1 && (
-        <div className="flex-shrink-0 overflow-x-auto scrollbar-hide px-4 pb-2.5">
-          <div className="flex items-center gap-1.5">
-            {days.map((d, i) => {
-              const color = DAY_COLORS[i % DAY_COLORS.length]
-              const isActive = d.id === activeId
-              return (
-                <button
-                  key={d.id}
-                  onClick={() => setActiveId(d.id)}
-                  className={cn(
-                    'flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11.5px] font-medium whitespace-nowrap transition-colors flex-shrink-0',
-                    isActive
-                      ? 'bg-ink/[0.08] text-ink'
-                      : 'text-ink-faint hover:text-ink-muted hover:bg-ink/[0.04]',
-                  )}
-                >
-                  <span className="w-1.5 h-1.5 rounded-full" style={{ background: color }} />
-                  Día {d.day_number}
-                </button>
-              )
-            })}
-          </div>
-        </div>
-      )}
+      {/* Itinerary list for the selected day */}
+      <div className="flex-1 overflow-y-auto px-4 pb-6">
+        {transportToday.map(t => (
+          <div key={t.id} className="border-b border-ink/[0.05]"><TransportRow flight={t} /></div>
+        ))}
 
-      {/* Body */}
-      <AnimatePresence initial={false} mode="wait">
-        {expanded ? (
-          <motion.div
-            key="expanded"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.18 }}
-            className="flex-1 overflow-y-auto px-4 pb-6 space-y-1"
-          >
-            {places.length === 0 ? (
-              <EmptyDay />
-            ) : (
-              places.map((p, i) => <PlaceRow key={p.id} place={p} index={i + 1} onFocus={() => onPlaceFocus(p)} />)
-            )}
-          </motion.div>
+        {places.length === 0 && transportToday.length === 0 ? (
+          <EmptyDay />
         ) : (
-          <motion.div
-            key="peek"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.18 }}
-            className="flex-1 overflow-x-auto scrollbar-hide px-4 pb-3"
-          >
-            {places.length === 0 ? (
-              <EmptyDay />
-            ) : (
-              <div className="flex items-stretch gap-2.5 h-full">
-                {places.map((p, i) => (
-                  <PlaceMiniCard key={p.id} place={p} index={i + 1} onClick={() => onPlaceFocus(p)} />
-                ))}
-              </div>
-            )}
-          </motion.div>
+          places.map((p, i) => (
+            <div key={p.id} className="border-b border-ink/[0.05] last:border-0">
+              <PlaceRow place={p} index={i + 1} dayColor={dayColor} onFocus={() => onPlaceFocus(p)} />
+              {p.segment_note && <NoteRow text={p.segment_note} />}
+            </div>
+          ))
         )}
-      </AnimatePresence>
+      </div>
+
+      {/* Expand affordance */}
+      <button
+        onClick={() => setExpanded(v => !v)}
+        className="flex-shrink-0 flex items-center justify-center gap-1 py-1.5 text-[11px] font-medium text-ink-faint border-t border-ink/[0.05]"
+      >
+        {expanded ? 'Contraer' : 'Ver todo el día'}
+        <ChevronUp size={12} className={cn('transition-transform duration-300', !expanded && 'rotate-180')} />
+      </button>
     </motion.div>
   )
 }
 
-function PlaceMiniCard({ place, index, onClick }: { place: Place; index: number; onClick: () => void }) {
-  const config = CATEGORY_CONFIG[place.category]
-  const Icon   = config.icon
+function TransportRow({ flight }: { flight: Flight }) {
+  const meta = TRANSPORT[(flight.transport_type as TransportType) ?? 'flight'] ?? TRANSPORT.flight
+  const Icon = meta.icon
+  const from = flight.departure_airport || flight.departure_city
+  const to   = flight.arrival_airport || flight.arrival_city
+  const time = flight.departure_time ? flight.departure_time.slice(0, 5) : null
   return (
-    <button
-      onClick={onClick}
-      className="flex-shrink-0 w-[148px] flex flex-col items-stretch text-left rounded-2xl bg-surface-subtle/60 border border-ink/[0.06] overflow-hidden transition-[transform,border-color] duration-200 active:scale-[0.98] hover:border-ink/[0.12]"
-    >
-      <div className="relative aspect-[16/10] bg-surface-subtle">
-        {place.photo_url ? (
-          <img src={place.photo_url} alt={place.title} className="absolute inset-0 w-full h-full object-cover" loading="lazy" />
-        ) : (
-          <div className="absolute inset-0 flex items-center justify-center" style={{ background: `${config.dot}18` }}>
-            <Icon size={20} style={{ color: config.dot }} />
-          </div>
-        )}
-        <div className="absolute top-1.5 left-1.5 w-5 h-5 rounded-full bg-surface/90 backdrop-blur-sm flex items-center justify-center">
-          <span className="text-[10px] font-bold text-ink leading-none">{index}</span>
-        </div>
+    <div className="flex items-center gap-3 py-2.5">
+      <div className={cn('flex-shrink-0 w-9 h-9 rounded-xl flex items-center justify-center', meta.tile)}>
+        <Icon size={17} className={meta.color} />
       </div>
-      <div className="px-2.5 py-2 flex flex-col gap-0.5">
-        <p className="text-[12px] font-semibold text-ink truncate">{place.title}</p>
-        <p className="text-[10.5px] text-ink-faint truncate">
-          {place.start_time?.slice(0, 5) ?? config.label}
+      <div className="flex-1 min-w-0">
+        <p className="text-[13.5px] font-semibold text-ink truncate">
+          {[flight.airline, flight.flight_number].filter(Boolean).join(' ') || meta.label}
         </p>
+        {(from || to) && (
+          <p className="flex items-center gap-1 text-[11.5px] text-ink-faint truncate">
+            <span className="truncate">{from}</span>
+            {to && <><ArrowRight size={10} className="flex-shrink-0" /><span className="truncate">{to}</span></>}
+          </p>
+        )}
       </div>
-    </button>
+      {time && <span className="text-[11.5px] tabular-nums text-ink-faint flex-shrink-0">{time}</span>}
+    </div>
   )
 }
 
-function PlaceRow({ place, index, onFocus }: { place: Place; index: number; onFocus: () => void }) {
+function PlaceRow({ place, index, dayColor, onFocus }: { place: Place; index: number; dayColor: string; onFocus: () => void }) {
   const config = CATEGORY_CONFIG[place.category]
   const Icon   = config.icon
   return (
-    <button
-      onClick={onFocus}
-      className="w-full flex items-center gap-3 py-2.5 px-2 -mx-2 rounded-xl text-left transition-colors hover:bg-ink/[0.04]"
-    >
-      <div className="flex-shrink-0 w-7 h-7 rounded-full flex items-center justify-center" style={{ background: config.dot }}>
-        <span className="text-[11px] font-bold text-white leading-none">{index}</span>
+    <button onClick={onFocus} className="w-full flex items-center gap-3 py-2.5 text-left transition-colors active:bg-ink/[0.03]">
+      <div className="flex-shrink-0 w-7 h-7 rounded-full flex items-center justify-center ring-2 ring-surface" style={{ background: dayColor }}>
+        <span className="text-[11px] font-bold text-white leading-none tabular-nums">{index}</span>
       </div>
-      {place.photo_url ? (
-        <img src={place.photo_url} alt={place.title} className="flex-shrink-0 w-12 h-12 rounded-xl object-cover" loading="lazy" />
-      ) : (
-        <div className="flex-shrink-0 w-12 h-12 rounded-xl flex items-center justify-center" style={{ background: `${config.dot}18` }}>
-          <Icon size={18} style={{ color: config.dot }} />
-        </div>
-      )}
       <div className="flex-1 min-w-0">
-        <p className="text-[14px] font-semibold text-ink truncate">{place.title}</p>
-        <p className="text-[11.5px] text-ink-faint truncate">
+        <p className="text-[14px] font-semibold text-ink leading-tight truncate">{place.title}</p>
+        <p className="text-[11.5px] text-ink-faint truncate mt-0.5">
           <span style={{ color: config.dot }}>{config.label}</span>
           {place.start_time && <> · {place.start_time.slice(0, 5)}</>}
           {place.address && <> · {place.address.split(',')[0]}</>}
         </p>
       </div>
+      {place.photo_url ? (
+        <img src={place.photo_url} alt={place.title} className="flex-shrink-0 w-14 h-14 rounded-xl object-cover" loading="lazy" />
+      ) : (
+        <div className="flex-shrink-0 w-14 h-14 rounded-xl flex items-center justify-center" style={{ background: `${config.dot}14` }}>
+          <Icon size={20} style={{ color: config.dot }} />
+        </div>
+      )}
     </button>
+  )
+}
+
+function NoteRow({ text }: { text: string }) {
+  return (
+    <div className="flex items-start gap-2 py-1.5 pl-10 pr-1 -mt-1">
+      <StickyNote size={12} className="text-ink-faint flex-shrink-0 mt-0.5" />
+      <p className="text-[12px] text-ink-muted leading-snug line-clamp-2">{text}</p>
+    </div>
   )
 }
 
 function EmptyDay() {
   return (
-    <div className="h-full flex flex-col items-center justify-center text-center px-6">
+    <div className="h-full flex flex-col items-center justify-center text-center px-6 py-10">
       <MapPin size={20} className="text-ink-faint/60 mb-1.5" />
       <p className="text-[12.5px] text-ink-faint">Sin lugares en este día</p>
     </div>

@@ -122,6 +122,7 @@ export function TripDetailView({ trip, itinerary, initialStays, initialWishlist,
             onPlaceAdded={handleMobilePlaceAdded}
             focusRequest={focusRequest}
             onPlaceFocus={handlePlaceFocus}
+            flights={initialFlights}
           />
         )}
 
@@ -421,9 +422,10 @@ interface MobileMapProps {
   wishlistPlaces: Place[]
   onWishlistAdd: (place: Place) => void
   onPlaceAdded: (dayId: string, place: Place) => void
+  flights: Flight[]
 }
 
-function MobileMapSection({ trip, itinerary, items, wishlistPlaces, onWishlistAdd, onPlaceAdded, focusRequest, onPlaceFocus }: MobileMapProps & { focusRequest: { place: Place; key: number } | null; onPlaceFocus: (place: Place) => void }) {
+function MobileMapSection({ trip, itinerary, items, wishlistPlaces, onWishlistAdd, onPlaceAdded, focusRequest, onPlaceFocus, flights }: MobileMapProps & { focusRequest: { place: Place; key: number } | null; onPlaceFocus: (place: Place) => void }) {
   const daysForMap = useMemo(
     () => itinerary.map(d => ({ ...d, places: items[d.id] ?? [] })),
     [itinerary, items],
@@ -448,7 +450,7 @@ function MobileMapSection({ trip, itinerary, items, wishlistPlaces, onWishlistAd
         wishlistPlaces={wishlistPlaces}
         onWishlistAdd={onWishlistAdd}
       />
-      <MobileMapDaySheet days={daysForMap} onPlaceFocus={onPlaceFocus} />
+      <MobileMapDaySheet days={daysForMap} flights={flights} onPlaceFocus={onPlaceFocus} />
     </div>
   )
 }
