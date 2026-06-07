@@ -108,13 +108,17 @@ export function SegmentConnector({ mode, durationMin, transitSteps, onModeChange
         )}
 
         {toPlaceId && tripId && !hasNote && !editing && (
-          <button
-            onClick={() => setEditing(true)}
-            title="Añadir nota"
-            className="ml-auto opacity-0 group-hover/seg:opacity-100 transition-opacity text-ink-faint/40 hover:text-ink-muted"
-          >
-            <MessageSquare size={10} />
-          </button>
+          <>
+            <span className="text-ink-faint/30">·</span>
+            <button
+              onClick={() => setEditing(true)}
+              title="Añadir una nota entre estas paradas"
+              className="inline-flex items-center gap-0.5 text-ink-muted hover:text-brand-400 transition-colors font-medium"
+            >
+              <MessageSquare size={10} />
+              + nota
+            </button>
+          </>
         )}
       </div>
 

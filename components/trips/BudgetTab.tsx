@@ -63,7 +63,6 @@ export function BudgetTab({ trip, itinerary, items, onCurrencyChange }: Props) {
   const [editingBudget, setEditingBudget] = useState(false)
   const [budgetInput,   setBudgetInput]   = useState(String(trip.budget ?? ''))
   const [currencyInput, setCurrencyInput] = useState(currency)
-  const [saving,        setSaving]        = useState(false)
 
   // Live totals from shared items state
   const allPlaces = itinerary.flatMap(d => items[d.id] ?? [])
@@ -126,19 +125,19 @@ export function BudgetTab({ trip, itinerary, items, onCurrencyChange }: Props) {
   }
 
   const saveBudget = async () => {
-    setSaving(true)
     const newBudget   = budgetInput ? parseFloat(budgetInput) : null
     const newCurrency = currencyInput
+    const prevBudget  = budget
+    // Optimistic: apply + close immediately so it feels instant, then persist.
+    setBudget(newBudget)
+    if (newCurrency !== currency) onCurrencyChange(newCurrency)
+    setEditingBudget(false)
     try {
       await updateTripBudget(trip.id, newBudget, newCurrency)
-      setBudget(newBudget)
-      if (newCurrency !== currency) onCurrencyChange(newCurrency)
-      setEditingBudget(false)
       toast.success('Presupuesto guardado')
     } catch {
+      setBudget(prevBudget)
       toast.error('No se pudo guardar')
-    } finally {
-      setSaving(false)
     }
   }
 
@@ -150,13 +149,23 @@ export function BudgetTab({ trip, itinerary, items, onCurrencyChange }: Props) {
         <div className="flex items-center justify-between">
           <p className="text-sm font-semibold text-ink">Presupuesto total</p>
           {!editingBudget && (
-            <button
-              onClick={openEdit}
-              className="flex items-center gap-1.5 text-xs text-ink-muted hover:text-brand-400 transition-colors"
-            >
-              <PencilLine size={12} />
-              {hasBudget ? `${symbol} ${fmt(budget)}` : 'Establecer presupuesto'}
-            </button>
+            hasBudget ? (
+              <button
+                onClick={openEdit}
+                className="flex items-center gap-1.5 text-xs text-ink-muted hover:text-brand-400 transition-colors"
+              >
+                <PencilLine size={12} />
+                {symbol} {fmt(budget)}
+              </button>
+            ) : (
+              <button
+                onClick={openEdit}
+                className="flex items-center gap-1.5 px-3 py-1.5 bg-brand-400 text-white text-xs font-semibold rounded-lg hover:bg-brand-500 transition-colors"
+              >
+                <PencilLine size={12} />
+                Establecer presupuesto
+              </button>
+            )
           )}
         </div>
 
@@ -184,12 +193,9 @@ export function BudgetTab({ trip, itinerary, items, onCurrencyChange }: Props) {
             <div className="flex gap-2">
               <button
                 onClick={saveBudget}
-                disabled={saving}
-                className="flex items-center gap-1.5 px-4 py-2 bg-brand-400 text-white text-xs font-semibold rounded-xl hover:bg-brand-500 disabled:opacity-60 transition-colors"
+                className="flex items-center gap-1.5 px-4 py-2 bg-brand-400 text-white text-xs font-semibold rounded-xl hover:bg-brand-500 transition-colors"
               >
-                {saving
-                  ? <span className="w-3 h-3 rounded-full border-2 border-white/30 border-t-white animate-spin" />
-                  : <><Check size={13} />Guardar</>}
+                <Check size={13} />Guardar
               </button>
               <button
                 onClick={() => setEditingBudget(false)}

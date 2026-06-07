@@ -28,8 +28,9 @@ interface Props { trip: TripWithStatus }
 export function TripSettingsView({ trip }: Props) {
   return (
     <div className="min-h-screen bg-surface-muted">
-      {/* Compact header strip */}
-      <div className="bg-surface border-b border-ink/[0.06]">
+      {/* Compact header strip — safe-top so the device status bar (clock/notch)
+          doesn't cover the back arrow + title on native */}
+      <div className="bg-surface border-b border-ink/[0.06] safe-top sticky top-0 z-20">
         <div className="max-w-2xl mx-auto px-4 py-4 flex items-center gap-3">
           <Link
             href={`/trips/${trip.id}`}
