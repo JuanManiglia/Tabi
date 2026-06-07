@@ -20,7 +20,6 @@ import { PhotoSpotLayer } from './PhotoSpotLayer'
 import { PhotoSpotCard } from './PhotoSpotCard'
 import { AddPhotoSpotModal } from './AddPhotoSpotModal'
 import { NearbyFoodSheet } from './NearbyFoodSheet'
-import { getPlaceGuide, type PlaceGuide } from '@/app/actions/ai'
 import { type PhotoSpot } from '@/app/actions/photoSpots'
 
 const API_KEY = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY!
@@ -109,16 +108,30 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
   const [costVal, setCostVal]         = useState('')
   const [foodOpen, setFoodOpen]       = useState(false)
   const [foodCenter, setFoodCenter]   = useState<{ lat: number; lng: number } | null>(null)
-  const [guide, setGuide]             = useState<PlaceGuide | null>(null)
+  const [guide, setGuide]             = useState('')
   const [guideLoading, setGuideLoading] = useState(false)
 
+  // Streamed AI guide: text appears as it's generated (feels instant) + cached server-side.
   const loadGuide = async () => {
     if (!selected) return
-    setGuideLoading(true)
+    setGuideLoading(true); setGuide('')
     try {
-      const g = await getPlaceGuide(selected.name, { category: selected.category, address: selected.address })
-      setGuide(g)
-      if (!g) toast('No encontré datos fiables de este lugar')
+      const res = await fetch('/api/place-guide', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: selected.name, category: selected.category, address: selected.address }),
+      })
+      if (!res.ok || !res.body) throw new Error('guide failed')
+      const reader = res.body.getReader()
+      const dec = new TextDecoder()
+      let acc = ''
+      for (;;) {
+        const { done, value } = await reader.read()
+        if (done) break
+        acc += dec.decode(value, { stream: true })
+        setGuide(acc)
+      }
+      if (!acc.trim()) setGuide('No tengo datos fiables de este lugar.')
     } catch { toast.error('No se pudo cargar la guía') }
     finally { setGuideLoading(false) }
   }
@@ -200,7 +213,7 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
     : false
 
   useEffect(() => { setWishing(false) }, [selected])
-  useEffect(() => { setGalleryIdx(0); setGuide(null); setGuideLoading(false) }, [selected?.googlePlaceId])
+  useEffect(() => { setGalleryIdx(0); setGuide(''); setGuideLoading(false) }, [selected?.googlePlaceId])
   useEffect(() => { onPlacePanelOpenChange?.(!!selected) }, [selected, onPlacePanelOpenChange])
   const map            = useMap()
   const placesLib      = useMapsLibrary('places')
@@ -795,9 +808,9 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
                 <p className="text-xs text-ink-muted leading-relaxed mb-3 line-clamp-4">{selected.description}</p>
               )}
 
-              {/* AI guide — history + curious facts, like a local guide (lazy) */}
+              {/* AI guide — history + curious facts, streamed so it appears instantly */}
               <div className="mb-3">
-                {!guide && !guideLoading && (
+                {!guide && !guideLoading ? (
                   <button
                     onClick={loadGuide}
                     className="inline-flex items-center gap-1.5 text-xs px-2.5 py-1.5 rounded-lg bg-brand-50 text-brand-500 font-semibold hover:bg-brand-100 transition-colors"
@@ -805,30 +818,20 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
                     <Sparkles size={12} />
                     Datos curiosos
                   </button>
-                )}
-                {guideLoading && (
-                  <p className="flex items-center gap-1.5 text-xs text-ink-faint">
-                    <span className="w-3 h-3 rounded-full border-2 border-brand-400/30 border-t-brand-400 animate-spin" />
-                    El guía está investigando…
-                  </p>
-                )}
-                {guide && (
-                  <div className="rounded-xl bg-surface-subtle/60 border border-ink/[0.06] p-3 space-y-2">
+                ) : (
+                  <div className="rounded-xl bg-surface-subtle/60 border border-ink/[0.06] p-3 space-y-1.5">
                     <div className="flex items-center gap-1.5 text-[11px] font-semibold text-brand-500">
                       <Sparkles size={11} /> Guía
+                      {guideLoading && !guide && (
+                        <span className="w-3 h-3 rounded-full border-2 border-brand-400/30 border-t-brand-400 animate-spin" />
+                      )}
                     </div>
-                    {guide.summary && <p className="text-[12.5px] text-ink-muted leading-relaxed">{guide.summary}</p>}
-                    {guide.facts.length > 0 && (
-                      <ul className="space-y-1.5">
-                        {guide.facts.map((f, i) => (
-                          <li key={i} className="flex gap-2 text-[12px] text-ink-muted leading-snug">
-                            <span className="text-brand-400 flex-shrink-0">•</span>
-                            <span>{f}</span>
-                          </li>
-                        ))}
-                      </ul>
+                    {guide
+                      ? <p className="text-[12.5px] text-ink-muted leading-relaxed whitespace-pre-line">{guide}</p>
+                      : <p className="text-xs text-ink-faint">El guía está escribiendo…</p>}
+                    {guide && !guideLoading && (
+                      <p className="text-[10px] text-ink-faint/70 pt-0.5">Generado por IA · puede contener errores</p>
                     )}
-                    <p className="text-[10px] text-ink-faint/70">Generado por IA · puede contener errores</p>
                   </div>
                 )}
               </div>
