@@ -176,12 +176,24 @@ export function ItineraryBoard({ days, tripId, tripTitle, destination, items, se
       toast('La ruta ya está optimizada')
       return
     }
+    const prevOrder = arr // snapshot for one-click undo
+    const persist = (order: Place[]) =>
+      reorderPlaces({ tripId, moves: order.map((p, idx) => ({ placeId: p.id, dayId, sortOrder: idx })) })
+
     setItems(prev => ({ ...prev, [dayId]: next }))
-    const moves = next.map((place, idx) => ({ placeId: place.id, dayId, sortOrder: idx }))
     try {
-      await reorderPlaces({ tripId, moves })
-      toast.success('Ruta optimizada por cercanía')
+      await persist(next)
+      toast.success('Ruta optimizada por cercanía', {
+        action: {
+          label: 'Deshacer',
+          onClick: () => {
+            setItems(prev => ({ ...prev, [dayId]: prevOrder }))
+            void persist(prevOrder).catch(() => toast.error('No se pudo deshacer'))
+          },
+        },
+      })
     } catch {
+      setItems(prev => ({ ...prev, [dayId]: prevOrder })) // revert optimistic update
       toast.error('No se pudo optimizar la ruta')
     }
   }, [items, tripId, setItems])
