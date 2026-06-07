@@ -252,8 +252,8 @@ function DaySelector({ days, items }: { days: DayWithPlaces[]; items: PlaceMap }
 
   return (
     <div
-      className="md:hidden sticky z-20 -mx-4 px-4 py-2 mb-3 bg-surface-muted/95 backdrop-blur-sm border-b border-ink/[0.06]"
-      style={{ top: 'var(--tabi-safe-top)' }}
+      className="md:hidden sticky z-[19] -mx-4 px-4 py-2 mb-3 bg-surface-muted/95 backdrop-blur-sm border-b border-ink/[0.06]"
+      style={{ top: 'calc(var(--tabi-safe-top) + 48px)' }}
     >
       <div className="flex gap-1.5 overflow-x-auto scrollbar-none">
         {days.map((d, i) => {

@@ -15,7 +15,7 @@ export const TRIP_SECTIONS: Array<{ id: TripSection; label: string; icon: React.
   { id: 'map',       label: 'Mapa',            icon: Map,       mobileOnly: true },
   { id: 'notes',     label: 'Notas',           icon: BookOpen  },
   { id: 'stays',     label: 'Hospedaje',       icon: BedDouble },
-  { id: 'flights',   label: 'Vuelos',          icon: Plane     },
+  { id: 'flights',   label: 'Transporte',      icon: Plane     },
   { id: 'wishlist',  label: 'Lista de deseos', icon: Heart     },
   { id: 'budget',    label: 'Presupuesto',     icon: Wallet    },
   { id: 'people',    label: 'Colaboradores',   icon: Users     },

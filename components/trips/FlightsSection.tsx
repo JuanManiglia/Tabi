@@ -56,9 +56,9 @@ export function FlightsSection({ tripId, initialFlights }: Props) {
           <div className="w-14 h-14 rounded-2xl bg-surface-subtle flex items-center justify-center mb-4">
             <Plane size={24} className="text-ink-faint" />
           </div>
-          <p className="font-display text-display-xs text-ink font-semibold">Sin vuelos</p>
+          <p className="font-display text-display-xs text-ink font-semibold">Sin transportes</p>
           <p className="text-ink-muted text-sm mt-2 text-balance">
-            Añade vuelos pegando el email de confirmación o manualmente.
+            Añade vuelos, trenes o buses pegando el email de confirmación o manualmente.
           </p>
         </div>
       ) : (
@@ -77,7 +77,7 @@ export function FlightsSection({ tripId, initialFlights }: Props) {
         className="w-full flex items-center justify-center gap-2 py-3 rounded-2xl border-2 border-dashed border-ink/[0.08] hover:border-brand-400/40 text-sm text-ink-muted hover:text-brand-400 transition-colors"
       >
         <Plus size={16} />
-        Añadir vuelo
+        Añadir transporte
       </button>
 
       <AddFlightSheet
@@ -110,7 +110,7 @@ function FlightCard({ flight, symbol, onDelete }: { flight: Flight; symbol: stri
           <div className="min-w-0 flex-1">
             {/* Airline + flight number */}
             <p className="font-semibold text-ink leading-tight">
-              {[flight.airline, flight.flight_number].filter(Boolean).join(' · ') || 'Vuelo'}
+              {[flight.airline, flight.flight_number].filter(Boolean).join(' · ') || 'Transporte'}
             </p>
 
             {/* Route */}
@@ -254,11 +254,11 @@ function AddFlightSheet({ open, tripId, onClose, onCreated }: {
         tripId,
         airline:          form.airline.trim()          || null,
         flightNumber:     form.flightNumber.trim()     || null,
-        departureAirport: form.departureAirport.trim().toUpperCase() || null,
+        departureAirport: form.departureAirport.trim()  || null,
         departureCity:    form.departureCity.trim()    || null,
         departureDate:    form.departureDate           || null,
         departureTime:    form.departureTime           || null,
-        arrivalAirport:   form.arrivalAirport.trim().toUpperCase()   || null,
+        arrivalAirport:   form.arrivalAirport.trim()    || null,
         arrivalCity:      form.arrivalCity.trim()      || null,
         arrivalDate:      form.arrivalDate             || null,
         arrivalTime:      form.arrivalTime             || null,
@@ -308,7 +308,7 @@ function AddFlightSheet({ open, tripId, onClose, onCreated }: {
               <div className="w-10 h-1 bg-ink/10 rounded-full mx-auto mb-4" />
               <div className="flex items-center justify-between">
                 <div>
-                  <p className="font-semibold text-ink">Añadir vuelo</p>
+                  <p className="font-semibold text-ink">Añadir transporte</p>
                   {multipleSegments && mode === 'manual' && (
                     <p className="text-xs text-ink-faint mt-0.5">
                       Segmento {parsedIdx + 1} de {parsed.length}
@@ -369,11 +369,11 @@ function AddFlightSheet({ open, tripId, onClose, onCreated }: {
               ) : (
                 <>
                   <div className="grid grid-cols-2 gap-3">
-                    <Field label="Aerolínea">
-                      <input type="text" value={form.airline} onChange={setField('airline')} placeholder="Iberia, Ryanair…" />
+                    <Field label="Compañía">
+                      <input type="text" value={form.airline} onChange={setField('airline')} placeholder="Iberia, Renfe, JR…" />
                     </Field>
-                    <Field label="Nº vuelo">
-                      <input type="text" value={form.flightNumber} onChange={setField('flightNumber')} placeholder="IB6251" />
+                    <Field label="Número">
+                      <input type="text" value={form.flightNumber} onChange={setField('flightNumber')} placeholder="IB6251 / Nozomi 21" />
                     </Field>
                   </div>
 
@@ -388,8 +388,8 @@ function AddFlightSheet({ open, tripId, onClose, onCreated }: {
                         placeholder="Madrid"
                       />
                     </div>
-                    <Field label="Aeropuerto">
-                      <input type="text" value={form.departureAirport} onChange={setField('departureAirport')} placeholder="MAD" maxLength={4} />
+                    <Field label="Estación / Aeropuerto">
+                      <input type="text" value={form.departureAirport} onChange={setField('departureAirport')} placeholder="MAD / Tokyo Sta." maxLength={20} />
                     </Field>
                   </div>
                   <div className="grid grid-cols-2 gap-3">
@@ -412,8 +412,8 @@ function AddFlightSheet({ open, tripId, onClose, onCreated }: {
                         placeholder="Tokyo"
                       />
                     </div>
-                    <Field label="Aeropuerto">
-                      <input type="text" value={form.arrivalAirport} onChange={setField('arrivalAirport')} placeholder="NRT" maxLength={4} />
+                    <Field label="Estación / Aeropuerto">
+                      <input type="text" value={form.arrivalAirport} onChange={setField('arrivalAirport')} placeholder="NRT / Kyoto Sta." maxLength={20} />
                     </Field>
                   </div>
                   <div className="grid grid-cols-2 gap-3">
