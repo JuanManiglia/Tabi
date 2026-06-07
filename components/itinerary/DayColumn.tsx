@@ -2,7 +2,7 @@
 import { Fragment, useState, useRef, useEffect } from 'react'
 import { useDroppable } from '@dnd-kit/core'
 import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable'
-import { BedDouble, ChevronDown, Route } from 'lucide-react'
+import { BedDouble, ChevronDown, Route, Undo2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { type DayWithPlaces, type Place, type PlaceCategory } from '@/lib/trips/places'
@@ -31,6 +31,8 @@ interface Props {
   onPlaceDeleted: (dayId: string, placeId: string) => void
   onSegmentModeChange: (fromId: string, toId: string, mode: TravelMode) => void
   onOptimizeDay?: (dayId: string) => void
+  onUndoOptimize?: (dayId: string) => void
+  canUndoOptimize?: boolean
   onPlaceFocus?: (place: Place) => void
   onExpenseChange?: (placeId: string, cost: number | null, isShared: boolean, splitCount: number) => void
   accommodations?: Accommodation[]
@@ -41,7 +43,7 @@ interface Props {
 export function DayColumn({
   day, dayIndex, places, tripId, tripTitle, destination,
   segmentModes, segmentDurations, segmentTransit,
-  onPlaceAdded, onPlaceDeleted, onSegmentModeChange, onOptimizeDay, onPlaceFocus, onExpenseChange,
+  onPlaceAdded, onPlaceDeleted, onSegmentModeChange, onOptimizeDay, onUndoOptimize, canUndoOptimize, onPlaceFocus, onExpenseChange,
   accommodations, wishlistPlaces, allTripPlaces,
 }: Props) {
   const dayColor   = DAY_COLORS[dayIndex % DAY_COLORS.length]
@@ -140,7 +142,16 @@ export function DayColumn({
           </div>
 
           <div className="flex items-center gap-1 flex-shrink-0">
-            {optimizable && onOptimizeDay && (
+            {canUndoOptimize && onUndoOptimize ? (
+              <button
+                onClick={e => { e.stopPropagation(); onUndoOptimize(day.id) }}
+                title="Restaurar el orden anterior"
+                className="inline-flex items-center gap-1 text-[11px] font-semibold text-ink-muted hover:text-ink px-2 py-1 rounded-lg hover:bg-surface-subtle transition-colors"
+              >
+                <Undo2 size={12} />
+                <span className="hidden sm:inline">Deshacer</span>
+              </button>
+            ) : optimizable && onOptimizeDay ? (
               <button
                 onClick={e => { e.stopPropagation(); onOptimizeDay(day.id) }}
                 title="Reordenar las paradas por cercanía"
@@ -149,7 +160,7 @@ export function DayColumn({
                 <Route size={12} />
                 <span className="hidden sm:inline">Optimizar ruta</span>
               </button>
-            )}
+            ) : null}
             <ChevronDown
               size={14}
               className={cn(

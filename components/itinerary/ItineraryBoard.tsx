@@ -36,6 +36,9 @@ function haversineKm(a: { lat: number; lng: number }, b: { lat: number; lng: num
   return 2 * R * Math.asin(Math.sqrt(s))
 }
 
+const persistOrder = (tripId: string, dayId: string, order: Place[]) =>
+  reorderPlaces({ tripId, moves: order.map((p, idx) => ({ placeId: p.id, dayId, sortOrder: idx })) })
+
 function findContainer(map: PlaceMap, id: string): string | undefined {
   if (id in map) return id
   return Object.keys(map).find(key => map[key].some(p => p.id === id))
@@ -63,6 +66,9 @@ export function ItineraryBoard({ days, tripId, tripTitle, destination, items, se
     setItems(prev => ({ ...prev, [dayId]: (prev[dayId] ?? []).filter(p => p.id !== placeId) }))
   }, [setItems])
   const [activePlace, setActivePlace] = useState<Place | null>(null)
+  // Per-day snapshot of the order before "Optimizar ruta", so we can offer a
+  // persistent in-header "Deshacer" instead of relying on an ephemeral toast.
+  const [undoByDay, setUndoByDay] = useState<Record<string, Place[]>>({})
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
@@ -118,6 +124,12 @@ export function ItineraryBoard({ days, tripId, tripTitle, destination, items, se
         setItems(nextItems)
       }
     }
+
+    // A manual reorder invalidates the stored "Deshacer optimización" snapshot
+    setUndoByDay(prev => {
+      if (!prev[activeContainer] && !prev[overContainer]) return prev
+      const n = { ...prev }; delete n[activeContainer]; delete n[overContainer]; return n
+    })
 
     // Persist only the affected days
     const affectedDays = new Set([activeContainer, overContainer])
@@ -176,27 +188,26 @@ export function ItineraryBoard({ days, tripId, tripTitle, destination, items, se
       toast('La ruta ya está optimizada')
       return
     }
-    const prevOrder = arr // snapshot for one-click undo
-    const persist = (order: Place[]) =>
-      reorderPlaces({ tripId, moves: order.map((p, idx) => ({ placeId: p.id, dayId, sortOrder: idx })) })
-
+    const prevOrder = arr // snapshot for the in-header "Deshacer"
     setItems(prev => ({ ...prev, [dayId]: next }))
     try {
-      await persist(next)
-      toast.success('Ruta optimizada por cercanía', {
-        action: {
-          label: 'Deshacer',
-          onClick: () => {
-            setItems(prev => ({ ...prev, [dayId]: prevOrder }))
-            void persist(prevOrder).catch(() => toast.error('No se pudo deshacer'))
-          },
-        },
-      })
+      await persistOrder(tripId, dayId, next)
+      setUndoByDay(prev => ({ ...prev, [dayId]: prevOrder }))
+      toast.success('Ruta optimizada · pulsa "Deshacer" para revertir')
     } catch {
       setItems(prev => ({ ...prev, [dayId]: prevOrder })) // revert optimistic update
       toast.error('No se pudo optimizar la ruta')
     }
   }, [items, tripId, setItems])
+
+  const handleUndoOptimize = useCallback(async (dayId: string) => {
+    const prevOrder = undoByDay[dayId]
+    if (!prevOrder) return
+    setItems(prev => ({ ...prev, [dayId]: prevOrder }))
+    setUndoByDay(prev => { const n = { ...prev }; delete n[dayId]; return n })
+    try { await persistOrder(tripId, dayId, prevOrder); toast('Orden anterior restaurado') }
+    catch { toast.error('No se pudo deshacer') }
+  }, [undoByDay, tripId, setItems])
 
   const allTripPlaceNames = Object.values(items).flat().map(p => p.title)
 
@@ -216,6 +227,8 @@ export function ItineraryBoard({ days, tripId, tripTitle, destination, items, se
             dayIndex={i}
             places={items[day.id] ?? []}
             onOptimizeDay={handleOptimizeDay}
+            onUndoOptimize={handleUndoOptimize}
+            canUndoOptimize={!!undoByDay[day.id]}
             tripId={tripId}
             tripTitle={tripTitle}
             destination={destination}
