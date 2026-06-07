@@ -59,6 +59,9 @@ interface Props {
   onTransitStepsComputed?: (steps: Record<string, DirectionStep[]>) => void
   wishlistPlaces?: Place[]
   onWishlistAdd?: (place: Place) => void
+  /** Notifies when the rich place panel opens/closes, so the mobile day sheet
+   *  can hide and not cover the card's actions. */
+  onPlacePanelOpenChange?: (open: boolean) => void
 }
 
 export function MapPanel(props: Props) {
@@ -91,7 +94,7 @@ function todayHoursFrom(oh: { weekdayDescriptions?: string[] } | null | undefine
   return wd[idx]?.replace(/^[^:]+:\s*/, '') ?? null
 }
 
-function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focusRequest, segmentModes, onDurationsComputed, onTransitStepsComputed, wishlistPlaces, onWishlistAdd }: Props) {
+function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focusRequest, segmentModes, onDurationsComputed, onTransitStepsComputed, wishlistPlaces, onWishlistAdd, onPlacePanelOpenChange }: Props) {
   const [selected, setSelected]           = useState<SelectedPlace | null>(null)
   const [galleryIdx, setGalleryIdx]       = useState(0)
   // Wanderlog-style place-card actions (only for saved places)
@@ -181,6 +184,7 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
 
   useEffect(() => { setWishing(false) }, [selected])
   useEffect(() => { setGalleryIdx(0) }, [selected?.googlePlaceId])
+  useEffect(() => { onPlacePanelOpenChange?.(!!selected) }, [selected, onPlacePanelOpenChange])
   const map            = useMap()
   const placesLib      = useMapsLibrary('places')
   const hasFitBounds   = useRef(false)

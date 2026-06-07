@@ -436,6 +436,9 @@ function MobileMapSection({ trip, itinerary, items, wishlistPlaces, onWishlistAd
     return dest ? { lat: dest.lat!, lng: dest.lng! } : undefined
   }, [trip.destinations])
 
+  // Hide the day sheet while a place card is open so it doesn't cover the card's actions.
+  const [placeCardOpen, setPlaceCardOpen] = useState(false)
+
   return (
     <div className="md:hidden fixed inset-0 z-10 top-0">
       <MapPanel
@@ -449,8 +452,9 @@ function MobileMapSection({ trip, itinerary, items, wishlistPlaces, onWishlistAd
         onDurationsComputed={() => {}}
         wishlistPlaces={wishlistPlaces}
         onWishlistAdd={onWishlistAdd}
+        onPlacePanelOpenChange={setPlaceCardOpen}
       />
-      <MobileMapDaySheet days={daysForMap} flights={flights} onPlaceFocus={onPlaceFocus} />
+      {!placeCardOpen && <MobileMapDaySheet days={daysForMap} flights={flights} onPlaceFocus={onPlaceFocus} />}
     </div>
   )
 }
