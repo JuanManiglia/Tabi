@@ -53,27 +53,14 @@ export function TripDetailView({ trip, itinerary, initialStays, initialWishlist,
   const focusKeyRef                       = useRef(0)
   const [focusRequest, setFocusRequest]   = useState<{ place: Place; key: number } | null>(null)
 
-  // Mobile layout preference: 'tabs' (classic: separate Itinerario/Mapa tabs) or
-  // 'fused' (Wanderlog-style map-on-top + list below). Persisted per device.
-  const [mobileLayout, setMobileLayout]   = useState<'tabs' | 'fused'>('tabs')
-  useEffect(() => {
-    const v = typeof window !== 'undefined' ? window.localStorage.getItem('tabi:mobileLayout') : null
-    if (v === 'fused' || v === 'tabs') setMobileLayout(v)
-  }, [])
-  const changeMobileLayout = useCallback((v: 'tabs' | 'fused') => {
-    setMobileLayout(v)
-    try { window.localStorage.setItem('tabi:mobileLayout', v) } catch { /* ignore */ }
-  }, [])
-
   const handlePlaceFocus = useCallback((place: Place) => {
     if (!place.lat || !place.lng) return
     setFocusRequest({ place, key: ++focusKeyRef.current })
-    // On mobile classic layout, switch to the Map tab so the pan is visible.
-    // In fused layout the map is already inline, so stay put.
-    if (typeof window !== 'undefined' && window.matchMedia('(max-width: 767px)').matches && mobileLayout !== 'fused') {
+    // On mobile, switch to Map tab so the user actually sees the pan
+    if (typeof window !== 'undefined' && window.matchMedia('(max-width: 767px)').matches) {
       setActiveSection('map')
     }
-  }, [mobileLayout])
+  }, [])
 
   const { isLive } = useRealtimeItinerary(trip.id, setItems)
 
@@ -158,8 +145,6 @@ export function TripDetailView({ trip, itinerary, initialStays, initialWishlist,
                 focusRequest={focusRequest}
                 onPlaceFocus={handlePlaceFocus}
                 flights={initialFlights}
-                mobileLayout={mobileLayout}
-                onMobileLayoutChange={changeMobileLayout}
               />
             )}
             {activeSection === 'notes' && (
@@ -319,13 +304,10 @@ interface ItineraryTabProps {
   focusRequest: { place: Place; key: number } | null
   onPlaceFocus: (place: Place) => void
   flights: Flight[]
-  mobileLayout: 'tabs' | 'fused'
-  onMobileLayoutChange: (v: 'tabs' | 'fused') => void
 }
 
-function ItineraryTab({ trip, itinerary, items, setItems, onExpenseChange, accommodations, wishlistPlaces, onWishlistAdd, isLive, focusRequest, onPlaceFocus, flights, mobileLayout, onMobileLayoutChange }: ItineraryTabProps) {
+function ItineraryTab({ trip, itinerary, items, setItems, onExpenseChange, accommodations, wishlistPlaces, onWishlistAdd, isLive, focusRequest, onPlaceFocus, flights }: ItineraryTabProps) {
   const isDesktop = useIsDesktop()
-  const mobileFused = !isDesktop && mobileLayout === 'fused'
   const [segmentModes,     setSegmentModes]     = useState<Record<string, TravelMode>>({})
   const [segmentDurations, setSegmentDurations] = useState<Record<string, number | null>>({})
   const [segmentTransit,   setSegmentTransit]   = useState<Record<string, DirectionStep[]>>({})
@@ -377,50 +359,9 @@ function ItineraryTab({ trip, itinerary, items, setItems, onExpenseChange, accom
     return <EmptySection icon={Calendar} label="Generando días…" description="Los días aparecerán en cuanto se sincronicen con la base de datos." />
   }
 
-  // Single MapPanel element — only ever rendered in ONE slot at a time
-  // (desktop side rail OR mobile-fused inline), never both.
-  const mapPanel = (
-    <MapPanel
-      tripId={trip.id}
-      days={daysForMap}
-      places={allPlaces}
-      defaultCenter={defaultCenter}
-      onPlaceAdded={handlePlaceAdded}
-      focusRequest={focusRequest}
-      segmentModes={segmentModes}
-      onDurationsComputed={handleDurationsComputed}
-      onTransitStepsComputed={handleTransitStepsComputed}
-      wishlistPlaces={wishlistPlaces}
-      onWishlistAdd={onWishlistAdd}
-    />
-  )
-
   return (
     <div className="flex gap-5 items-start">
       <div className="w-full md:w-[460px] flex-shrink-0">
-        {/* Mobile layout toggle: classic list vs Wanderlog-style map + list */}
-        <div className="md:hidden flex items-center gap-1 mb-3 bg-surface-subtle rounded-xl p-1">
-          {([['tabs', 'Lista'], ['fused', 'Mapa + lista']] as const).map(([v, label]) => (
-            <button
-              key={v}
-              onClick={() => onMobileLayoutChange(v)}
-              className={cn(
-                'flex-1 py-1.5 rounded-lg text-xs font-semibold transition-colors',
-                mobileLayout === v ? 'bg-surface shadow-sm text-ink' : 'text-ink-faint hover:text-ink-muted',
-              )}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-
-        {/* Inline map on top (fused mobile) */}
-        {mobileFused && (
-          <div className="md:hidden h-[42vh] mb-3 rounded-2xl overflow-hidden border border-ink/[0.06] shadow-card">
-            {mapPanel}
-          </div>
-        )}
-
         <DaySelector days={itinerary} items={items} />
         {isLive && (
           <div className="flex items-center gap-1.5 mb-3 text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
@@ -447,12 +388,24 @@ function ItineraryTab({ trip, itinerary, items, setItems, onExpenseChange, accom
         />
       </div>
 
-      {/* Map — desktop side rail. On mobile-tabs the dedicated Mapa tab handles
-            it; on mobile-fused it's mounted inline above (so it's never mounted
-            twice and never left hidden with stuck portals). */}
+      {/* Map — desktop only. On mobile the user has the dedicated Mapa tab; mounting
+            it here too would leave portaled overlays (PlaceInfoCard, DirectionsPanel)
+            stuck on screen even when this column is CSS-hidden. */}
       {isDesktop && (
         <div className="hidden md:block flex-1 min-w-0 sticky top-0 h-screen -mt-[var(--hero-h,0px)]">
-          {mapPanel}
+          <MapPanel
+            tripId={trip.id}
+            days={daysForMap}
+            places={allPlaces}
+            defaultCenter={defaultCenter}
+            onPlaceAdded={handlePlaceAdded}
+            focusRequest={focusRequest}
+            segmentModes={segmentModes}
+            onDurationsComputed={handleDurationsComputed}
+            onTransitStepsComputed={handleTransitStepsComputed}
+            wishlistPlaces={wishlistPlaces}
+            onWishlistAdd={onWishlistAdd}
+          />
         </div>
       )}
     </div>
