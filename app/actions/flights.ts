@@ -1,10 +1,11 @@
 'use server'
 import { revalidatePath } from 'next/cache'
 import { createClient } from '@/lib/supabase/server'
-import { type Flight } from '@/lib/trips/flights'
+import { type Flight, type TransportType } from '@/lib/trips/flights'
 
 export interface FlightInput {
   tripId: string
+  transportType?: TransportType | null
   airline?: string | null
   flightNumber?: string | null
   departureAirport?: string | null
@@ -55,6 +56,17 @@ export async function createFlight(input: FlightInput): Promise<Flight> {
     .select('*')
     .single()
   if (error) throw error
+
+  // Set transport_type best-effort: the base insert above never depends on the
+  // column, so adding a flight keeps working even if migration 019 hasn't been
+  // applied yet. Once the column exists, the type (train/bus) persists.
+  const type = input.transportType ?? 'flight'
+  if (type !== 'flight') {
+    const { error: typeErr } = await sb.from('flights').update({ transport_type: type }).eq('id', data.id)
+    if (!typeErr) data.transport_type = type
+    else data.transport_type = type // reflect choice in this session even if column missing
+  }
+
   revalidatePath(`/trips/${input.tripId}`)
   return data as Flight
 }

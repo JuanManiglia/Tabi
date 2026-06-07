@@ -144,6 +144,7 @@ export function TripDetailView({ trip, itinerary, initialStays, initialWishlist,
                 isLive={isLive}
                 focusRequest={focusRequest}
                 onPlaceFocus={handlePlaceFocus}
+                flights={initialFlights}
               />
             )}
             {activeSection === 'notes' && (
@@ -302,9 +303,10 @@ interface ItineraryTabProps {
   isLive: boolean
   focusRequest: { place: Place; key: number } | null
   onPlaceFocus: (place: Place) => void
+  flights: Flight[]
 }
 
-function ItineraryTab({ trip, itinerary, items, setItems, onExpenseChange, accommodations, wishlistPlaces, onWishlistAdd, isLive, focusRequest, onPlaceFocus }: ItineraryTabProps) {
+function ItineraryTab({ trip, itinerary, items, setItems, onExpenseChange, accommodations, wishlistPlaces, onWishlistAdd, isLive, focusRequest, onPlaceFocus, flights }: ItineraryTabProps) {
   const isDesktop = useIsDesktop()
   const [segmentModes,     setSegmentModes]     = useState<Record<string, TravelMode>>({})
   const [segmentDurations, setSegmentDurations] = useState<Record<string, number | null>>({})
@@ -382,6 +384,7 @@ function ItineraryTab({ trip, itinerary, items, setItems, onExpenseChange, accom
           onExpenseChange={onExpenseChange}
           accommodations={accommodations}
           wishlistPlaces={wishlistPlaces}
+          flights={flights}
         />
       </div>
 

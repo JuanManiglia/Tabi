@@ -17,6 +17,7 @@ import { arrayMove, sortableKeyboardCoordinates } from '@dnd-kit/sortable'
 import { toast } from 'sonner'
 import { type DayWithPlaces, type Place } from '@/lib/trips/places'
 import { type Accommodation } from '@/lib/trips/accommodations'
+import { type Flight } from '@/lib/trips/flights'
 import { type TravelMode } from '@/lib/trips/routes'
 import { reorderPlaces } from '@/app/actions/places'
 import { DayColumn } from './DayColumn'
@@ -59,9 +60,10 @@ interface Props {
   onExpenseChange?: (placeId: string, cost: number | null, isShared: boolean, splitCount: number) => void
   accommodations?: Accommodation[]
   wishlistPlaces?: Place[]
+  flights?: Flight[]
 }
 
-export function ItineraryBoard({ days, tripId, tripTitle, destination, items, setItems, segmentModes, segmentDurations, segmentTransit, onSegmentModeChange, onPlaceFocus, onExpenseChange, accommodations, wishlistPlaces }: Props) {
+export function ItineraryBoard({ days, tripId, tripTitle, destination, items, setItems, segmentModes, segmentDurations, segmentTransit, onSegmentModeChange, onPlaceFocus, onExpenseChange, accommodations, wishlistPlaces, flights }: Props) {
   const handlePlaceDeleted = useCallback((dayId: string, placeId: string) => {
     setItems(prev => ({ ...prev, [dayId]: (prev[dayId] ?? []).filter(p => p.id !== placeId) }))
   }, [setItems])
@@ -242,6 +244,7 @@ export function ItineraryBoard({ days, tripId, tripTitle, destination, items, se
             onExpenseChange={onExpenseChange}
             accommodations={accommodations}
             wishlistPlaces={wishlistPlaces}
+            flights={flights}
             allTripPlaces={allTripPlaceNames}
           />
           </div>

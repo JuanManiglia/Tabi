@@ -2,11 +2,12 @@
 import { Fragment, useState, useRef, useEffect } from 'react'
 import { useDroppable } from '@dnd-kit/core'
 import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable'
-import { BedDouble, ChevronDown, Route, Undo2 } from 'lucide-react'
+import { BedDouble, ChevronDown, Route, Undo2, Plane, TrainFront, Bus, ArrowRight } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { type DayWithPlaces, type Place, type PlaceCategory } from '@/lib/trips/places'
 import { type Accommodation, getStayForDay, getCheckInForDay, getCheckOutForDay } from '@/lib/trips/accommodations'
+import { type Flight, type TransportType, getTransportForDay } from '@/lib/trips/flights'
 import { type TravelMode, DAY_COLORS } from '@/lib/trips/routes'
 import { createPlace } from '@/app/actions/places'
 import { updateDayTitle } from '@/app/actions/trips'
@@ -37,6 +38,7 @@ interface Props {
   onExpenseChange?: (placeId: string, cost: number | null, isShared: boolean, splitCount: number) => void
   accommodations?: Accommodation[]
   wishlistPlaces?: import('@/lib/trips/places').Place[]
+  flights?: Flight[]
   allTripPlaces?: string[]
 }
 
@@ -44,7 +46,7 @@ export function DayColumn({
   day, dayIndex, places, tripId, tripTitle, destination,
   segmentModes, segmentDurations, segmentTransit,
   onPlaceAdded, onPlaceDeleted, onSegmentModeChange, onOptimizeDay, onUndoOptimize, canUndoOptimize, onPlaceFocus, onExpenseChange,
-  accommodations, wishlistPlaces, allTripPlaces,
+  accommodations, wishlistPlaces, flights, allTripPlaces,
 }: Props) {
   const dayColor   = DAY_COLORS[dayIndex % DAY_COLORS.length]
   const [collapsed, setCollapsed] = useState(false)
@@ -53,6 +55,7 @@ export function DayColumn({
   const stayForDay    = getStayForDay(accommodations ?? [], day.date)
   const checkInDay    = getCheckInForDay(accommodations ?? [], day.date)
   const checkOutDay   = getCheckOutForDay(accommodations ?? [], day.date)
+  const transportToday = getTransportForDay(flights ?? [], day.date)
   const currency    = useCurrency()
   const symbol      = currencySymbol(currency)
 
@@ -175,6 +178,9 @@ export function DayColumn({
       {/* ── Body ───────────────────────────────────────── */}
       {!collapsed && (
         <div className="px-4 pb-5 pt-2">
+
+          {/* Transport departing today (from the Transporte section, matched by date) */}
+          {transportToday.map(t => <TransportBanner key={t.id} flight={t} />)}
 
           {/* Check-in banner (arrival day — keep as compact notice above timeline) */}
           {checkInDay && (
@@ -344,6 +350,42 @@ export function DayColumn({
           </div>
         </div>
       )}
+    </div>
+  )
+}
+
+// ─── Transport banner (derived from the Transporte section, shown on its date) ──
+
+const TRANSPORT_META: Record<TransportType, { label: string; icon: React.ElementType; tile: string; color: string }> = {
+  flight: { label: 'Vuelo', icon: Plane,      tile: 'bg-sky-100 dark:bg-sky-500/15',         color: 'text-sky-600 dark:text-sky-300' },
+  train:  { label: 'Tren',  icon: TrainFront, tile: 'bg-emerald-100 dark:bg-emerald-500/15', color: 'text-emerald-600 dark:text-emerald-300' },
+  bus:    { label: 'Bus',   icon: Bus,        tile: 'bg-amber-100 dark:bg-amber-500/15',     color: 'text-amber-600 dark:text-amber-300' },
+}
+
+function TransportBanner({ flight }: { flight: Flight }) {
+  const meta = TRANSPORT_META[(flight.transport_type as TransportType) ?? 'flight'] ?? TRANSPORT_META.flight
+  const Icon = meta.icon
+  const from = flight.departure_airport || flight.departure_city
+  const to   = flight.arrival_airport || flight.arrival_city
+  const time = flight.departure_time ? flight.departure_time.slice(0, 5) : null
+  return (
+    <div className="flex items-center gap-2.5 px-3 py-2 mb-3 rounded-xl bg-surface-muted border border-ink/[0.06]">
+      <div className={cn('w-6 h-6 rounded-lg flex items-center justify-center flex-shrink-0', meta.tile)}>
+        <Icon size={13} className={meta.color} />
+      </div>
+      <div className="flex-1 min-w-0 flex items-center gap-1.5 text-[11.5px] text-ink-muted">
+        <span className="font-semibold">
+          {[flight.airline, flight.flight_number].filter(Boolean).join(' ') || meta.label}
+        </span>
+        {(from || to) && (
+          <span className="flex items-center gap-1 text-ink-faint truncate">
+            <span>·</span>
+            <span className="truncate">{from}</span>
+            {to && <><ArrowRight size={10} className="flex-shrink-0" /><span className="truncate">{to}</span></>}
+          </span>
+        )}
+      </div>
+      {time && <span className="text-[11px] tabular-nums text-ink-faint flex-shrink-0">{time}</span>}
     </div>
   )
 }

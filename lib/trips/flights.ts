@@ -1,6 +1,9 @@
+export type TransportType = 'flight' | 'train' | 'bus'
+
 export interface Flight {
   id: string
   trip_id: string
+  transport_type?: TransportType | null
   airline: string | null
   flight_number: string | null
   departure_airport: string | null
@@ -16,4 +19,10 @@ export interface Flight {
   notes: string | null
   sort_order: number
   created_at: string
+}
+
+/** Transports departing on `dayDate` — surfaced inline in that day's itinerary. */
+export function getTransportForDay(flights: Flight[], dayDate: string | null): Flight[] {
+  if (!dayDate) return []
+  return flights.filter(f => f.departure_date === dayDate)
 }

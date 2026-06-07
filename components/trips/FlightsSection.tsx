@@ -2,10 +2,16 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react'
 import { createPortal } from 'react-dom'
 import { AnimatePresence, motion } from 'framer-motion'
-import { Plane, Plus, X, Trash2, ArrowRight, Loader2, Sparkles, ChevronRight, MapPin } from 'lucide-react'
+import { Plane, TrainFront, Bus, Plus, X, Trash2, ArrowRight, Loader2, Sparkles, ChevronRight, MapPin } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
-import { type Flight } from '@/lib/trips/flights'
+import { type Flight, type TransportType } from '@/lib/trips/flights'
+
+const TRANSPORT: Record<TransportType, { label: string; icon: React.ElementType; tile: string; color: string }> = {
+  flight: { label: 'Vuelo', icon: Plane,      tile: 'bg-sky-100 dark:bg-sky-500/15',         color: 'text-sky-600 dark:text-sky-300' },
+  train:  { label: 'Tren',  icon: TrainFront, tile: 'bg-emerald-100 dark:bg-emerald-500/15', color: 'text-emerald-600 dark:text-emerald-300' },
+  bus:    { label: 'Bus',   icon: Bus,        tile: 'bg-amber-100 dark:bg-amber-500/15',     color: 'text-amber-600 dark:text-amber-300' },
+}
 import { createFlight, deleteFlight, type FlightInput } from '@/app/actions/flights'
 import { parseFlightEmail, type ParsedFlight, searchCitySuggestions, type CitySuggestion } from '@/app/actions/ai'
 import { useCurrency, currencySymbol } from '@/lib/context/CurrencyContext'
@@ -98,19 +104,21 @@ function FlightCard({ flight, symbol, onDelete }: { flight: Flight; symbol: stri
   const arrDate  = fmtDate(flight.arrival_date)
   const arrTime  = fmtTime(flight.arrival_time)
   const sameDay  = flight.departure_date === flight.arrival_date
+  const cfg      = TRANSPORT[(flight.transport_type as TransportType) ?? 'flight'] ?? TRANSPORT.flight
+  const Icon     = cfg.icon
 
   return (
     <div className="bg-surface rounded-2xl border border-ink/[0.06] shadow-card p-4 group">
       <div className="flex items-start justify-between gap-3">
         <div className="flex items-start gap-3 flex-1 min-w-0">
-          <div className="w-10 h-10 rounded-xl bg-sky-100 flex items-center justify-center flex-shrink-0 mt-0.5">
-            <Plane size={18} className="text-sky-600" />
+          <div className={cn('w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0 mt-0.5', cfg.tile)}>
+            <Icon size={18} className={cfg.color} />
           </div>
 
           <div className="min-w-0 flex-1">
-            {/* Airline + flight number */}
+            {/* Operator + number */}
             <p className="font-semibold text-ink leading-tight">
-              {[flight.airline, flight.flight_number].filter(Boolean).join(' · ') || 'Transporte'}
+              {[flight.airline, flight.flight_number].filter(Boolean).join(' · ') || cfg.label}
             </p>
 
             {/* Route */}
@@ -176,6 +184,7 @@ function FlightCard({ flight, symbol, onDelete }: { flight: Flight; symbol: stri
 // ─── Add sheet ────────────────────────────────────────────────────────────────
 
 const EMPTY_FORM = {
+  transportType: 'flight' as TransportType,
   airline: '', flightNumber: '',
   departureAirport: '', departureCity: '', departureDate: '', departureTime: '',
   arrivalAirport: '', arrivalCity: '', arrivalDate: '', arrivalTime: '',
@@ -185,6 +194,7 @@ type FormState = typeof EMPTY_FORM
 
 function parsedToForm(p: ParsedFlight): FormState {
   return {
+    transportType:    'flight',
     airline:          p.airline           ?? '',
     flightNumber:     p.flightNumber      ?? '',
     departureAirport: p.departureAirport  ?? '',
@@ -252,6 +262,7 @@ function AddFlightSheet({ open, tripId, onClose, onCreated }: {
     try {
       const input: FlightInput = {
         tripId,
+        transportType:    form.transportType,
         airline:          form.airline.trim()          || null,
         flightNumber:     form.flightNumber.trim()     || null,
         departureAirport: form.departureAirport.trim()  || null,
@@ -368,6 +379,31 @@ function AddFlightSheet({ open, tripId, onClose, onCreated }: {
                 </>
               ) : (
                 <>
+                  {/* Transport type */}
+                  <div className="flex gap-2">
+                    {(Object.keys(TRANSPORT) as TransportType[]).map(t => {
+                      const c = TRANSPORT[t]
+                      const Icon = c.icon
+                      const active = form.transportType === t
+                      return (
+                        <button
+                          key={t}
+                          type="button"
+                          onClick={() => setForm(prev => ({ ...prev, transportType: t }))}
+                          className={cn(
+                            'flex-1 flex items-center justify-center gap-1.5 py-2 rounded-xl border text-xs font-semibold transition-colors',
+                            active
+                              ? 'border-brand-400/50 bg-brand-50 text-brand-500'
+                              : 'border-ink/[0.08] bg-surface-subtle text-ink-muted hover:text-ink',
+                          )}
+                        >
+                          <Icon size={14} />
+                          {c.label}
+                        </button>
+                      )
+                    })}
+                  </div>
+
                   <div className="grid grid-cols-2 gap-3">
                     <Field label="Compañía">
                       <input type="text" value={form.airline} onChange={setField('airline')} placeholder="Iberia, Renfe, JR…" />
