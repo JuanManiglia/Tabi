@@ -1,13 +1,70 @@
 'use client'
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { useMapsLibrary } from '@vis.gl/react-google-maps'
 import { AnimatePresence, motion } from 'framer-motion'
 import { X, MapPin, Locate, Loader2, ExternalLink, ChevronDown, ChevronUp } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { type Place } from '@/lib/trips/places'
 import { type TravelMode, TRAVEL_MODE_CONFIG } from '@/lib/trips/routes'
-import { computeRoute, type RouteResult, type PlaceLocation } from '@/app/actions/routes'
+import { type RouteResult, type PlaceLocation, type DirectionStep } from '@/app/actions/routes'
+
+// Compute the route CLIENT-SIDE with the already-loaded Google Maps JS
+// DirectionsService — no Vercel round-trip / cold start, so it's fast.
+async function computeRouteClient(
+  svc: google.maps.DirectionsService,
+  origin: PlaceLocation,
+  destination: PlaceLocation,
+  mode: TravelMode,
+): Promise<RouteResult | null> {
+  const toLoc = (l: PlaceLocation) =>
+    l.googlePlaceId ? { placeId: l.googlePlaceId } : { lat: l.lat, lng: l.lng }
+  const req: google.maps.DirectionsRequest = {
+    origin: toLoc(origin),
+    destination: toLoc(destination),
+    travelMode: mode as google.maps.TravelMode,
+  }
+  if (mode === 'TRANSIT') req.transitOptions = { departureTime: new Date() }
+
+  let res: google.maps.DirectionsResult
+  try { res = await svc.route(req) }
+  catch { return null }
+  const route = res.routes?.[0]
+  const leg = route?.legs?.[0]
+  if (!route || !leg) return null
+
+  const path = (route.overview_path ?? []).map(p => ({ lat: p.lat(), lng: p.lng() }))
+  const steps: DirectionStep[] = (leg.steps ?? []).map(s => {
+    const distanceM = s.distance?.value ?? 0
+    const durationMin = Math.max(1, Math.round((s.duration?.value ?? 0) / 60))
+    const td = s.transit
+    if (s.travel_mode === 'TRANSIT' && td) {
+      return {
+        kind: 'transit',
+        line:          td.line?.short_name || td.line?.name || '',
+        vehicleType:   td.line?.vehicle?.name || td.line?.vehicle?.type?.toString() || 'Transporte',
+        agency:        td.line?.agencies?.[0]?.name,
+        departureStop: td.departure_stop?.name ?? '',
+        arrivalStop:   td.arrival_stop?.name ?? '',
+        departureTime: td.departure_time?.text,
+        arrivalTime:   td.arrival_time?.text,
+        numStops:      td.num_stops ?? 0,
+        headsign:      td.headsign,
+        distanceM,
+        durationMin,
+      }
+    }
+    return {
+      kind: 'walk',
+      distanceM,
+      durationMin,
+      instruction: (s.instructions ?? '').replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').trim(),
+    }
+  })
+
+  return { path, durationMin: Math.round((leg.duration?.value ?? 0) / 60), steps }
+}
 
 interface Props {
   destination: Place | null
@@ -54,6 +111,7 @@ export function DirectionsPanel({ destination, previousPlace, userLocation, defa
   const [error,   setError]         = useState<string | null>(null)
   const [mounted, setMounted]       = useState(false)
   const [collapsed, setCollapsed]   = useState(false)
+  const routesLib = useMapsLibrary('routes')
   useEffect(() => { setMounted(true) }, [])
   // Collapse again every time the destination changes (fresh route = show summary)
   useEffect(() => { setCollapsed(false) }, [destination?.id])
@@ -98,10 +156,12 @@ export function DirectionsPanel({ destination, previousPlace, userLocation, defa
     }
     let cancelled = false
     setLoading(true); setError(null); setResult(null)
+    if (!routesLib) return // wait for Maps JS; effect re-runs when it loads
     ;(async () => {
       try {
         const dest: PlaceLocation = { lat: destLat, lng: destLng, googlePlaceId: destPlaceId }
-        const r = await computeRoute(origin, dest, mode)
+        const svc = new routesLib.DirectionsService()
+        const r = await computeRouteClient(svc, origin, dest, mode)
         if (cancelled) return
         setResult(r)
         if (!r) {
@@ -123,7 +183,7 @@ export function DirectionsPanel({ destination, previousPlace, userLocation, defa
       }
     })()
     return () => { cancelled = true }
-  }, [destLat, destLng, destPlaceId, originType, userLat, userLng, prevLat, prevLng, prevPlaceId, mode, onRouteComputed])
+  }, [destLat, destLng, destPlaceId, originType, userLat, userLng, prevLat, prevLng, prevPlaceId, mode, onRouteComputed, routesLib])
 
   const content = (
     <AnimatePresence>
