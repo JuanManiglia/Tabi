@@ -59,7 +59,7 @@ export function HeroTrip({ trip }: { trip: TripWithStatus }) {
 
             {/* Top: label + countdown */}
             <div className="flex items-start justify-between">
-              <span className="text-[11px] font-semibold uppercase tracking-[0.04em] text-white/70">
+              <span className="text-[11px] font-semibold text-white/80">
                 Próximo viaje
               </span>
               {countdownLabel && (
@@ -76,18 +76,20 @@ export function HeroTrip({ trip }: { trip: TripWithStatus }) {
               </h2>
 
               {/* Meta row */}
-              <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-white/70">
+              <div className="mb-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-white/70">
                 {dateRange && (
                   <span className="inline-flex items-center gap-1.5">
                     <Calendar size={13} className="flex-shrink-0" />
                     {dateRange}
                   </span>
                 )}
+                {dateRange && (duration || destCount > 0) && <span className="text-white/40">·</span>}
                 {duration && (
                   <span className="text-white/60">
                     {duration} {duration === 1 ? 'día' : 'días'}
                   </span>
                 )}
+                {duration && destCount > 0 && <span className="text-white/40">·</span>}
                 {destCount > 0 && (
                   <span className="text-white/60">
                     {destCount} {destCount === 1 ? 'destino' : 'destinos'}
