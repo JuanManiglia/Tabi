@@ -8,6 +8,10 @@ import { cn } from '@/lib/utils'
 import { type DayWithPlaces, type Place } from '@/lib/trips/places'
 import { searchNearbyFood, type FoodSuggestion } from '@/app/actions/ai'
 import { createPlace } from '@/app/actions/places'
+import { cacheGet, cacheSet } from '@/lib/cache/clientStore'
+
+const FOOD_NS  = 'nearbyfood'
+const FOOD_TTL = 7 * 24 * 60 * 60 * 1000
 
 interface Props {
   open: boolean
@@ -33,9 +37,14 @@ export function NearbyFoodSheet({ open, center, days, tripId, fixedDayId, onClos
 
   useEffect(() => {
     if (!open || !center) return
-    setLoading(true); setResults([]); setAdded(new Set())
+    setAdded(new Set())
+    // Device cache hit → no Nearby Search call.
+    const key = `${center.lat.toFixed(3)},${center.lng.toFixed(3)}`
+    const cached = cacheGet<FoodSuggestion[]>(FOOD_NS, key)
+    if (cached) { setResults(cached); setLoading(false); return }
+    setLoading(true); setResults([])
     searchNearbyFood(center.lat, center.lng)
-      .then(setResults)
+      .then(r => { setResults(r); if (r.length) cacheSet(FOOD_NS, key, r, FOOD_TTL) })
       .catch(() => toast.error('No se pudo buscar restaurantes'))
       .finally(() => setLoading(false))
   }, [open, center?.lat, center?.lng]) // eslint-disable-line react-hooks/exhaustive-deps

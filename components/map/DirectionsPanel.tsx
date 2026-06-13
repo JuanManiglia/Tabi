@@ -9,6 +9,7 @@ import { cn } from '@/lib/utils'
 import { type Place } from '@/lib/trips/places'
 import { type TravelMode, TRAVEL_MODE_CONFIG } from '@/lib/trips/routes'
 import { type RouteResult, type PlaceLocation, type DirectionStep } from '@/app/actions/routes'
+import { withRouteCache } from '@/lib/maps/routeClientCache'
 
 // Compute the route CLIENT-SIDE with the already-loaded Google Maps JS
 // DirectionsService — no Vercel round-trip / cold start, so it's fast.
@@ -161,7 +162,7 @@ export function DirectionsPanel({ destination, previousPlace, userLocation, defa
       try {
         const dest: PlaceLocation = { lat: destLat, lng: destLng, googlePlaceId: destPlaceId }
         const svc = new routesLib.DirectionsService()
-        const r = await computeRouteClient(svc, origin, dest, mode)
+        const r = await withRouteCache(origin, dest, mode, () => computeRouteClient(svc, origin, dest, mode))
         if (cancelled) return
         setResult(r)
         if (!r) {

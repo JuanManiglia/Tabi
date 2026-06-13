@@ -10,7 +10,9 @@ import { type TravelMode, DAY_COLORS } from '@/lib/trips/routes'
 import { createPlace, updatePlaceNotes, updatePlaceExpense } from '@/app/actions/places'
 import { useCurrency, currencySymbol } from '@/lib/context/CurrencyContext'
 import { addToWishlist } from '@/app/actions/wishlist'
-import { computeRoute, type PlaceLocation, type DirectionStep } from '@/app/actions/routes'
+import { type PlaceLocation, type DirectionStep } from '@/app/actions/routes'
+import { cachedComputeRoute } from '@/lib/maps/routeClientCache'
+import { cacheGet, cacheSet } from '@/lib/cache/clientStore'
 import { categoryFromGoogleTypes } from '@/lib/trips/placeCategories'
 import { CATEGORY_CONFIG } from '@/components/itinerary/categoryConfig'
 import { useIsDark } from '@/lib/hooks/useIsDark'
@@ -23,6 +25,28 @@ import { NearbyFoodSheet } from './NearbyFoodSheet'
 import { type PhotoSpot } from '@/app/actions/photoSpots'
 
 const API_KEY = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY!
+
+// Cache enriched Place Details (rating / hours / gallery) per Google place id so
+// re-opening a card does not re-bill Place Details + Photos. 7-day TTL keeps
+// ratings/hours reasonably fresh; photos rarely change.
+const PLACE_DETAILS_NS  = 'placedetails'
+const PLACE_DETAILS_TTL = 7 * 24 * 60 * 60 * 1000
+interface PlaceEnrichment {
+  photoUrls: string[]
+  rating: number | null
+  ratingCount: number | null
+  description: string | null
+  phone: string | null
+  website: string | null
+  googleMapsUrl: string | null
+  todayHours: string | null
+  // Present only for map-clicked POIs (not saved places).
+  name?: string
+  address?: string
+  lat?: number
+  lng?: number
+  types?: string[]
+}
 
 interface SelectedPlace {
   googlePlaceId: string
@@ -274,6 +298,25 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
       savedPlaceId:  place.id,
     })
     if (!place.google_place_id || !placesLib) return
+
+    const applyEnrichment = (e: PlaceEnrichment) =>
+      setSelected(prev => (prev && prev.savedPlaceId === place.id) ? {
+        ...prev,
+        photoUrls:     e.photoUrls.length ? e.photoUrls : prev.photoUrls,
+        photoUrl:      e.photoUrls[0] ?? prev.photoUrl,
+        rating:        e.rating ?? prev.rating,
+        ratingCount:   e.ratingCount ?? prev.ratingCount,
+        description:   e.description ?? prev.description,
+        phone:         e.phone,
+        website:       e.website,
+        googleMapsUrl: e.googleMapsUrl,
+        todayHours:    e.todayHours,
+      } : prev)
+
+    // Device cache hit → no Place Details / Photos call at all.
+    const cached = cacheGet<PlaceEnrichment>(PLACE_DETAILS_NS, place.google_place_id)
+    if (cached) { applyEnrichment(cached); return }
+
     try {
       const g = new placesLib.Place({ id: place.google_place_id })
       await g.fetchFields({
@@ -286,18 +329,19 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
         .slice(0, 8)
         .map(ph => ph.getURI({ maxWidth: 800, maxHeight: 600 }))
         .filter((u): u is string => !!u)
-      setSelected(prev => (prev && prev.savedPlaceId === place.id) ? {
-        ...prev,
-        photoUrls:     gallery.length ? gallery : prev.photoUrls,
-        photoUrl:      gallery[0] ?? prev.photoUrl,
-        rating:        g.rating ?? prev.rating,
-        ratingCount:   g.userRatingCount ?? prev.ratingCount,
-        description:   g.editorialSummary ?? prev.description,
+      const enrich: PlaceEnrichment = {
+        photoUrls:     gallery,
+        rating:        g.rating ?? null,
+        ratingCount:   g.userRatingCount ?? null,
+        description:   g.editorialSummary ?? null,
         phone:         g.internationalPhoneNumber ?? null,
         website:       g.websiteURI ?? null,
         googleMapsUrl: g.googleMapsURI ?? null,
         todayHours:    todayHoursFrom(g.regularOpeningHours),
-      } : prev)
+      }
+      if (gallery.length || enrich.rating != null)
+        cacheSet(PLACE_DETAILS_NS, place.google_place_id, enrich, PLACE_DETAILS_TTL)
+      applyEnrichment(enrich)
     } catch {
       /* keep the instant view if enrichment fails */
     }
@@ -362,6 +406,31 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
     const placeId = event.detail.placeId
     if (!placeId || !placesLib) return
     event.stop()
+
+    // Device cache hit → no Place Details / Photos call.
+    const cached = cacheGet<PlaceEnrichment>(PLACE_DETAILS_NS, placeId)
+    if (cached && cached.lat != null && cached.lng != null) {
+      setSelected({
+        googlePlaceId: placeId,
+        name:          cached.name ?? '',
+        address:       cached.address ?? '',
+        lat:           cached.lat,
+        lng:           cached.lng,
+        types:         cached.types ?? [],
+        category:      categoryFromGoogleTypes(cached.types ?? []),
+        photoUrl:      cached.photoUrls[0] ?? null,
+        photoUrls:     cached.photoUrls,
+        rating:        cached.rating,
+        ratingCount:   cached.ratingCount,
+        description:   cached.description,
+        phone:         cached.phone,
+        website:       cached.website,
+        googleMapsUrl: cached.googleMapsUrl,
+        todayHours:    cached.todayHours,
+      })
+      return
+    }
+
     setLoadingPoi(true)
     try {
       const place = new placesLib.Place({ id: placeId })
@@ -377,15 +446,9 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
         .slice(0, 8)
         .map(ph => ph.getURI({ maxWidth: 800, maxHeight: 600 }))
         .filter((u): u is string => !!u)
-      setSelected({
-        googlePlaceId: placeId,
-        name:          place.displayName ?? '',
-        address:       place.formattedAddress ?? '',
-        lat:           place.location.lat(),
-        lng:           place.location.lng(),
-        types:         place.types ?? [],
-        category:      categoryFromGoogleTypes(place.types ?? []),
-        photoUrl:      gallery[0] ?? null,
+      const lat = place.location.lat()
+      const lng = place.location.lng()
+      const enrich: PlaceEnrichment = {
         photoUrls:     gallery,
         rating:        place.rating ?? null,
         ratingCount:   place.userRatingCount ?? null,
@@ -394,6 +457,29 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
         website:       place.websiteURI ?? null,
         googleMapsUrl: place.googleMapsURI ?? null,
         todayHours:    todayHoursFrom(place.regularOpeningHours),
+        name:          place.displayName ?? '',
+        address:       place.formattedAddress ?? '',
+        lat, lng,
+        types:         place.types ?? [],
+      }
+      cacheSet(PLACE_DETAILS_NS, placeId, enrich, PLACE_DETAILS_TTL)
+      setSelected({
+        googlePlaceId: placeId,
+        name:          enrich.name ?? '',
+        address:       enrich.address ?? '',
+        lat,
+        lng,
+        types:         enrich.types ?? [],
+        category:      categoryFromGoogleTypes(place.types ?? []),
+        photoUrl:      gallery[0] ?? null,
+        photoUrls:     gallery,
+        rating:        enrich.rating,
+        ratingCount:   enrich.ratingCount,
+        description:   enrich.description,
+        phone:         enrich.phone,
+        website:       enrich.website,
+        googleMapsUrl: enrich.googleMapsUrl,
+        todayHours:    enrich.todayHours,
       })
     } catch {
       toast.error('No se pudo obtener información del lugar')
@@ -1128,7 +1214,7 @@ function DayRouteLayer({ dayIndex, places, segmentModes, onDurationsComputed, on
         const origin: PlaceLocation = { lat: from.lat!, lng: from.lng!, googlePlaceId: from.google_place_id }
         const dest:   PlaceLocation = { lat: to.lat!,   lng: to.lng!,   googlePlaceId: to.google_place_id   }
 
-        const result = await computeRoute(origin, dest, mode)
+        const result = await cachedComputeRoute(origin, dest, mode)
         if (result) return {
           path: result.path as google.maps.LatLngLiteral[],
           durationMin: result.durationMin,
@@ -1137,7 +1223,7 @@ function DayRouteLayer({ dayIndex, places, segmentModes, onDurationsComputed, on
         }
 
         // Preferred mode failed — use WALKING for a street-following fallback path
-        const walk = mode !== 'WALKING' ? await computeRoute(origin, dest, 'WALKING') : null
+        const walk = mode !== 'WALKING' ? await cachedComputeRoute(origin, dest, 'WALKING') : null
         return {
           path: (walk?.path ?? [origin, dest]) as google.maps.LatLngLiteral[],
           durationMin: null,

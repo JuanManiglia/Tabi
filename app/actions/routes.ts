@@ -1,6 +1,15 @@
 'use server'
 
+import { createMemo } from '@/lib/cache/serverMemo'
+
 const API_KEY = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY!
+
+// Dedupe identical route requests across viewers / reloads on a warm instance.
+// Non-transit routes are static; transit shifts with departure time, so it is
+// cached only briefly. (The durable cache lives on the client — see
+// lib/maps/routeClientCache.ts.)
+const routeMemo        = createMemo<RouteResult | null>(24 * 60 * 60 * 1000) // 24h
+const routeMemoTransit = createMemo<RouteResult | null>(5 * 60 * 1000)       // 5 min
 
 type LatLng = { lat: number; lng: number }
 export type PlaceLocation = { lat: number; lng: number; googlePlaceId?: string | null }
@@ -46,6 +55,21 @@ function locationParam(loc: PlaceLocation): string {
 }
 
 export async function computeRoute(
+  origin: PlaceLocation,
+  destination: PlaceLocation,
+  mode: 'WALKING' | 'BICYCLING' | 'TRANSIT' | 'DRIVING',
+): Promise<RouteResult | null> {
+  const memo = mode === 'TRANSIT' ? routeMemoTransit : routeMemo
+  const memoKey = `${locationParam(origin)}>${locationParam(destination)}|${mode}`
+  const cached = memo.get(memoKey)
+  if (cached !== undefined) return cached
+
+  const result = await computeRouteUncached(origin, destination, mode)
+  memo.set(memoKey, result)
+  return result
+}
+
+async function computeRouteUncached(
   origin: PlaceLocation,
   destination: PlaceLocation,
   mode: 'WALKING' | 'BICYCLING' | 'TRANSIT' | 'DRIVING',

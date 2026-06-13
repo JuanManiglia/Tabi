@@ -1,6 +1,19 @@
 'use server'
 import Anthropic from '@anthropic-ai/sdk'
 import { type PlaceCategory } from '@/lib/trips/places'
+import { createMemo, memoized } from '@/lib/cache/serverMemo'
+
+// Dedupe repeated Google Places queries (Text Search / Nearby Search are the
+// most expensive SKUs) across viewers and reloads on a warm instance.
+const DAY = 24 * 60 * 60 * 1000
+const placeDetailsCache = memoized(createMemo<PlaceDetails | null>(DAY))
+const citySuggCache     = memoized(createMemo<CitySuggestion[]>(DAY))
+const placeSuggCache    = memoized(createMemo<PlaceSuggestion[]>(6 * 60 * 60 * 1000))
+const hotelSuggCache    = memoized(createMemo<HotelSuggestion[]>(DAY))
+const nearbyFoodCache   = memoized(createMemo<FoodSuggestion[]>(6 * 60 * 60 * 1000))
+
+const biasKey = (b?: { lat: number; lng: number }) =>
+  b ? `${b.lat.toFixed(3)},${b.lng.toFixed(3)}` : ''
 
 export interface SuggestedPlace {
   title: string
@@ -304,6 +317,17 @@ export async function searchPlaceDetails(
   destination: string,
   bias?: { lat: number; lng: number },
 ): Promise<PlaceDetails | null> {
+  return placeDetailsCache(
+    `${title}|${destination}|${biasKey(bias)}`,
+    () => searchPlaceDetailsUncached(title, destination, bias),
+  )
+}
+
+async function searchPlaceDetailsUncached(
+  title: string,
+  destination: string,
+  bias?: { lat: number; lng: number },
+): Promise<PlaceDetails | null> {
   const apiKey = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY!
 
   const body: Record<string, unknown> = { textQuery: `${title} ${destination}`, maxResultCount: 1 }
@@ -371,6 +395,10 @@ export interface CitySuggestion {
 
 export async function searchCitySuggestions(query: string): Promise<CitySuggestion[]> {
   if (!query.trim()) return []
+  return citySuggCache(query.trim().toLowerCase(), () => searchCitySuggestionsUncached(query))
+}
+
+async function searchCitySuggestionsUncached(query: string): Promise<CitySuggestion[]> {
   const apiKey = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY!
   const res = await fetch('https://places.googleapis.com/v1/places:searchText', {
     method: 'POST',
@@ -426,6 +454,18 @@ export async function searchPlaceSuggestions(
 ): Promise<PlaceSuggestion[]> {
   const trimmed = query.trim()
   if (trimmed.length < 2) return []
+  return placeSuggCache(
+    `${trimmed.toLowerCase()}|${destination ?? ''}|${biasKey(bias)}`,
+    () => searchPlaceSuggestionsUncached(query, destination, bias),
+  )
+}
+
+async function searchPlaceSuggestionsUncached(
+  query: string,
+  destination?: string,
+  bias?: { lat: number; lng: number },
+): Promise<PlaceSuggestion[]> {
+  const trimmed = query.trim()
   const apiKey = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY!
 
   const body: Record<string, unknown> = {
@@ -465,6 +505,10 @@ export async function searchPlaceSuggestions(
 
 export async function searchHotelSuggestions(query: string): Promise<HotelSuggestion[]> {
   if (!query.trim()) return []
+  return hotelSuggCache(query.trim().toLowerCase(), () => searchHotelSuggestionsUncached(query))
+}
+
+async function searchHotelSuggestionsUncached(query: string): Promise<HotelSuggestion[]> {
   const apiKey = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY!
   const res = await fetch('https://places.googleapis.com/v1/places:searchText', {
     method: 'POST',
@@ -510,6 +554,16 @@ const PRICE_MAP: Record<string, string> = {
 }
 
 export async function searchNearbyFood(
+  lat: number,
+  lng: number,
+  radius = 1200,
+): Promise<FoodSuggestion[]> {
+  // Bucket to ~110m so nearby anchors share a cache entry.
+  const key = `${lat.toFixed(3)},${lng.toFixed(3)}|${radius}`
+  return nearbyFoodCache(key, () => searchNearbyFoodUncached(lat, lng, radius))
+}
+
+async function searchNearbyFoodUncached(
   lat: number,
   lng: number,
   radius = 1200,
