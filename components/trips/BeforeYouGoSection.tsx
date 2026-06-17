@@ -67,14 +67,21 @@ export function BeforeYouGoSection({ trip }: { trip: TripWithStatus }) {
   useEffect(() => {
     if (systems.length === 0) { setLoading(false); return }
     let cancelled = false
-    getEntryDocs(trip.id)
-      .then(rows => {
+    // try/finally guarantees the spinner always clears — even if the server
+    // action throws synchronously or rejects (otherwise it can hang forever).
+    ;(async () => {
+      try {
+        const rows = await getEntryDocs(trip.id)
         if (cancelled) return
         const map: Record<string, EntryDoc> = {}
         rows.forEach(r => { map[r.system] = r })
         setDocs(map)
-      })
-      .finally(() => { if (!cancelled) setLoading(false) })
+      } catch {
+        /* leave docs empty; cards still render with the upload prompt */
+      } finally {
+        if (!cancelled) setLoading(false)
+      }
+    })()
     return () => { cancelled = true }
   }, [trip.id, systems.length])
 

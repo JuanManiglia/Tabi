@@ -1,30 +1,76 @@
 'use client'
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { X, Check } from 'lucide-react'
 import { useTripCreate } from '@/lib/context/TripCreateContext'
 
-const steps = [
-  { id: 'create', label: 'Crea tu primer viaje', action: 'create' as const },
-  { id: 'invite', label: 'Invita a alguien a colaborar', action: 'link' as const, href: 'people' },
-  { id: 'templates', label: 'Explora plantillas de rutas', action: 'link' as const, href: '/templates' },
+const STORAGE_KEY = 'tabi:onboarding'
+
+type StepId = 'create' | 'invite' | 'templates'
+
+const STEPS: Array<{ id: StepId; label: string }> = [
+  { id: 'create',    label: 'Crea tu primer viaje' },
+  { id: 'invite',    label: 'Invita a alguien a colaborar' },
+  { id: 'templates', label: 'Explora plantillas de rutas' },
 ]
+
+interface Stored { dismissed?: boolean; done?: StepId[] }
 
 interface Props {
   tripCount: number
+  firstTripId?: string
 }
 
-export function OnboardingBanner({ tripCount }: Props) {
+export function OnboardingBanner({ tripCount, firstTripId }: Props) {
   const { openCreateModal } = useTripCreate()
-  const [dismissed, setDismissed] = useState(false)
+  // Render nothing until we've read localStorage, to avoid flashing a banner
+  // the user already dismissed.
+  const [hydrated, setHydrated]     = useState(false)
+  const [dismissed, setDismissed]   = useState(false)
+  const [manualDone, setManualDone] = useState<StepId[]>([])
 
-  if (dismissed || tripCount >= 2) return null
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY)
+      if (raw) {
+        const v: Stored = JSON.parse(raw)
+        setDismissed(Boolean(v.dismissed))
+        setManualDone(Array.isArray(v.done) ? v.done : [])
+      }
+    } catch { /* ignore */ }
+    setHydrated(true)
+  }, [])
 
-  const completed = [tripCount > 0 && 'create'].filter(Boolean) as string[]
+  const persist = (next: Stored) => {
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(next)) } catch { /* ignore */ }
+  }
+
+  const dismiss = () => {
+    setDismissed(true)
+    persist({ dismissed: true, done: manualDone })
+  }
+
+  const markDone = (id: StepId) => {
+    setManualDone(prev => {
+      if (prev.includes(id)) return prev
+      const next = [...prev, id]
+      persist({ dismissed, done: next })
+      return next
+    })
+  }
+
+  // "create" auto-completes once the user has a trip; the rest check off when tapped.
+  const isDone = (id: StepId) => (id === 'create' && tripCount > 0) || manualDone.includes(id)
+  const completedCount = STEPS.filter(s => isDone(s.id)).length
+
+  if (!hydrated || dismissed || tripCount >= 2) return null
+  if (completedCount >= STEPS.length) return null
+
+  const inviteHref = firstTripId ? `/trips/${firstTripId}#people` : undefined
 
   return (
     <div className="bg-surface rounded-2xl border border-brand-400/20 shadow-card p-5 relative">
       <button
-        onClick={() => setDismissed(true)}
+        onClick={dismiss}
         className="absolute top-4 right-4 text-ink-faint hover:text-ink transition-colors"
         aria-label="Cerrar"
       >
@@ -35,28 +81,32 @@ export function OnboardingBanner({ tripCount }: Props) {
       <p className="text-sm font-semibold text-ink mb-4">Empieza a sacar partido a Tabi</p>
 
       <div className="space-y-2.5">
-        {steps.map(step => {
-          const done = completed.includes(step.id)
+        {STEPS.map(step => {
+          const done = isDone(step.id)
+          const baseText = `text-sm text-left transition-colors ${done ? 'text-ink-muted line-through' : 'text-ink hover:text-brand-400 font-medium'}`
           return (
             <div key={step.id} className={`flex items-center gap-3 ${done ? 'opacity-50' : ''}`}>
               <div className={`w-5 h-5 rounded-full border-2 flex items-center justify-center flex-shrink-0 transition-colors ${done ? 'border-brand-400 bg-brand-400' : 'border-ink/[0.15]'}`}>
                 {done && <Check size={10} className="text-white" strokeWidth={3} />}
               </div>
-              {step.action === 'create' ? (
-                <button
-                  onClick={done ? undefined : openCreateModal}
-                  disabled={done}
-                  className={`text-sm text-left transition-colors ${done ? 'text-ink-muted line-through' : 'text-ink hover:text-brand-400 font-medium'}`}
-                >
+
+              {step.id === 'create' ? (
+                <button onClick={done ? undefined : openCreateModal} disabled={done} className={baseText}>
                   {step.label}
                 </button>
-              ) : (
-                <a
-                  href={step.href}
-                  className={`text-sm transition-colors ${done ? 'text-ink-muted line-through' : 'text-ink hover:text-brand-400 font-medium'}`}
-                >
+              ) : step.id === 'templates' ? (
+                <a href="/templates" onClick={() => markDone('templates')} className={baseText}>
                   {step.label}
                 </a>
+              ) : inviteHref ? (
+                <a href={inviteHref} onClick={() => markDone('invite')} className={baseText}>
+                  {step.label}
+                </a>
+              ) : (
+                // No trip yet → inviting isn't possible; nudge to create one first.
+                <button onClick={openCreateModal} className={baseText}>
+                  {step.label} <span className="text-ink-faint font-normal">· crea un viaje primero</span>
+                </button>
               )}
             </div>
           )
@@ -67,10 +117,10 @@ export function OnboardingBanner({ tripCount }: Props) {
       <div className="mt-4 h-1 rounded-full bg-surface-subtle overflow-hidden">
         <div
           className="h-full rounded-full bg-brand-400 transition-all duration-500"
-          style={{ width: `${(completed.length / steps.length) * 100}%` }}
+          style={{ width: `${(completedCount / STEPS.length) * 100}%` }}
         />
       </div>
-      <p className="text-[10px] text-ink-faint mt-1.5">{completed.length}/{steps.length} completados</p>
+      <p className="text-[10px] text-ink-faint mt-1.5">{completedCount}/{STEPS.length} completados</p>
     </div>
   )
 }

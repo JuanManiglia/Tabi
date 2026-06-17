@@ -4,7 +4,7 @@ import { useRealtimeItinerary } from '@/hooks/useRealtimeItinerary'
 import { AnimatePresence, motion } from 'framer-motion'
 import { Calendar, Users, FileText, BedDouble, Plane, Heart } from 'lucide-react'
 import { TripDetailHeader } from './TripDetailHeader'
-import { TripSidebar, TripBottomNav, type TripSection } from './TripSidebar'
+import { TripSidebar, TripBottomNav, TRIP_SECTIONS, type TripSection } from './TripSidebar'
 import { BudgetTab } from './BudgetTab'
 import { StaysSection } from './StaysSection'
 import { WishlistSection } from './WishlistSection'
@@ -53,6 +53,14 @@ export function TripDetailView({ trip, itinerary, initialStays, initialWishlist,
   const [sessionWishlist, setSessionWishlist] = useState<Place[]>([])
   const focusKeyRef                       = useRef(0)
   const [focusRequest, setFocusRequest]   = useState<{ place: Place; key: number } | null>(null)
+
+  // Deep-link to a section via hash, e.g. /trips/{id}#people (used by the
+  // onboarding "Invita a alguien" shortcut).
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const h = window.location.hash.replace('#', '')
+    if (h && TRIP_SECTIONS.some(s => s.id === h)) setActiveSection(h as TripSection)
+  }, [])
 
   const handlePlaceFocus = useCallback((place: Place) => {
     if (!place.lat || !place.lng) return

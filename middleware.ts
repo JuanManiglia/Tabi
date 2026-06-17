@@ -37,5 +37,10 @@ export async function middleware(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ['/((?!_next/static|_next/image|favicon.ico|icon|manifest.json|sw.js|workbox-).*)'],
+  // Exclude Next internals and any static asset by extension, so files in
+  // /public (e.g. tabi-icon.png) are served directly instead of being caught
+  // by the auth redirect — which returned a 307 and showed a broken image.
+  matcher: [
+    '/((?!_next/static|_next/image|favicon.ico|manifest.json|sw.js|workbox-|.well-known|.*\\.(?:png|jpg|jpeg|gif|svg|webp|ico)$).*)',
+  ],
 }

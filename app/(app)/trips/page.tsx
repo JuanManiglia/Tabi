@@ -34,8 +34,8 @@ export default async function TripsPage() {
     <div className="px-4 py-8 md:px-8 space-y-6">
       <DashboardHeader trips={trips} userName={userName} />
 
-      {/* Onboarding banner — visible until user has 2+ trips */}
-      <OnboardingBanner tripCount={trips.length} />
+      {/* Onboarding banner — visible until user has 2+ trips or dismisses it */}
+      <OnboardingBanner tripCount={trips.length} firstTripId={trips[0]?.id} />
 
       {/* Featured trip */}
       <HeroTrip trip={heroTrip} />
