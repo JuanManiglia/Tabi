@@ -26,17 +26,16 @@ export interface InviteByToken {
 
 export async function getInviteByToken(token: string): Promise<InviteByToken | null> {
   const supabase = await createClient()
-  const { data, error } = await (supabase as any)
-    .from('trip_collaborators')
-    .select('trip_id, role, status, invite_expires, trips(title)')
-    .eq('invite_token', token)
-    .single()
-  if (error || !data) return null
+  // SECURITY DEFINER RPC: a fresh invitee (logged out or a different account)
+  // can't read the invite row under RLS, so look it up by token here.
+  const { data, error } = await (supabase as any).rpc('get_invite_by_token', { p_token: token })
+  const row = Array.isArray(data) ? data[0] : data
+  if (error || !row) return null
   return {
-    trip_id:    data.trip_id,
-    trip_title: data.trips?.title ?? 'Viaje',
-    role:       data.role,
-    status:     data.status,
-    expires:    data.invite_expires,
+    trip_id:    row.trip_id,
+    trip_title: row.trip_title ?? 'Viaje',
+    role:       row.role,
+    status:     row.status,
+    expires:    row.expires,
   }
 }

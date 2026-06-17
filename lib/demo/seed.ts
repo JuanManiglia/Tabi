@@ -21,16 +21,34 @@ const DEMO_DAYS = [
 
 export async function seedDemoTrip(userId: string) {
   const supabase = await createClient()
+  const sb = supabase as any
 
-  // Verificar si ya tiene viaje de demo
-  const { data: existing } = await supabase
-    .from('trips')
-    .select('id')
-    .eq('owner_id', userId)
-    .eq('title', DEMO_TRIP.title)
+  // Seed the demo at most once per account. If the user has already seen it
+  // (and maybe deleted it) or already has trips of their own, never re-create
+  // it — the demo should not keep reappearing on every login.
+  const { data: profile, error: profileErr } = await sb
+    .from('users')
+    .select('demo_seeded_at')
+    .eq('id', userId)
     .maybeSingle()
 
-  if (existing) return
+  // If the flag column exists and is set, we're done.
+  if (!profileErr && profile?.demo_seeded_at) return
+
+  // Does the user already have any trip of their own?
+  const { count } = await sb
+    .from('trips')
+    .select('id', { count: 'exact', head: true })
+    .eq('owner_id', userId)
+
+  // Mark the demo as handled so it's never offered again (best-effort: the
+  // column may not exist yet if the migration hasn't been applied).
+  if (!profileErr) {
+    await sb.from('users').update({ demo_seeded_at: new Date().toISOString() }).eq('id', userId)
+  }
+
+  // Users who already have trips don't need the demo cluttering their list.
+  if ((count ?? 0) > 0) return
 
   const { data: trip } = await supabase
     .from('trips')

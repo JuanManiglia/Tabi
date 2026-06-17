@@ -11,6 +11,7 @@ import { WishlistSection } from './WishlistSection'
 import { FlightsSection } from './FlightsSection'
 import { DiarySection } from './DiarySection'
 import { NotesSection } from './NotesSection'
+import { BeforeYouGoSection } from './BeforeYouGoSection'
 import { type TripWithStatus } from '@/lib/trips/queries'
 import { type DayWithPlaces, type Place } from '@/lib/trips/places'
 import { type Accommodation } from '@/lib/trips/accommodations'
@@ -147,6 +148,9 @@ export function TripDetailView({ trip, itinerary, initialStays, initialWishlist,
                 onPlaceFocus={handlePlaceFocus}
                 flights={initialFlights}
               />
+            )}
+            {activeSection === 'before' && (
+              <BeforeYouGoSection trip={trip} />
             )}
             {activeSection === 'notes' && (
               <div>

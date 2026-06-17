@@ -92,22 +92,17 @@ export async function acceptInvitation(token: string): Promise<{ tripId: string 
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) throw new Error('Debes iniciar sesión para aceptar la invitación')
 
-  const { data: invite, error: fetchErr } = await sb
-    .from('trip_collaborators')
-    .select('id, trip_id, status, invite_expires')
-    .eq('invite_token', token)
-    .single()
+  // SECURITY DEFINER RPC: the invitee isn't a collaborator yet, so they can
+  // neither read nor update the row under RLS. Possession of the token is the
+  // authorization; the function claims the invite for auth.uid().
+  const { data: tripId, error } = await sb.rpc('accept_invite_by_token', { p_token: token })
+  if (error) {
+    const m = error.message ?? ''
+    if (m.includes('expired'))   throw new Error('La invitación ha expirado')
+    if (m.includes('not found')) throw new Error('Invitación no encontrada')
+    throw new Error('No se pudo aceptar la invitación')
+  }
 
-  if (fetchErr || !invite) throw new Error('Invitación no encontrada')
-  if (invite.status === 'accepted') return { tripId: invite.trip_id }
-  if (new Date(invite.invite_expires) < new Date()) throw new Error('La invitación ha expirado')
-
-  const { error: updateErr } = await sb
-    .from('trip_collaborators')
-    .update({ user_id: user.id, status: 'accepted', accepted_at: new Date().toISOString() })
-    .eq('id', invite.id)
-
-  if (updateErr) throw updateErr
-  revalidatePath(`/trips/${invite.trip_id}`)
-  return { tripId: invite.trip_id }
+  revalidatePath(`/trips/${tripId}`)
+  return { tripId: tripId as string }
 }
