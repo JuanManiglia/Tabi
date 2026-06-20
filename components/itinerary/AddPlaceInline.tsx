@@ -79,6 +79,20 @@ export function AddPlaceInline({
     setOpen(false)
   }
 
+  // Turn createPlace's thrown business errors into a clear message instead of a
+  // generic failure. The places-per-trip cap throws UPGRADE_REQUIRED:…:<limit>.
+  const reportAddError = (e: unknown) => {
+    const msg = e instanceof Error ? e.message : ''
+    const m = msg.match(/^UPGRADE_REQUIRED:places_per_trip:(\d+)/)
+    if (m) {
+      toast.error(`Has alcanzado el límite de ${m[1]} lugares en este viaje (plan Free). Hazte Pro para añadir más.`)
+    } else if (msg.startsWith('UPGRADE_REQUIRED')) {
+      toast.error('Has alcanzado un límite de tu plan. Hazte Pro para continuar.')
+    } else {
+      toast.error('No se pudo agregar la actividad')
+    }
+  }
+
   const handleManualSubmit = async () => {
     const trimmed = title.trim()
     if (!trimmed) return
@@ -87,8 +101,8 @@ export function AddPlaceInline({
       const { id } = await createPlace({ tripId, dayId, title: trimmed, category, maxSortOrder })
       onAdded({ id, title: trimmed, category, sort_order: maxSortOrder + 1 })
       reset()
-    } catch {
-      toast.error('No se pudo agregar la actividad')
+    } catch (e) {
+      reportAddError(e)
     } finally {
       setLoading(false)
     }
@@ -111,8 +125,8 @@ export function AddPlaceInline({
         googlePlaceId: s.placeId, photoUrl: s.photoUrl,
       })
       reset()
-    } catch {
-      toast.error('No se pudo agregar la actividad')
+    } catch (e) {
+      reportAddError(e)
     } finally {
       setLoading(false)
     }
