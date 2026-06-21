@@ -1,4 +1,5 @@
 'use client'
+import Link from 'next/link'
 import { useState, useCallback, useMemo, useRef, useEffect } from 'react'
 import { useRealtimeItinerary } from '@/hooks/useRealtimeItinerary'
 import { AnimatePresence, motion } from 'framer-motion'
@@ -36,6 +37,8 @@ interface Props {
   initialFlights: Flight[]
   initialDiary: DiaryEntry[]
   initialCollaborators: Collaborator[]
+  /** Effective places-per-trip cap; -1 = unlimited (Pro/Agency). */
+  placesLimit: number
 }
 
 const sectionFade = {
@@ -45,7 +48,7 @@ const sectionFade = {
   transition: { duration: 0.18 },
 }
 
-export function TripDetailView({ trip, itinerary, initialStays, initialWishlist, initialFlights, initialDiary, initialCollaborators }: Props) {
+export function TripDetailView({ trip, itinerary, initialStays, initialWishlist, initialFlights, initialDiary, initialCollaborators, placesLimit }: Props) {
   const [activeSection, setActiveSection] = useState<TripSection>('itinerary')
   const [notesTab, setNotesTab]           = useState<'notes' | 'diary'>('diary')
   const [items, setItems]                 = useState<PlaceMap>(() => buildMap(itinerary))
@@ -155,6 +158,7 @@ export function TripDetailView({ trip, itinerary, initialStays, initialWishlist,
                 focusRequest={focusRequest}
                 onPlaceFocus={handlePlaceFocus}
                 flights={initialFlights}
+                placesLimit={placesLimit}
               />
             )}
             {activeSection === 'before' && (
@@ -317,9 +321,10 @@ interface ItineraryTabProps {
   focusRequest: { place: Place; key: number } | null
   onPlaceFocus: (place: Place) => void
   flights: Flight[]
+  placesLimit: number
 }
 
-function ItineraryTab({ trip, itinerary, items, setItems, onExpenseChange, accommodations, wishlistPlaces, onWishlistAdd, isLive, focusRequest, onPlaceFocus, flights }: ItineraryTabProps) {
+function ItineraryTab({ trip, itinerary, items, setItems, onExpenseChange, accommodations, wishlistPlaces, onWishlistAdd, isLive, focusRequest, onPlaceFocus, flights, placesLimit }: ItineraryTabProps) {
   const isDesktop = useIsDesktop()
   const [segmentModes,     setSegmentModes]     = useState<Record<string, TravelMode>>({})
   const [segmentDurations, setSegmentDurations] = useState<Record<string, number | null>>({})
@@ -344,6 +349,9 @@ function ItineraryTab({ trip, itinerary, items, setItems, onExpenseChange, accom
   )
 
   const allPlaces = useMemo(() => daysForMap.flatMap(d => d.places), [daysForMap])
+
+  // Total places counting toward the per-trip cap = assigned (in days) + wishlist.
+  const placesUsed = allPlaces.length + wishlistPlaces.length
 
   const handlePlaceAdded = useCallback((dayId: string, place: Place) => {
     // Re-sort by sort_order so "+ agregar aquí" between two places shows up at the
@@ -376,6 +384,7 @@ function ItineraryTab({ trip, itinerary, items, setItems, onExpenseChange, accom
     <div className="flex gap-5 items-start">
       <div className="w-full md:w-[460px] flex-shrink-0">
         <DaySelector days={itinerary} items={items} />
+        <PlacesQuotaBar used={placesUsed} limit={placesLimit} />
         {isLive && (
           <div className="flex items-center gap-1.5 mb-3 text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
@@ -467,6 +476,49 @@ function MobileMapSection({ trip, itinerary, items, wishlistPlaces, onWishlistAd
         onPlacePanelOpenChange={setPlaceCardOpen}
       />
       {!placeCardOpen && <MobileMapDaySheet days={daysForMap} flights={flights} onPlaceFocus={onPlaceFocus} />}
+    </div>
+  )
+}
+
+// ─── Places quota indicator ────────────────────────────────────────────────────
+
+/**
+ * Shows how many places the trip uses against the plan cap, so the limit is
+ * visible while planning instead of only surfacing as an error on the next add.
+ * Hidden entirely for unlimited plans (limit === -1).
+ */
+function PlacesQuotaBar({ used, limit }: { used: number; limit: number }) {
+  if (limit < 0) return null
+
+  const pct  = Math.min(100, Math.round((used / limit) * 100))
+  const full = used >= limit
+  const near = !full && used >= limit - 3
+
+  const barColor =
+    full ? 'bg-red-500' : near ? 'bg-amber-500' : 'bg-brand-400'
+  const textColor =
+    full ? 'text-red-600 dark:text-red-400' : near ? 'text-amber-600 dark:text-amber-500' : 'text-ink-faint'
+
+  return (
+    <div className="mb-3 rounded-xl border border-ink/[0.06] bg-surface px-3 py-2">
+      <div className="flex items-center justify-between gap-2">
+        <span className={cn('text-[11.5px] font-semibold tabular-nums', textColor)}>
+          {used} / {limit} lugares
+        </span>
+        {(full || near) && (
+          <Link href="/pricing" className="text-[11px] font-semibold text-brand-500 hover:text-brand-600 transition-colors">
+            {full ? 'Límite alcanzado · Hazte Pro' : 'Casi al límite · Pro'}
+          </Link>
+        )}
+      </div>
+      <div className="mt-1.5 h-1 rounded-full bg-surface-subtle overflow-hidden">
+        <div className={cn('h-full rounded-full transition-all duration-500', barColor)} style={{ width: `${pct}%` }} />
+      </div>
+      {full && (
+        <p className="mt-1.5 text-[11px] text-ink-faint leading-snug">
+          Has alcanzado el máximo de tu plan en este viaje. Hazte Pro para añadir lugares ilimitados.
+        </p>
+      )}
     </div>
   )
 }
