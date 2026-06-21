@@ -3,13 +3,15 @@ import { useState, useCallback, useRef } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
-import { X, Plus, ChevronRight, ChevronLeft, MapPin, Calendar, Image as ImageIcon, Check } from 'lucide-react'
+import { X, Plus, ChevronRight, ChevronLeft, MapPin, Calendar, Image as ImageIcon, Check, Sparkles } from 'lucide-react'
 import { DayPicker } from 'react-day-picker'
 import { format, differenceInDays } from 'date-fns'
 import { es } from 'date-fns/locale'
 import { cn } from '@/lib/utils'
 import { searchUnsplashCovers, type UnsplashPhoto } from '@/app/actions/unsplash'
 import { createTripAction } from '@/app/actions/trips'
+import { buildItineraryWithAI } from '@/app/actions/assistant'
+import { type ItineraryPace } from '@/app/actions/ai'
 
 interface Props {
   open: boolean
@@ -19,8 +21,16 @@ interface Props {
 const STEPS = [
   { id: 'destinations', label: 'Destinos',  icon: MapPin },
   { id: 'dates',        label: 'Fechas',    icon: Calendar },
+  { id: 'assistant',    label: 'Asistente', icon: Sparkles },
   { id: 'cover',        label: 'Portada',   icon: ImageIcon},
 ] as const
+
+const INTERESTS = ['Comida', 'Cultura', 'Naturaleza', 'Arte', 'Historia', 'Compras', 'Vida nocturna', 'Aventura', 'Relax', 'Fotografía']
+const PACES: { id: ItineraryPace; label: string; sub: string }[] = [
+  { id: 'relax',       label: 'Relax',       sub: '2-3/día' },
+  { id: 'equilibrado', label: 'Equilibrado', sub: '3-4/día' },
+  { id: 'intenso',     label: 'Intenso',     sub: '4-5/día' },
+]
 
 type StepId = typeof STEPS[number]['id']
 
@@ -46,8 +56,17 @@ export default function CreateTripModal({ open, onClose }: Props) {
   const [photosLoading, setPhotosLoading] = useState(false)
   const [selectedPhoto, setSelectedPhoto] = useState<UnsplashPhoto | null>(null)
 
+  // Step 3: AI assistant
+  const [aiEnabled, setAiEnabled]   = useState(true)
+  const [pace, setPace]             = useState<ItineraryPace>('equilibrado')
+  const [interests, setInterests]   = useState<string[]>([])
+  const [withKids, setWithKids]     = useState(false)
+  const toggleInterest = (i: string) =>
+    setInterests(prev => (prev.includes(i) ? prev.filter(x => x !== i) : [...prev, i]))
+
   // Submission
-  const [submitting, setSubmitting] = useState(false)
+  const [submitting, setSubmitting]   = useState(false)
+  const [buildingMsg, setBuildingMsg] = useState<string | null>(null)
 
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
@@ -75,7 +94,9 @@ export default function CreateTripModal({ open, onClose }: Props) {
       if (destinationInput.trim()) addDestination()
       goTo('dates', 1)
     } else if (step === 'dates') {
-      // Fetch Unsplash when entering cover step
+      goTo('assistant', 1)
+    } else if (step === 'assistant') {
+      // Fetch Unsplash when entering the cover step
       goTo('cover', 1)
       if (destinations.length > 0 && photos.length === 0) {
         setPhotosLoading(true)
@@ -90,12 +111,14 @@ export default function CreateTripModal({ open, onClose }: Props) {
 
   const goPrev = () => {
     if (step === 'dates') goTo('destinations', -1)
-    else if (step === 'cover') goTo('dates', -1)
+    else if (step === 'assistant') goTo('dates', -1)
+    else if (step === 'cover') goTo('assistant', -1)
   }
 
   const handleSubmit = async () => {
     if (submitting) return
     setSubmitting(true)
+    setBuildingMsg('Creando tu viaje…')
     try {
       const { id } = await createTripAction({
         title:             tripTitle || 'Mi viaje',
@@ -105,12 +128,29 @@ export default function CreateTripModal({ open, onClose }: Props) {
         coverUrl:          selectedPhoto?.url ?? null,
         coverAttribution:  selectedPhoto ? `${selectedPhoto.attribution.name} on Unsplash` : null,
       })
-      toast.success('¡Viaje creado! ✈️')
+
+      if (aiEnabled && destinations.length > 0) {
+        setBuildingMsg('Armando tu itinerario con IA…')
+        try {
+          const { added } = await buildItineraryWithAI({
+            tripId:      id,
+            destination: destinations.join(', '),
+            pace, interests, withKids,
+          })
+          toast.success(added > 0 ? `¡Viaje creado con ${added} lugares! ✈️` : '¡Viaje creado! ✈️')
+        } catch {
+          toast.success('¡Viaje creado! ✈️')
+        }
+      } else {
+        toast.success('¡Viaje creado! ✈️')
+      }
+
       handleClose()
       router.push(`/trips/${id}`)
     } catch {
       toast.error('No se pudo crear el viaje. Inténtalo de nuevo.')
       setSubmitting(false)
+      setBuildingMsg(null)
     }
   }
 
@@ -125,6 +165,11 @@ export default function CreateTripModal({ open, onClose }: Props) {
       setSelectedPhoto(null)
       setPhotos([])
       setSubmitting(false)
+      setBuildingMsg(null)
+      setAiEnabled(true)
+      setPace('equilibrado')
+      setInterests([])
+      setWithKids(false)
     }, 300)
   }, [onClose])
 
@@ -216,6 +261,14 @@ export default function CreateTripModal({ open, onClose }: Props) {
                   {step === 'dates' && (
                     <StepDates range={range} setRange={setRange} duration={duration} />
                   )}
+                  {step === 'assistant' && (
+                    <StepAssistant
+                      enabled={aiEnabled} setEnabled={setAiEnabled}
+                      pace={pace} setPace={setPace}
+                      interests={interests} toggleInterest={toggleInterest}
+                      withKids={withKids} setWithKids={setWithKids}
+                    />
+                  )}
                   {step === 'cover' && (
                     <StepCover
                       photos={photos}
@@ -226,6 +279,19 @@ export default function CreateTripModal({ open, onClose }: Props) {
                   )}
                 </motion.div>
               </AnimatePresence>
+
+              {/* Building overlay (creating + AI itinerary) */}
+              {submitting && buildingMsg && (
+                <div className="absolute inset-0 bg-surface/95 backdrop-blur-sm flex flex-col items-center justify-center gap-4 px-6 text-center z-10">
+                  <div className="w-12 h-12 rounded-full border-[3px] border-brand-400/25 border-t-brand-400 animate-spin" />
+                  <div>
+                    <p className="font-display text-base font-semibold text-ink">{buildingMsg}</p>
+                    {aiEnabled && (
+                      <p className="text-xs text-ink-faint mt-1">La IA está eligiendo lugares… puede tardar unos segundos.</p>
+                    )}
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* Footer */}
@@ -356,7 +422,111 @@ function StepDates({ range, setRange, duration }: { range: DateRange; setRange: 
   )
 }
 
-// ─── Step 3: Cover ───────────────────────────────────────────────────────────
+// ─── Step 3: AI assistant ────────────────────────────────────────────────────
+
+function StepAssistant({
+  enabled, setEnabled, pace, setPace, interests, toggleInterest, withKids, setWithKids,
+}: {
+  enabled: boolean
+  setEnabled: (v: boolean) => void
+  pace: ItineraryPace
+  setPace: (p: ItineraryPace) => void
+  interests: string[]
+  toggleInterest: (i: string) => void
+  withKids: boolean
+  setWithKids: (v: boolean) => void
+}) {
+  return (
+    <div className="space-y-5">
+      {/* Enable toggle */}
+      <button
+        onClick={() => setEnabled(!enabled)}
+        className={cn(
+          'w-full flex items-center gap-3 p-3.5 rounded-2xl border-2 text-left transition-colors',
+          enabled ? 'border-brand-400/40 bg-brand-50/50' : 'border-ink/[0.08] bg-surface-subtle',
+        )}
+      >
+        <div className={cn('w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0', enabled ? 'bg-brand-400 text-white' : 'bg-surface text-ink-faint')}>
+          <Sparkles size={18} />
+        </div>
+        <div className="flex-1 min-w-0">
+          <p className="text-sm font-semibold text-ink">Arma mi itinerario con IA</p>
+          <p className="text-[11.5px] text-ink-muted leading-snug">Sugiere lugares día a día, listos para editar. <span className="text-brand-500 font-semibold">Pro</span></p>
+        </div>
+        <Toggle on={enabled} />
+      </button>
+
+      {enabled ? (
+        <div className="space-y-4">
+          {/* Pace */}
+          <div>
+            <p className="text-xs font-semibold text-ink-muted mb-2">Ritmo del viaje</p>
+            <div className="grid grid-cols-3 gap-2">
+              {PACES.map(p => (
+                <button
+                  key={p.id}
+                  onClick={() => setPace(p.id)}
+                  className={cn(
+                    'py-2.5 rounded-xl text-center transition-colors border',
+                    pace === p.id ? 'bg-brand-50 border-brand-400/40 text-brand-600' : 'bg-surface-subtle border-ink/[0.06] text-ink-muted hover:text-ink',
+                  )}
+                >
+                  <p className="text-[13px] font-semibold">{p.label}</p>
+                  <p className="text-[10px] text-ink-faint mt-0.5">{p.sub}</p>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Interests */}
+          <div>
+            <p className="text-xs font-semibold text-ink-muted mb-2">¿Qué te interesa? <span className="font-normal text-ink-faint">(opcional)</span></p>
+            <div className="flex flex-wrap gap-2">
+              {INTERESTS.map(i => {
+                const on = interests.includes(i)
+                return (
+                  <button
+                    key={i}
+                    onClick={() => toggleInterest(i)}
+                    className={cn(
+                      'px-3 py-1.5 rounded-full text-[12.5px] font-medium transition-colors border',
+                      on ? 'bg-brand-400 text-white border-brand-400' : 'bg-surface-subtle text-ink-muted border-ink/[0.06] hover:text-ink',
+                    )}
+                  >
+                    {i}
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+
+          {/* Kids */}
+          <button
+            onClick={() => setWithKids(!withKids)}
+            className="w-full flex items-center justify-between p-3 rounded-xl bg-surface-subtle border border-ink/[0.06]"
+          >
+            <span className="text-[13px] font-medium text-ink">Viajo con niños</span>
+            <Toggle on={withKids} />
+          </button>
+        </div>
+      ) : (
+        <p className="text-xs text-ink-faint text-center px-4 text-balance">
+          Crearás un viaje vacío y añadirás los lugares tú mismo. Puedes pedir el itinerario a la IA más adelante.
+        </p>
+      )}
+    </div>
+  )
+}
+
+function Toggle({ on }: { on: boolean }) {
+  return (
+    <div className={cn('w-10 h-6 rounded-full flex-shrink-0 relative transition-colors', on ? 'bg-brand-400' : 'bg-ink/15')}>
+      <div className={cn('absolute top-0.5 w-5 h-5 rounded-full bg-white shadow transition-all', on ? 'left-[18px]' : 'left-0.5')} />
+    </div>
+  )
+}
+
+// ─── Step 4: Cover ───────────────────────────────────────────────────────────
 
 function StepCover({ photos, loading, selected, onSelect }: {
   photos: UnsplashPhoto[]

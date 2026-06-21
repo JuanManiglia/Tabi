@@ -364,6 +364,72 @@ ${emailText.slice(0, 4000)}`,
   }
 }
 
+// ─── AI itinerary plan (new-trip assistant) ───────────────────────────────────
+
+export type ItineraryPace = 'relax' | 'equilibrado' | 'intenso'
+export interface ItineraryPlanPlace { title: string; category: PlaceCategory; note: string | null }
+export interface ItineraryPlanDay { day: number; title: string; places: ItineraryPlanPlace[] }
+
+export async function generateItineraryPlan(input: {
+  destination: string
+  days: number
+  pace: ItineraryPace
+  interests: string[]
+  withKids: boolean
+}): Promise<ItineraryPlanDay[] | null> {
+  if (!(await enforceQuota('ai'))) return null
+
+  const perDay = input.pace === 'relax' ? '2-3' : input.pace === 'intenso' ? '4-5' : '3-4'
+  const interestsTxt = input.interests.length ? input.interests.join(', ') : 'variado, lo más icónico'
+  const kids = input.withKids ? ' El viaje es CON NIÑOS: prioriza lugares family-friendly y evita planes inadecuados.' : ''
+
+  const client = new Anthropic()
+  const msg = await client.messages.create({
+    model: 'claude-haiku-4-5-20251001',
+    max_tokens: 3500,
+    messages: [{
+      role: 'user',
+      content: `Eres un planificador de viajes experto. Crea un itinerario realista para ${input.days} días en ${input.destination}.
+Ritmo: ${input.pace} → ${perDay} lugares por día. Intereses del viajero: ${interestsTxt}.${kids}
+
+Devuelve SOLO un JSON válido (sin markdown, sin texto extra):
+[{"day":1,"title":"Llegada y centro","places":[{"title":"Nombre EXACTO del lugar","category":"attraction","note":"Por qué ir / consejo breve"}]}]
+
+Reglas:
+- Lugares REALES y reconocibles de ${input.destination}, con su nombre EXACTO (se buscarán en el mapa).
+- "category": exactamente una de: attraction, nature, food, hotel, transport, event, shopping, nightlife, sport, wellness.
+- Agrupa por zonas geográficas cercanas cada día para minimizar desplazamientos. Nunca repitas un lugar.
+- Incluye una comida (food) por día donde tenga sentido. Exactamente ${perDay} lugares por día.
+- "note": máximo ~12 palabras, en español. Un objeto por día, "day" de 1 a ${input.days}.`,
+    }],
+  })
+
+  const text  = msg.content[0].type === 'text' ? msg.content[0].text : ''
+  const match = text.match(/\[[\s\S]*\]/)
+  if (!match) return null
+  try {
+    const raw = JSON.parse(match[0]) as ItineraryPlanDay[]
+    if (!Array.isArray(raw)) return null
+    const out = raw
+      .filter(d => d && typeof d.day === 'number' && Array.isArray(d.places))
+      .map(d => ({
+        day:   d.day,
+        title: typeof d.title === 'string' ? d.title : '',
+        places: (d.places ?? [])
+          .filter(p => p && typeof p.title === 'string')
+          .map(p => ({
+            title:    String(p.title),
+            category: (VALID_CATEGORIES.includes(p.category) ? p.category : 'custom') as PlaceCategory,
+            note:     typeof p.note === 'string' ? p.note : null,
+          })),
+      }))
+      .filter(d => d.places.length > 0)
+    return out.length ? out : null
+  } catch {
+    return null
+  }
+}
+
 // ─── Place detail lookup via Google Places API (New) ──────────────────────────
 
 export interface PlaceDetails {
