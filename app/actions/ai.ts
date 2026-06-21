@@ -111,6 +111,68 @@ Other rules:
   )
 }
 
+// ─── AI-generated pre-trip prep (booking timeline + tips, per destination) ─────
+
+export interface PrepTimelineItem { emoji: string; label: string; detail: string; daysBefore: number }
+export interface PrepTip { emoji: string; title: string; body: string }
+export interface PrepGuide { timeline: PrepTimelineItem[]; tips: PrepTip[] }
+
+const prepGuideCache = memoized(createMemo<PrepGuide | null>(DAY))
+
+export async function generatePrepGuide(input: {
+  destination: string
+  startDate?: string | null
+  endDate?: string | null
+  /** Skip the shared cache to get a fresh take (manual "regenerate"). */
+  fresh?: boolean
+}): Promise<PrepGuide | null> {
+  const key = input.destination.trim().toLowerCase()
+  if (!key) return null
+  if (input.fresh) return generatePrepGuideUncached(input)
+  return prepGuideCache(key, () => generatePrepGuideUncached(input))
+}
+
+async function generatePrepGuideUncached(input: {
+  destination: string
+  startDate?: string | null
+  endDate?: string | null
+}): Promise<PrepGuide | null> {
+  if (!(await enforceQuota('ai'))) return null
+  const dates = input.startDate && input.endDate ? ` (fechas: ${input.startDate} a ${input.endDate})` : ''
+  const client = new Anthropic()
+  const msg = await client.messages.create({
+    model: 'claude-haiku-4-5-20251001',
+    max_tokens: 1200,
+    temperature: 1,
+    messages: [{
+      role: 'user',
+      content: `Eres un experto en planificación de viajes. Para un viaje a "${input.destination}"${dates}, devuelve SOLO un JSON válido (sin markdown, sin texto extra):
+{"timeline":[{"emoji":"✈️","label":"Vuelos","detail":"Mejor precio y asientos","daysBefore":120}],"tips":[{"emoji":"🚄","title":"Pase de tren","body":"Cómpralo antes de llegar"}]}
+
+Reglas:
+- "timeline": 7-12 cosas que conviene RESERVAR/COMPRAR con antelación, ESPECÍFICAS de ${input.destination} (atracciones top que se agotan, restaurantes famosos, trenes, experiencias señaladas). "daysBefore" = días antes del viaje recomendados. Ordena de mayor a menor daysBefore.
+- "tips": 5-7 consejos ÚTILES y ESPECÍFICOS del destino (transporte, eSIM/conectividad, dinero/propinas, etiqueta, clima, seguridad). Nada genérico.
+- Español, conciso. "detail" y "body" máximo ~12 palabras. Un emoji adecuado por ítem.`,
+    }],
+  })
+  const text  = msg.content[0].type === 'text' ? msg.content[0].text : ''
+  const match = text.match(/\{[\s\S]*\}/)
+  if (!match) return null
+  try {
+    const raw = JSON.parse(match[0]) as PrepGuide
+    const timeline = (raw.timeline ?? [])
+      .filter(t => t && typeof t.label === 'string' && typeof t.detail === 'string')
+      .map(t => ({ emoji: String(t.emoji ?? '📌'), label: String(t.label), detail: String(t.detail), daysBefore: Number(t.daysBefore) || 30 }))
+    const tips = (raw.tips ?? [])
+      .filter(t => t && typeof t.title === 'string' && typeof t.body === 'string')
+      .map(t => ({ emoji: String(t.emoji ?? '💡'), title: String(t.title), body: String(t.body) }))
+    if (!timeline.length && !tips.length) return null
+    return { timeline, tips }
+  } catch {
+    return null
+  }
+}
+
 export async function scanReceipt(
   imageBase64: string,
   mediaType: 'image/jpeg' | 'image/png' | 'image/webp' | 'image/gif' = 'image/jpeg',

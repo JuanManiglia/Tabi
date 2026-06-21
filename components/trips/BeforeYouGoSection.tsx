@@ -2,16 +2,21 @@
 import { useState, useEffect, useMemo, useRef } from 'react'
 import {
   ExternalLink, Upload, Check, Loader2, Trash2, CalendarClock,
-  Sparkles, ClipboardCheck, Image as ImageIcon,
+  Sparkles, ClipboardCheck, Image as ImageIcon, RefreshCw,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { type TripWithStatus } from '@/lib/trips/queries'
 import {
   entrySystemsForTrip, bookingTimelineForTrip, tipsForTrip, bookingDeadline,
-  type EntrySystem,
+  type EntrySystem, type BookingItem, type Tip,
 } from '@/lib/travel/prep'
 import { getEntryDocs, upsertEntryDoc, deleteEntryDoc, type EntryDoc } from '@/app/actions/entryDocs'
+import { generatePrepGuide, type PrepGuide } from '@/app/actions/ai'
+import { cacheGet, cacheSet } from '@/lib/cache/clientStore'
+
+const PREP_NS  = 'prepguide'
+const PREP_TTL = 30 * 24 * 60 * 60 * 1000
 
 // ─── Image compression (keeps the saved QR small enough to store inline) ────────
 
@@ -57,9 +62,52 @@ const fmtDate = (d: Date) => d.toLocaleDateString('es-ES', { day: 'numeric', mon
 export function BeforeYouGoSection({ trip }: { trip: TripWithStatus }) {
   const dests    = trip.destinations
   const systems  = useMemo(() => entrySystemsForTrip(dests), [dests])
-  const timeline = useMemo(() => bookingTimelineForTrip(dests), [dests])
-  const tips     = useMemo(() => tipsForTrip(dests), [dests])
+  const baseTimeline = useMemo(() => bookingTimelineForTrip(dests), [dests])
+  const baseTips     = useMemo(() => tipsForTrip(dests), [dests])
   const arrival  = trip.start_date ?? null
+
+  const destText = useMemo(
+    () => dests.map(d => d.city).filter(Boolean).join(', ') || trip.title,
+    [dests, trip.title],
+  )
+  const destKey = destText.trim().toLowerCase()
+
+  // AI-tailored prep. Falls back to the static knowledge base when absent.
+  const [ai, setAi]             = useState<PrepGuide | null>(null)
+  const [aiLoading, setAiLoading] = useState(false)
+
+  useEffect(() => {
+    if (!destKey) return
+    const cached = cacheGet<PrepGuide>(PREP_NS, destKey)
+    if (cached) { setAi(cached); return }
+    let cancelled = false
+    setAiLoading(true)
+    generatePrepGuide({ destination: destText, startDate: trip.start_date, endDate: trip.end_date })
+      .then(g => { if (!cancelled && g) { setAi(g); cacheSet(PREP_NS, destKey, g, PREP_TTL) } })
+      .catch(() => { /* keep static fallback */ })
+      .finally(() => { if (!cancelled) setAiLoading(false) })
+    return () => { cancelled = true }
+  }, [destKey]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const regenerate = async () => {
+    setAiLoading(true)
+    try {
+      const g = await generatePrepGuide({ destination: destText, startDate: trip.start_date, endDate: trip.end_date, fresh: true })
+      if (g) { setAi(g); cacheSet(PREP_NS, destKey, g, PREP_TTL); toast.success('Actualizado con IA') }
+      else toast.error('La guía con IA es una función Pro')
+    } catch {
+      toast.error('No se pudo regenerar')
+    } finally {
+      setAiLoading(false)
+    }
+  }
+
+  const timeline: BookingItem[] = ai
+    ? ai.timeline.map((t, i) => ({ id: `ai-t-${i}`, ...t }))
+    : baseTimeline
+  const tips: Tip[] = ai
+    ? ai.tips.map((t, i) => ({ id: `ai-${i}`, ...t }))
+    : baseTips
 
   const [docs, setDocs]       = useState<Record<string, EntryDoc>>({})
   const [loading, setLoading] = useState(systems.length > 0)
@@ -95,12 +143,30 @@ export function BeforeYouGoSection({ trip }: { trip: TripWithStatus }) {
 
       {/* ── Intro ─────────────────────────────────────── */}
       <div>
-        <div className="flex items-center gap-2 mb-1.5">
-          <ClipboardCheck size={18} className="text-brand-400" />
-          <h2 className="font-display text-display-xs font-bold text-ink">Antes de viajar</h2>
+        <div className="flex items-center justify-between gap-2 mb-1.5">
+          <div className="flex items-center gap-2 min-w-0">
+            <ClipboardCheck size={18} className="text-brand-400 flex-shrink-0" />
+            <h2 className="font-display text-display-xs font-bold text-ink truncate">Antes de viajar</h2>
+            {ai && (
+              <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-brand-50 text-brand-500 flex-shrink-0">
+                <Sparkles size={9} /> IA
+              </span>
+            )}
+          </div>
+          <button
+            onClick={regenerate}
+            disabled={aiLoading}
+            title="Regenerar con IA (a tu destino)"
+            className="flex-shrink-0 inline-flex items-center gap-1.5 text-[11.5px] font-semibold px-2.5 py-1.5 rounded-full bg-surface-subtle hover:bg-surface-muted text-ink-muted border border-ink/[0.08] transition-colors disabled:opacity-60"
+          >
+            {aiLoading ? <Loader2 size={12} className="animate-spin" /> : <RefreshCw size={12} />}
+            {ai ? 'Regenerar' : 'Generar con IA'}
+          </button>
         </div>
         <p className="text-sm text-ink-muted text-balance">
-          Cuanto antes reserves, mejor. Esto es lo que conviene preparar — con fechas calculadas para tu viaje.
+          {ai
+            ? `Preparativos a medida de ${destText} generados por IA — con fechas calculadas para tu viaje.`
+            : 'Cuanto antes reserves, mejor. Esto es lo que conviene preparar — con fechas calculadas para tu viaje.'}
         </p>
       </div>
 
@@ -182,9 +248,9 @@ export function BeforeYouGoSection({ trip }: { trip: TripWithStatus }) {
         </div>
       </section>
 
-      <p className="flex items-center gap-1.5 text-[11px] text-ink-faint justify-center pt-1">
-        <Sparkles size={11} className="text-brand-400" />
-        Planifica con tiempo y disfruta del viaje sin estrés.
+      <p className="flex items-center gap-1.5 text-[11px] text-ink-faint justify-center pt-1 text-center text-balance">
+        <Sparkles size={11} className="text-brand-400 flex-shrink-0" />
+        {ai ? 'Sugerido por IA · puede contener errores. Verifica horarios y reservas.' : 'Planifica con tiempo y disfruta del viaje sin estrés.'}
       </p>
     </div>
   )
