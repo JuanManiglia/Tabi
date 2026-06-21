@@ -130,18 +130,53 @@ export function PlaceItem({
         </div>
       </div>
 
-      {/* Row body — a defined card with a full-height photo flush right */}
+      {/* Card — photo-forward (map-led cards) */}
       <div className={cn(
-        'flex-1 min-w-0 my-1.5 flex items-stretch rounded-2xl overflow-hidden',
-        'bg-surface-muted border border-ink/[0.06] transition-[box-shadow,opacity] duration-200',
+        'flex-1 min-w-0 my-1.5 rounded-2xl overflow-hidden',
+        'bg-surface border border-ink/[0.06] transition-[box-shadow,opacity] duration-200',
         overlay
           ? 'shadow-modal rotate-1 cursor-grabbing'
           : 'shadow-[0_1px_2px_rgba(26,23,20,0.04)] group-hover:shadow-card-hover',
         visited && !overlay && 'opacity-55',
       )}>
 
+        {/* Hero photo on top, or a slim category header when there's no photo */}
+        {place.photo_url ? (
+          <button
+            type="button"
+            onClick={() => !overlay && onFocus?.(place)}
+            className="relative block w-full h-28 overflow-hidden bg-surface-subtle group/photo"
+            aria-label="Ver detalles"
+          >
+            <img
+              src={place.photo_url}
+              alt={place.title}
+              className="w-full h-full object-cover transition-transform duration-[450ms] ease-[cubic-bezier(0.4,0,0.2,1)] group-hover/photo:scale-105"
+              loading="lazy"
+            />
+            <span className="absolute inset-x-0 top-0 h-14 bg-gradient-to-b from-black/35 to-transparent pointer-events-none" />
+            {timeLabel && (
+              <span className="absolute top-2 left-2 inline-flex items-center text-[11px] font-bold text-white bg-brand-400 px-2 py-0.5 rounded-full shadow-sm tabular-nums">
+                {timeLabel}
+              </span>
+            )}
+            <span className="absolute inset-x-0 bottom-0 flex items-center justify-center gap-1 py-1 text-[10px] font-semibold text-white bg-ink/45 backdrop-blur-sm opacity-0 group-hover/photo:opacity-100 transition-opacity">
+              Ver fotos
+            </span>
+          </button>
+        ) : (
+          <div className="flex items-center gap-2 px-3.5 h-11" style={{ background: `${dotColor}14` }}>
+            <Icon size={15} style={{ color: dotColor }} strokeWidth={2} />
+            {timeLabel && (
+              <span className="ml-auto inline-flex items-center text-[11px] font-bold text-white bg-brand-400 px-2 py-0.5 rounded-full tabular-nums">
+                {timeLabel}
+              </span>
+            )}
+          </div>
+        )}
+
         {/* Content */}
-        <div className="flex-1 min-w-0 flex flex-col gap-1 py-3 pl-3.5 pr-3">
+        <div className="flex flex-col gap-1.5 p-3">
 
           {/* Title + actions */}
           <div className="flex items-start justify-between gap-2">
@@ -193,28 +228,27 @@ export function PlaceItem({
             )}
           </div>
 
-          {/* Category + address (in-app focus, no external links) */}
-          <p className="text-[12px] leading-tight">
-            <span className="font-medium" style={{ color: dotColor }}>{config.label}</span>
+          {/* Category chip + address */}
+          <div className="flex items-center gap-1.5 min-w-0">
+            <span className={cn('inline-flex flex-shrink-0 items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full', config.bg, config.text)}>
+              <Icon size={9} strokeWidth={2.5} />{config.label}
+            </span>
             {place.address && (
               <button
                 type="button"
                 onClick={() => !overlay && onFocus?.(place)}
-                className="text-ink-faint hover:text-brand-400 transition-colors text-left"
+                className="min-w-0 truncate text-left text-[12px] text-ink-faint hover:text-brand-400 transition-colors"
               >
-                <span className="text-ink-faint/40 mx-1.5">·</span>
-                <span className="line-clamp-1 inline">{place.address.split(',')[0]}</span>
+                {place.address.split(',')[0]}
               </button>
             )}
-          </p>
+          </div>
 
-          {/* Hours / duration */}
-          {(timeLabel || durLabel) && (
+          {/* Duration (start time shows as a pill on the photo / header) */}
+          {durLabel && (
             <p className="flex items-center gap-1.5 text-[11.5px] text-ink-muted leading-tight">
               <Clock size={11} className="text-ink-faint flex-shrink-0" />
-              {timeLabel && <span className="tabular-nums">{timeLabel}</span>}
-              {timeLabel && durLabel && <span className="text-ink-faint/40">·</span>}
-              {durLabel && <span>{durLabel}</span>}
+              <span>{durLabel}</span>
             </p>
           )}
 
@@ -273,34 +307,6 @@ export function PlaceItem({
           )}
         </div>
 
-        {/* Full-height photo flush to the card's right edge */}
-        <button
-          type="button"
-          onClick={() => !overlay && onFocus?.(place)}
-          className="flex-shrink-0 w-[116px] self-stretch min-h-[84px] overflow-hidden bg-surface-subtle group/photo relative"
-          aria-label={place.photo_url ? 'Ver detalles' : undefined}
-        >
-          {place.photo_url ? (
-            <>
-              <img
-                src={place.photo_url}
-                alt={place.title}
-                className="w-full h-full object-cover transition-transform duration-[400ms] ease-[cubic-bezier(0.4,0,0.2,1)] group-hover/photo:scale-105"
-                loading="lazy"
-              />
-              <span className="absolute inset-x-0 bottom-0 flex items-center justify-center gap-1 py-1 text-[10px] font-semibold text-white bg-ink/45 backdrop-blur-sm opacity-0 group-hover/photo:opacity-100 transition-opacity">
-                Ver fotos
-              </span>
-            </>
-          ) : (
-            <div
-              className="w-full h-full flex items-center justify-center"
-              style={{ background: `${dotColor}14` }}
-            >
-              <Icon size={26} style={{ color: dotColor }} strokeWidth={1.7} />
-            </div>
-          )}
-        </button>
       </div>
 
       {!overlay && (
