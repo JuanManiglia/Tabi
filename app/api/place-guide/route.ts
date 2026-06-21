@@ -1,4 +1,5 @@
 import Anthropic from '@anthropic-ai/sdk'
+import { enforceQuota } from '@/lib/subscriptions/server'
 
 export const runtime = 'nodejs'
 
@@ -13,6 +14,12 @@ export async function POST(req: Request) {
   const cached = cache.get(key)
   if (cached) {
     return new Response(cached, { headers: { 'Content-Type': 'text/plain; charset=utf-8', 'X-Cache': 'HIT' } })
+  }
+
+  // Per-user quota: blocks unauthenticated callers and over-limit users from
+  // running uncapped Anthropic spend. Cache hits above are free.
+  if (!(await enforceQuota('ai'))) {
+    return new Response('AI no disponible en tu plan o límite alcanzado.', { status: 429 })
   }
 
   const where = address ? ` (${address})` : ''

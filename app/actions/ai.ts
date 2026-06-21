@@ -2,6 +2,7 @@
 import Anthropic from '@anthropic-ai/sdk'
 import { type PlaceCategory } from '@/lib/trips/places'
 import { createMemo, memoized } from '@/lib/cache/serverMemo'
+import { enforceQuota } from '@/lib/subscriptions/server'
 
 // Dedupe repeated Google Places queries (Text Search / Nearby Search are the
 // most expensive SKUs) across viewers and reloads on a warm instance.
@@ -35,6 +36,7 @@ export async function suggestPlaces(payload: {
   wishlistNames?: string[]
   lastPlace?: { name: string; lat?: number; lng?: number } | null
 }): Promise<SuggestedPlace[]> {
+  if (!(await enforceQuota('ai'))) return []
   const client = new Anthropic()
 
   const existing = payload.existingPlaces.length > 0
@@ -113,6 +115,7 @@ export async function scanReceipt(
   imageBase64: string,
   mediaType: 'image/jpeg' | 'image/png' | 'image/webp' | 'image/gif' = 'image/jpeg',
 ): Promise<{ amount: number | null; currency: string | null }> {
+  if (!(await enforceQuota('ai'))) return { amount: null, currency: null }
   const client = new Anthropic()
   const msg = await client.messages.create({
     model: 'claude-haiku-4-5-20251001',
@@ -146,6 +149,7 @@ export async function generateInfluencerScript(payload: {
   destination: string
   entries: DiaryEntryInput[]
 }): Promise<string> {
+  if (!(await enforceQuota('ai'))) return ''
   const client = new Anthropic()
 
   const entriesText = payload.entries
@@ -217,6 +221,7 @@ const EMPTY_ACCOMMODATION: ParsedAccommodation = {
 }
 
 export async function parseAccommodationEmail(emailText: string): Promise<ParsedAccommodation> {
+  if (!(await enforceQuota('ai'))) return EMPTY_ACCOMMODATION
   const client = new Anthropic()
   const today  = new Date().toISOString().split('T')[0]
   const msg = await client.messages.create({
@@ -263,6 +268,7 @@ const EMPTY_FLIGHT: ParsedFlight = {
 }
 
 export async function parseFlightEmail(emailText: string): Promise<ParsedFlight[]> {
+  if (!(await enforceQuota('ai'))) return [{ ...EMPTY_FLIGHT }]
   const client = new Anthropic()
   const today  = new Date().toISOString().split('T')[0]
   const msg = await client.messages.create({
@@ -328,6 +334,7 @@ async function searchPlaceDetailsUncached(
   destination: string,
   bias?: { lat: number; lng: number },
 ): Promise<PlaceDetails | null> {
+  if (!(await enforceQuota('maps'))) return null
   const apiKey = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY!
 
   const body: Record<string, unknown> = { textQuery: `${title} ${destination}`, maxResultCount: 1 }
@@ -399,6 +406,7 @@ export async function searchCitySuggestions(query: string): Promise<CitySuggesti
 }
 
 async function searchCitySuggestionsUncached(query: string): Promise<CitySuggestion[]> {
+  if (!(await enforceQuota('maps'))) return []
   const apiKey = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY!
   const res = await fetch('https://places.googleapis.com/v1/places:searchText', {
     method: 'POST',
@@ -465,6 +473,7 @@ async function searchPlaceSuggestionsUncached(
   destination?: string,
   bias?: { lat: number; lng: number },
 ): Promise<PlaceSuggestion[]> {
+  if (!(await enforceQuota('maps'))) return []
   const trimmed = query.trim()
   const apiKey = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY!
 
@@ -509,6 +518,7 @@ export async function searchHotelSuggestions(query: string): Promise<HotelSugges
 }
 
 async function searchHotelSuggestionsUncached(query: string): Promise<HotelSuggestion[]> {
+  if (!(await enforceQuota('maps'))) return []
   const apiKey = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY!
   const res = await fetch('https://places.googleapis.com/v1/places:searchText', {
     method: 'POST',
@@ -568,6 +578,7 @@ async function searchNearbyFoodUncached(
   lng: number,
   radius = 1200,
 ): Promise<FoodSuggestion[]> {
+  if (!(await enforceQuota('maps'))) return []
   const apiKey = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY!
   const res = await fetch('https://places.googleapis.com/v1/places:searchNearby', {
     method: 'POST',

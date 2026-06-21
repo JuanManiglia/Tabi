@@ -95,3 +95,33 @@ export async function checkQuota(userId: string, kind: 'maps' | 'ai'): Promise<{
   const allowed = limit === -1 || used < limit
   return { allowed, used, limit, tier: eff.tier }
 }
+
+/**
+ * Gate for a single paid third-party call (Google Places/Directions = 'maps',
+ * Anthropic = 'ai'). Atomically consumes one unit and returns whether the call
+ * may proceed. Call this ONLY on the real-request path (i.e. inside the cache
+ * producer), so cache hits stay free.
+ *
+ * Limits come straight from the tier system (lib/subscriptions/tiers.ts):
+ *   maps → TIERS[tier].mapsCallsPerMonth (free = 100/mo)
+ *   ai   → free = 0 (Pro-only, matches aiSuggestions:false), pro/agency = unlimited
+ * Adjust those numbers to change the policy.
+ *
+ * Fail-safe: if the user can't be resolved, the call is BLOCKED (returns false).
+ * If the atomic counter RPC is unavailable, we allow the call rather than break
+ * the product (the cap is a cost guardrail, not an auth boundary).
+ */
+export async function enforceQuota(kind: 'maps' | 'ai'): Promise<boolean> {
+  const sb = await createClient()
+  const { data: { user } } = await sb.auth.getUser()
+  if (!user) return false
+
+  const eff   = await getEffectiveSubscription(user.id)
+  const limit = kind === 'maps' ? TIERS[eff.tier].mapsCallsPerMonth : (eff.tier === 'free' ? 0 : -1)
+  if (limit === 0)  return false   // feature not included in this tier — don't even consume
+  if (limit === -1) { await consumeQuota(user.id, kind); return true } // unlimited, still track usage
+
+  const used = await consumeQuota(user.id, kind) // atomic increment, returns new total
+  if (used == null) return true    // counter row missing — don't hard-block on infra hiccup
+  return used <= limit
+}

@@ -1,6 +1,7 @@
 'use server'
 
 import { createMemo } from '@/lib/cache/serverMemo'
+import { enforceQuota } from '@/lib/subscriptions/server'
 
 const API_KEY = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY!
 
@@ -74,6 +75,7 @@ async function computeRouteUncached(
   destination: PlaceLocation,
   mode: 'WALKING' | 'BICYCLING' | 'TRANSIT' | 'DRIVING',
 ): Promise<RouteResult | null> {
+  if (!(await enforceQuota('maps'))) return null
   const params = new URLSearchParams({
     origin:      locationParam(origin),
     destination: locationParam(destination),
