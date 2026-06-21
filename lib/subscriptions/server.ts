@@ -111,17 +111,37 @@ export async function checkQuota(userId: string, kind: 'maps' | 'ai'): Promise<{
  * If the atomic counter RPC is unavailable, we allow the call rather than break
  * the product (the cap is a cost guardrail, not an auth boundary).
  */
-export async function enforceQuota(kind: 'maps' | 'ai'): Promise<boolean> {
+/** Rough per-call cost in US cents, used by the dollar-budget meter. Rounded
+ *  up (conservative) so the cap trips at or before the real spend. */
+export const CALL_COST_CENTS = { maps: 3, ai: 2 } as const
+
+export async function enforceQuota(
+  kind: 'maps' | 'ai',
+  costCents: number = CALL_COST_CENTS[kind],
+): Promise<boolean> {
   const sb = await createClient()
   const { data: { user } } = await sb.auth.getUser()
   if (!user) return false
 
+  // Dollar-budget mode: a user with a budget set gets full (Pro-level) access,
+  // metered against a hard $ cap instead of per-tier call counts. Resilient if
+  // the column doesn't exist yet (pre-migration) → falls through to tier mode.
+  // Cast to any: budget_cents / try_spend aren't in the generated types yet.
+  const sbAny = sb as any
+  const { data: q } = await sbAny.from('user_quota').select('budget_cents').eq('user_id', user.id).maybeSingle()
+  if (q && q.budget_cents != null) {
+    const { data: ok, error } = await sbAny.rpc('try_spend', { p_user: user.id, p_cents: Math.round(costCents) })
+    if (error) return true // meter unavailable — don't hard-block on infra hiccup
+    return ok === true
+  }
+
+  // Tier mode (free = 0 ai / 100 maps per month; pro/agency unlimited)
   const eff   = await getEffectiveSubscription(user.id)
   const limit = kind === 'maps' ? TIERS[eff.tier].mapsCallsPerMonth : (eff.tier === 'free' ? 0 : -1)
-  if (limit === 0)  return false   // feature not included in this tier — don't even consume
-  if (limit === -1) { await consumeQuota(user.id, kind); return true } // unlimited, still track usage
+  if (limit === 0)  return false
+  if (limit === -1) { await consumeQuota(user.id, kind); return true }
 
-  const used = await consumeQuota(user.id, kind) // atomic increment, returns new total
-  if (used == null) return true    // counter row missing — don't hard-block on infra hiccup
+  const used = await consumeQuota(user.id, kind)
+  if (used == null) return true
   return used <= limit
 }
