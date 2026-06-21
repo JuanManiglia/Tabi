@@ -27,7 +27,7 @@ const TRANSPORT: Record<TransportType, { label: string; icon: React.ElementType;
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 
-export function MobileMapDaySheet({ days, flights = [], onPlaceFocus, bottomOffset = 64 }: Props) {
+export function MobileMapDaySheet({ days, flights = [], onPlaceFocus, bottomOffset = 80 }: Props) {
   const firstId = useMemo(() => days.find(d => d.places.length > 0)?.id ?? days[0]?.id ?? '', [days])
   const [activeId, setActiveId] = useState(firstId)
   const [mode, setMode] = useState<'collapsed' | 'peek' | 'expanded'>('peek')

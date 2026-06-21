@@ -36,7 +36,7 @@
     --tabi-panel-top:    auto;
     --tabi-panel-left:   0px;
     --tabi-panel-right:  0px;
-    --tabi-panel-bottom: calc(64px + var(--tabi-safe-bottom));
+    --tabi-panel-bottom: calc(80px + var(--tabi-safe-bottom));
 
     /* Native safe area (status bar / notch / home indicator). On the web these
        resolve to 0px; inside the Capacitor WebView with overlaysWebView=true
