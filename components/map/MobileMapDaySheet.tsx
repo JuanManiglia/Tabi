@@ -155,6 +155,7 @@ function TransportRow({ flight }: { flight: Flight }) {
 function PlaceRow({ place, index, dayColor, onFocus }: { place: Place; index: number; dayColor: string; onFocus: () => void }) {
   const config = CATEGORY_CONFIG[place.category]
   const Icon   = config.icon
+  const time   = place.start_time ? place.start_time.slice(0, 5) : null
   return (
     <button onClick={onFocus} className="w-full flex items-center gap-3 py-2.5 text-left transition-colors active:bg-ink/[0.03]">
       <div className="flex-shrink-0 w-7 h-7 rounded-full flex items-center justify-center ring-2 ring-surface" style={{ background: dayColor }}>
@@ -162,16 +163,18 @@ function PlaceRow({ place, index, dayColor, onFocus }: { place: Place; index: nu
       </div>
       <div className="flex-1 min-w-0">
         <p className="text-[14px] font-semibold text-ink leading-tight truncate">{place.title}</p>
-        <p className="text-[11.5px] text-ink-faint truncate mt-0.5">
-          <span style={{ color: config.dot }}>{config.label}</span>
-          {place.start_time && <> · {place.start_time.slice(0, 5)}</>}
-          {place.address && <> · {place.address.split(',')[0]}</>}
-        </p>
+        <div className="flex items-center gap-1.5 mt-1 min-w-0">
+          <span className={cn('inline-flex flex-shrink-0 items-center gap-1 text-[9.5px] font-semibold px-1.5 py-0.5 rounded-full', config.bg, config.text)}>
+            <Icon size={8} strokeWidth={2.5} />{config.label}
+          </span>
+          {time && <span className="flex-shrink-0 text-[10.5px] font-bold text-brand-500 tabular-nums">{time}</span>}
+          {place.address && <span className="text-[11px] text-ink-faint truncate">· {place.address.split(',')[0]}</span>}
+        </div>
       </div>
       {place.photo_url ? (
-        <img src={place.photo_url} alt={place.title} className="flex-shrink-0 w-14 h-14 rounded-xl object-cover" loading="lazy" />
+        <img src={place.photo_url} alt={place.title} className="flex-shrink-0 w-[58px] h-[58px] rounded-2xl object-cover ring-1 ring-ink/[0.06]" loading="lazy" />
       ) : (
-        <div className="flex-shrink-0 w-14 h-14 rounded-xl flex items-center justify-center" style={{ background: `${config.dot}14` }}>
+        <div className="flex-shrink-0 w-[58px] h-[58px] rounded-2xl flex items-center justify-center" style={{ background: `${config.dot}14` }}>
           <Icon size={20} style={{ color: config.dot }} />
         </div>
       )}
