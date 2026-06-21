@@ -41,6 +41,6 @@ export const config = {
   // /public (e.g. tabi-icon.png) are served directly instead of being caught
   // by the auth redirect — which returned a 307 and showed a broken image.
   matcher: [
-    '/((?!_next/static|_next/image|favicon.ico|manifest.json|sw.js|workbox-|.well-known|.*\\.(?:png|jpg|jpeg|gif|svg|webp|ico)$).*)',
+    '/((?!_next/static|_next/image|favicon.ico|manifest.json|sw.js|workbox-|.well-known|api/place-photo|.*\\.(?:png|jpg|jpeg|gif|svg|webp|ico)$).*)',
   ],
 }
