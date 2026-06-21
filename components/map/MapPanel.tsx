@@ -378,6 +378,13 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
     if (selected && map) {
       map.panTo({ lat: selected.lat, lng: selected.lng })
       map.setZoom(15)
+      // On mobile the detail sheet covers the lower ~60% of the screen, so nudge
+      // the pin up into the visible top band (positive y pans the center south,
+      // which moves the marker upward on screen).
+      if (typeof window !== 'undefined' && window.matchMedia('(max-width: 767px)').matches) {
+        const dy = Math.round(window.innerHeight * 0.26)
+        window.setTimeout(() => map.panBy(0, dy), 90)
+      }
     }
   }, [selected, map])
 
@@ -748,15 +755,24 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
             animate={{ opacity: 1, y: 0,  x: 0 }}
             exit={{ opacity: 0, y: -8, x: 0 }}
             transition={{ duration: 0.24, ease: [0.23, 1, 0.32, 1] }}
-            data-tabi-version="rich-panel-v3"
-            className="tabi-rich-panel absolute z-20 bg-surface/97 backdrop-blur-xl shadow-modal flex flex-col overflow-hidden border border-ink/10 rounded-2xl md:rounded-none md:border-0 md:border-l md:border-l-ink/[0.06]"
+            data-tabi-version="rich-panel-v4"
+            className="tabi-rich-panel absolute z-20 bg-surface/97 backdrop-blur-xl shadow-modal flex flex-col overflow-hidden rounded-t-3xl border-t border-ink/10 md:rounded-none md:border-t-0 md:border-l md:border-l-ink/[0.06]"
             style={{
-              top: 'var(--tabi-panel-top, 64px)',
-              left: 'var(--tabi-panel-left, 12px)',
-              right: 'var(--tabi-panel-right, 12px)',
-              bottom: 'var(--tabi-panel-bottom, 80px)',
+              top: 'var(--tabi-panel-top, auto)',
+              left: 'var(--tabi-panel-left, 0px)',
+              right: 'var(--tabi-panel-right, 0px)',
+              bottom: 'var(--tabi-panel-bottom, 64px)',
             }}
           >
+            {/* Drag handle (mobile bottom-sheet affordance) */}
+            <button
+              onClick={closePanel}
+              className="md:hidden flex-shrink-0 w-full flex items-center justify-center pt-2 pb-1"
+              aria-label="Cerrar"
+            >
+              <div className="w-10 h-1 rounded-full bg-ink/20" />
+            </button>
+
             {/* Photo header + gallery */}
             <div className="relative flex-shrink-0">
               {selected.photoUrl ? (

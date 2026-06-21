@@ -29,14 +29,14 @@
     --ease-spring:     cubic-bezier(0.34, 1.56, 0.64, 1);
     --ease-snappy:     cubic-bezier(0.16, 1, 0.3, 1);
 
-    /* Rich-detail map panel positioning (mobile default) — clear the
-       "Lugares del día" peek sheet (bottom 64 + peek 168 + 12 margin)
-       so the panel's own footer (day selector + "Añadir al viaje")
-       stays tappable. */
-    --tabi-panel-top:    64px;
-    --tabi-panel-left:   12px;
-    --tabi-panel-right:  12px;
-    --tabi-panel-bottom: 244px;
+    /* Rich-detail map panel positioning (mobile default) — a BOTTOM SHEET so
+       the map stays visible above it (Wanderlog-style) instead of covering it.
+       Anchored to the bottom (above the bottom nav), full width, height capped
+       by .tabi-rich-panel max-height below. */
+    --tabi-panel-top:    auto;
+    --tabi-panel-left:   0px;
+    --tabi-panel-right:  0px;
+    --tabi-panel-bottom: calc(64px + var(--tabi-safe-bottom));
 
     /* Native safe area (status bar / notch / home indicator). On the web these
        resolve to 0px; inside the Capacitor WebView with overlaysWebView=true
@@ -76,6 +76,11 @@
     user-select: text;
   }
 
+  /* Mobile: cap the detail sheet so the map shows above it (~40% of screen). */
+  .tabi-rich-panel {
+    max-height: 62vh;
+  }
+
   @media (min-width: 768px) {
     :root {
       --tabi-panel-top:    0;
@@ -83,9 +88,10 @@
       --tabi-panel-right:  0;
       --tabi-panel-bottom: 0;
     }
-    /* Desktop rich-panel locks to a fixed width on the right edge */
+    /* Desktop rich-panel locks to a fixed width on the right edge, full height */
     .tabi-rich-panel {
       width: 320px;
+      max-height: none;
     }
   }
 
