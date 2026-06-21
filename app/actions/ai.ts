@@ -16,6 +16,11 @@ const nearbyFoodCache   = memoized(createMemo<FoodSuggestion[]>(6 * 60 * 60 * 10
 const biasKey = (b?: { lat: number; lng: number }) =>
   b ? `${b.lat.toFixed(3)},${b.lng.toFixed(3)}` : ''
 
+/** Key-less, CDN-cacheable photo URL via our proxy (see app/api/place-photo).
+ *  Keeps the Maps API key off the client and bills Google once per photo. */
+const photoProxyUrl = (name: string, w: number) =>
+  `/api/place-photo?name=${encodeURIComponent(name)}&w=${w}`
+
 export interface SuggestedPlace {
   title: string
   category: PlaceCategory
@@ -496,9 +501,7 @@ async function searchPlaceDetailsUncached(
 
   const p = data.places[0]
   const photoName = p.photos?.[0]?.name ?? null
-  const photoUrl = photoName
-    ? `https://places.googleapis.com/v1/${photoName}/media?maxWidthPx=800&key=${apiKey}`
-    : null
+  const photoUrl = photoName ? photoProxyUrl(photoName, 800) : null
 
   // weekdayDescriptions is Mon–Sun (index 0=Mon). JS getDay() 0=Sun → convert with (day+6)%7
   const weekdays: string[] = p.regularOpeningHours?.weekdayDescriptions ?? []
@@ -633,9 +636,7 @@ async function searchPlaceSuggestionsUncached(
       address:  p.formattedAddress ?? '',
       lat:      p.location?.latitude  ?? 0,
       lng:      p.location?.longitude ?? 0,
-      photoUrl: photoName
-        ? `https://places.googleapis.com/v1/${photoName}/media?maxWidthPx=320&key=${apiKey}`
-        : null,
+      photoUrl: photoName ? photoProxyUrl(photoName, 320) : null,
     }
   })
 }
@@ -740,7 +741,7 @@ async function searchNearbyFoodUncached(
         ratingCount: p.userRatingCount ?? null,
         cuisine:     p.primaryTypeDisplayName?.text ?? null,
         priceLevel:  p.priceLevel ? (PRICE_MAP[p.priceLevel] ?? null) : null,
-        photoUrl:    photoName ? `https://places.googleapis.com/v1/${photoName}/media?maxWidthPx=400&key=${apiKey}` : null,
+        photoUrl:    photoName ? photoProxyUrl(photoName, 400) : null,
       }
     })
     .sort((a: FoodSuggestion, b: FoodSuggestion) => (b.rating ?? 0) - (a.rating ?? 0))
