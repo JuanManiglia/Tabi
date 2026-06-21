@@ -76,9 +76,10 @@
     user-select: text;
   }
 
-  /* Mobile: cap the detail sheet so the map shows above it (~40% of screen). */
+  /* Mobile: cap the detail sheet low so the map gets most of the screen
+     (~55%). The panel's own body scrolls when content is taller. */
   .tabi-rich-panel {
-    max-height: 62vh;
+    max-height: 48vh;
   }
 
   @media (min-width: 768px) {

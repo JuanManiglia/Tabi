@@ -2,7 +2,7 @@
 import { useState, useRef, useEffect, useCallback, useMemo } from 'react'
 import { APIProvider, Map, useMap, useMapsLibrary, type MapMouseEvent } from '@vis.gl/react-google-maps'
 import { motion, AnimatePresence } from 'framer-motion'
-import { Search, X, Plus, ChevronDown, Star, Phone, Globe, MapPin, Heart, Bus, Crosshair, Camera, Clock, Navigation, Check, StickyNote, Wallet, Utensils, Sparkles } from 'lucide-react'
+import { Search, X, Plus, ChevronDown, ChevronLeft, ChevronRight, Star, Phone, Globe, MapPin, Heart, Bus, Crosshair, Camera, Clock, Navigation, Check, StickyNote, Wallet, Utensils, Sparkles } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { type DayWithPlaces, type Place, type PlaceCategory } from '@/lib/trips/places'
@@ -580,13 +580,32 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
 
   const center = defaultCenter ?? { lat: 40.4168, lng: -3.7038 }
 
+  // Prev/next navigation through the selected place's day (saved places only).
+  const navList = useMemo(() => {
+    const id = selected?.savedPlaceId
+    if (!id) return [] as Place[]
+    const day = days.find(d => d.places.some(p => p.id === id))
+    return (day?.places ?? []).filter(p => p.lat != null && p.lng != null)
+  }, [days, selected?.savedPlaceId])
+  const navIdx = useMemo(
+    () => navList.findIndex(p => p.id === selected?.savedPlaceId),
+    [navList, selected?.savedPlaceId],
+  )
+  const hasNav  = navList.length > 1 && navIdx >= 0
+  const goPrev  = navIdx > 0 ? () => openSavedPlace(navList[navIdx - 1]) : undefined
+  const goNext  = navIdx >= 0 && navIdx < navList.length - 1 ? () => openSavedPlace(navList[navIdx + 1]) : undefined
+
   return (
     <div className="relative flex flex-col h-full rounded-2xl overflow-hidden border border-ink/[0.06] shadow-card">
-      {/* Search bar — se estrecha cuando el panel está abierto (solo desktop, en mobile el panel cubre) */}
-      <div className={cn(
-        'absolute top-3 left-3 z-10 transition-all duration-300',
-        selected ? 'right-3 md:right-[328px]' : 'right-3'
-      )}>
+      {/* Search bar — sits below the device status bar (safe-area), narrows on
+            desktop when the side panel is open. */}
+      <div
+        className={cn(
+          'absolute left-3 z-10 transition-all duration-300',
+          selected ? 'right-3 md:right-[328px]' : 'right-3',
+        )}
+        style={{ top: 'calc(var(--tabi-safe-top, 0px) + 0.75rem)' }}
+      >
         <PlaceSearchInput onSelect={setSelected} />
       </div>
 
@@ -764,20 +783,54 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
               bottom: 'var(--tabi-panel-bottom, 64px)',
             }}
           >
-            {/* Drag handle (mobile bottom-sheet affordance) */}
-            <button
-              onClick={closePanel}
-              className="md:hidden flex-shrink-0 w-full flex items-center justify-center pt-2 pb-1"
-              aria-label="Cerrar"
-            >
-              <div className="w-10 h-1 rounded-full bg-ink/20" />
-            </button>
+            {/* Mobile handle + prev/next navigation through the day */}
+            <div className="md:hidden flex-shrink-0 flex items-center justify-between gap-2 px-2 pt-1.5 pb-1">
+              {hasNav ? (
+                <button
+                  onClick={goPrev}
+                  disabled={!goPrev}
+                  className="w-9 h-9 flex items-center justify-center rounded-full text-ink-muted disabled:opacity-25 active:bg-ink/[0.05] transition-colors"
+                  aria-label="Lugar anterior"
+                >
+                  <ChevronLeft size={20} />
+                </button>
+              ) : <span className="w-9" />}
 
+              <button onClick={closePanel} className="flex-1 flex flex-col items-center gap-1 py-1" aria-label="Cerrar">
+                <div className="w-10 h-1 rounded-full bg-ink/20" />
+                {hasNav && (
+                  <span className="text-[10px] font-semibold text-ink-faint tabular-nums">{navIdx + 1} / {navList.length}</span>
+                )}
+              </button>
+
+              {hasNav ? (
+                <button
+                  onClick={goNext}
+                  disabled={!goNext}
+                  className="w-9 h-9 flex items-center justify-center rounded-full text-ink-muted disabled:opacity-25 active:bg-ink/[0.05] transition-colors"
+                  aria-label="Siguiente lugar"
+                >
+                  <ChevronRight size={20} />
+                </button>
+              ) : <span className="w-9" />}
+            </div>
+
+            {/* Photo header + gallery — horizontal swipe navigates the day */}
+            <motion.div
+              className="relative flex-shrink-0"
+              drag={hasNav ? 'x' : false}
+              dragConstraints={{ left: 0, right: 0 }}
+              dragElastic={0.4}
+              onDragEnd={(_, info) => {
+                if (info.offset.x < -60 && goNext) goNext()
+                else if (info.offset.x > 60 && goPrev) goPrev()
+              }}
+            >
             {/* Photo header + gallery */}
             <div className="relative flex-shrink-0">
               {selected.photoUrl ? (
                 <>
-                  <div className="relative h-48">
+                  <div className="relative h-36 md:h-48">
                     <img
                       src={selected.photoUrls[galleryIdx] ?? selected.photoUrl}
                       alt={selected.name}
@@ -866,6 +919,7 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
                 </div>
               )}
             </div>
+            </motion.div>
 
             {/* Scrollable content */}
             <div className="flex-1 overflow-y-auto px-4 pb-4">

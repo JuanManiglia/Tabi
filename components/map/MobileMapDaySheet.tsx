@@ -1,7 +1,7 @@
 'use client'
 import { useState, useMemo } from 'react'
 import { motion } from 'framer-motion'
-import { ChevronUp, MapPin, StickyNote, Plane, TrainFront, Bus, ArrowRight } from 'lucide-react'
+import { ChevronUp, ChevronDown, MapPin, StickyNote, Plane, TrainFront, Bus, ArrowRight } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { type DayWithPlaces, type Place } from '@/lib/trips/places'
 import { type Flight, type TransportType, getTransportForDay } from '@/lib/trips/flights'
@@ -30,7 +30,7 @@ const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 export function MobileMapDaySheet({ days, flights = [], onPlaceFocus, bottomOffset = 64 }: Props) {
   const firstId = useMemo(() => days.find(d => d.places.length > 0)?.id ?? days[0]?.id ?? '', [days])
   const [activeId, setActiveId] = useState(firstId)
-  const [expanded, setExpanded] = useState(false)
+  const [mode, setMode] = useState<'collapsed' | 'peek' | 'expanded'>('peek')
 
   const active        = days.find(d => d.id === activeId) ?? days[0]
   const places        = active?.places ?? []
@@ -38,8 +38,10 @@ export function MobileMapDaySheet({ days, flights = [], onPlaceFocus, bottomOffs
   const dayColor      = DAY_COLORS[dayIndex % DAY_COLORS.length]
   const transportToday = getTransportForDay(flights, active?.date ?? null)
 
-  const peekHeight     = typeof window !== 'undefined' ? Math.round(window.innerHeight * PEEK_RATIO) : 360
-  const expandedHeight = typeof window !== 'undefined' ? Math.round(window.innerHeight * EXPANDED_RATIO) : 560
+  const peekHeight      = typeof window !== 'undefined' ? Math.round(window.innerHeight * PEEK_RATIO) : 360
+  const expandedHeight  = typeof window !== 'undefined' ? Math.round(window.innerHeight * EXPANDED_RATIO) : 560
+  const collapsedHeight = 96
+  const sheetHeight     = mode === 'expanded' ? expandedHeight : mode === 'collapsed' ? collapsedHeight : peekHeight
 
   if (days.length === 0) return null
 
@@ -49,23 +51,34 @@ export function MobileMapDaySheet({ days, flights = [], onPlaceFocus, bottomOffs
       dragConstraints={{ top: 0, bottom: 0 }}
       dragElastic={0.12}
       onDragEnd={(_, info) => {
-        if (info.offset.y < -40 || info.velocity.y < -300) setExpanded(true)
-        else if (info.offset.y > 40 || info.velocity.y > 300) setExpanded(false)
+        const up   = info.offset.y < -40 || info.velocity.y < -300
+        const down = info.offset.y >  40 || info.velocity.y >  300
+        if (up)        setMode(m => (m === 'collapsed' ? 'peek' : 'expanded'))
+        else if (down) setMode(m => (m === 'expanded' ? 'peek' : 'collapsed'))
       }}
       initial={false}
-      animate={{ height: expanded ? expandedHeight : peekHeight }}
+      animate={{ height: sheetHeight }}
       transition={{ duration: 0.36, ease: EASE_OUT }}
       style={{ bottom: `calc(${bottomOffset}px + var(--tabi-safe-bottom))` }}
       className="fixed inset-x-0 z-20 bg-surface/97 backdrop-blur-xl border-t border-ink/[0.08] rounded-t-3xl overflow-hidden flex flex-col shadow-[0_-8px_32px_rgba(26,23,20,0.12)]"
     >
-      {/* Drag handle */}
-      <button
-        onClick={() => setExpanded(v => !v)}
-        className="flex-shrink-0 w-full flex items-center justify-center pt-2 pb-1 touch-none"
-        aria-label={expanded ? 'Contraer' : 'Expandir'}
-      >
-        <div className="w-10 h-1 rounded-full bg-ink/[0.20]" />
-      </button>
+      {/* Drag handle + collapse toggle (shrink to see more map) */}
+      <div className="relative flex-shrink-0 flex items-center justify-center pt-2 pb-1">
+        <button
+          onClick={() => setMode(m => (m === 'expanded' ? 'peek' : 'expanded'))}
+          className="flex items-center justify-center px-10 py-1 touch-none"
+          aria-label={mode === 'expanded' ? 'Contraer' : 'Expandir'}
+        >
+          <div className="w-10 h-1 rounded-full bg-ink/[0.20]" />
+        </button>
+        <button
+          onClick={() => setMode(m => (m === 'collapsed' ? 'peek' : 'collapsed'))}
+          className="absolute right-3 top-1.5 w-7 h-7 flex items-center justify-center rounded-full text-ink-faint hover:text-ink active:bg-ink/[0.05] transition-colors"
+          aria-label={mode === 'collapsed' ? 'Mostrar lista' : 'Ocultar lista para ver el mapa'}
+        >
+          {mode === 'collapsed' ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+        </button>
+      </div>
 
       {/* Date chips */}
       <div className="flex-shrink-0 overflow-x-auto scrollbar-hide px-3 pt-1 pb-2.5 touch-pan-x">
@@ -113,14 +126,16 @@ export function MobileMapDaySheet({ days, flights = [], onPlaceFocus, bottomOffs
         )}
       </div>
 
-      {/* Expand affordance */}
-      <button
-        onClick={() => setExpanded(v => !v)}
-        className="flex-shrink-0 flex items-center justify-center gap-1 py-1.5 text-[11px] font-medium text-ink-faint border-t border-ink/[0.05]"
-      >
-        {expanded ? 'Contraer' : 'Ver todo el día'}
-        <ChevronUp size={12} className={cn('transition-transform duration-300', !expanded && 'rotate-180')} />
-      </button>
+      {/* Expand affordance — hidden when collapsed */}
+      {mode !== 'collapsed' && (
+        <button
+          onClick={() => setMode(m => (m === 'expanded' ? 'peek' : 'expanded'))}
+          className="flex-shrink-0 flex items-center justify-center gap-1 py-1.5 text-[11px] font-medium text-ink-faint border-t border-ink/[0.05]"
+        >
+          {mode === 'expanded' ? 'Contraer' : 'Ver todo el día'}
+          <ChevronUp size={12} className={cn('transition-transform duration-300', mode !== 'expanded' && 'rotate-180')} />
+        </button>
+      )}
     </motion.div>
   )
 }
