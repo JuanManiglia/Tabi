@@ -5,7 +5,9 @@ export function LandingNav() {
   return (
     <header className="sticky top-0 z-50 bg-surface/80 backdrop-blur-md border-b border-ink/[0.06]">
       <div className="max-w-6xl mx-auto px-4 md:px-8 h-16 flex items-center justify-between">
-        <TabiLogo size="sm" />
+        <Link href="/" aria-label="Tabi — inicio" className="flex items-center">
+          <TabiLogo size="sm" />
+        </Link>
 
         <nav className="hidden md:flex items-center gap-6 text-sm text-ink-muted">
           <Link href="/templates" className="hover:text-ink transition-colors">Plantillas</Link>

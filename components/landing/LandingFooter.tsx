@@ -7,7 +7,9 @@ export function LandingFooter() {
       <div className="max-w-6xl mx-auto px-4 md:px-8">
         <div className="flex flex-col md:flex-row items-start justify-between gap-8">
           <div className="space-y-3 max-w-xs">
-            <TabiLogo size="sm" />
+            <Link href="/" aria-label="Tabi — inicio" className="inline-flex">
+              <TabiLogo size="sm" />
+            </Link>
             <p className="text-sm text-ink-muted leading-relaxed">
               El planificador de viajes colaborativo que se adapta a ti. Organiza, comparte y disfruta.
             </p>

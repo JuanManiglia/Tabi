@@ -54,6 +54,14 @@
      hero images and the map paint full-bleed, like Slack and Instagram do.
      Individual chrome (top bars, bottom nav, sheets) opt in to safe-area
      padding via the .safe-top / .safe-bottom utilities. */
+  /* Smooth in-page anchor scrolling (landing nav: #features / #how / #instalar);
+     scroll-padding clears the sticky 64px header so sections aren't hidden under it.
+     Reduced-motion users get instant scroll via the media query below. */
+  html {
+    scroll-behavior: smooth;
+    scroll-padding-top: 4.5rem;
+  }
+
   html.tabi-native {
     /* Prevent the rubber-band overscroll glow so the app doesn't feel like a
        browser page. */
