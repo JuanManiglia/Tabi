@@ -29,8 +29,8 @@ export function LandingFooter() {
             </div>
             <div className="space-y-2">
               <p className="font-semibold text-ink text-xs uppercase tracking-widest">Legal</p>
-              <span className="block text-ink-faint text-xs">Privacidad</span>
-              <span className="block text-ink-faint text-xs">Términos</span>
+              <Link href="/privacidad" className="block text-ink-muted hover:text-ink transition-colors">Privacidad</Link>
+              <Link href="/terminos" className="block text-ink-muted hover:text-ink transition-colors">Términos</Link>
             </div>
           </div>
         </div>

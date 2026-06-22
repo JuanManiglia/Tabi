@@ -123,9 +123,9 @@ export default function LoginPage() {
 
           <p className="text-xs text-ink-faint text-center">
             Al continuar aceptas los{' '}
-            <span className="underline underline-offset-2 cursor-pointer">Términos de uso</span>{' '}
+            <a href="/terminos" className="underline underline-offset-2 hover:text-ink-muted">Términos de uso</a>{' '}
             y la{' '}
-            <span className="underline underline-offset-2 cursor-pointer">Política de privacidad</span>.
+            <a href="/privacidad" className="underline underline-offset-2 hover:text-ink-muted">Política de privacidad</a>.
           </p>
         </div>
       </motion.div>

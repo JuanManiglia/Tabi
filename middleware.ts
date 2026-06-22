@@ -22,8 +22,8 @@ export async function middleware(request: NextRequest) {
   const { data: { user } } = await supabase.auth.getUser()
   const { pathname } = request.nextUrl
 
-  // Public paths: landing, login, OAuth, share/invite/templates
-  const isPublic = pathname === '/' || /^\/(login|auth\/callback|share\/|invite\/|templates)/.test(pathname)
+  // Public paths: landing, login, OAuth, share/invite/templates/pricing + legal
+  const isPublic = pathname === '/' || /^\/(login|auth\/callback|share\/|invite\/|templates|pricing|privacidad|terminos)/.test(pathname)
 
   if (!user && !isPublic) {
     return NextResponse.redirect(new URL('/login', request.url))
