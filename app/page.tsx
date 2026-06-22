@@ -10,6 +10,7 @@ import { HowItWorksSection } from '@/components/landing/HowItWorksSection'
 import { TemplatesPreview } from '@/components/landing/TemplatesPreview'
 import { LandingFooter } from '@/components/landing/LandingFooter'
 import { TestimonialsSection } from '@/components/landing/TestimonialsSection'
+import { InstallSection } from '@/components/landing/InstallSection'
 
 export default async function Home() {
   const supabase = await createClient()
@@ -106,6 +107,9 @@ export default async function Home() {
       <Suspense fallback={null}>
         <TemplatesPreview />
       </Suspense>
+
+      {/* Install / download the app */}
+      <InstallSection />
 
       {/* Final CTA */}
       <section className="py-20 md:py-28 relative overflow-hidden bg-surface">

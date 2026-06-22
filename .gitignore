@@ -83,3 +83,6 @@ local.properties
 /*-import.json
 
 .vercel
+
+# Billing exports / private docs (kept locally, never committed)
+*.pdf

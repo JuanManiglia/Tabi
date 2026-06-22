@@ -11,6 +11,7 @@ export function LandingNav() {
           <Link href="/templates" className="hover:text-ink transition-colors">Plantillas</Link>
           <Link href="#features" className="hover:text-ink transition-colors">Funciones</Link>
           <Link href="#how" className="hover:text-ink transition-colors">Cómo funciona</Link>
+          <Link href="#instalar" className="hover:text-ink transition-colors">Instalar app</Link>
         </nav>
 
         <div className="flex items-center gap-3">
