@@ -18,9 +18,9 @@ export function LandingFooter() {
           <div className="grid grid-cols-2 md:grid-cols-3 gap-8 text-sm">
             <div className="space-y-2">
               <p className="font-semibold text-ink text-xs uppercase tracking-widest">Producto</p>
-              <Link href="#features" className="block text-ink-muted hover:text-ink transition-colors">Funciones</Link>
+              <Link href="/#features" className="block text-ink-muted hover:text-ink transition-colors">Funciones</Link>
               <Link href="/templates" className="block text-ink-muted hover:text-ink transition-colors">Plantillas</Link>
-              <Link href="#how" className="block text-ink-muted hover:text-ink transition-colors">Cómo funciona</Link>
+              <Link href="/#how" className="block text-ink-muted hover:text-ink transition-colors">Cómo funciona</Link>
             </div>
             <div className="space-y-2">
               <p className="font-semibold text-ink text-xs uppercase tracking-widest">Cuenta</p>

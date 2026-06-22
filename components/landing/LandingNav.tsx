@@ -4,11 +4,13 @@ import { useState } from 'react'
 import { Menu, X } from 'lucide-react'
 import { TabiLogo } from '@/components/ui/TabiLogo'
 
+// Absolute (/#...) so the anchors work from any page (e.g. /templates), not
+// just the landing where the sections live.
 const LINKS = [
   { href: '/templates', label: 'Plantillas' },
-  { href: '#features',   label: 'Funciones' },
-  { href: '#how',        label: 'Cómo funciona' },
-  { href: '#instalar',   label: 'Instalar app' },
+  { href: '/#features',  label: 'Funciones' },
+  { href: '/#how',       label: 'Cómo funciona' },
+  { href: '/#instalar',  label: 'Instalar app' },
 ]
 
 export function LandingNav() {
