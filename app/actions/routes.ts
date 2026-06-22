@@ -3,7 +3,8 @@
 import { createMemo } from '@/lib/cache/serverMemo'
 import { enforceQuota } from '@/lib/subscriptions/server'
 
-const API_KEY = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY!
+// Server-only key (never shipped to the browser) with fallback to the public one.
+const API_KEY = process.env.GOOGLE_MAPS_SERVER_KEY || process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY!
 
 // Dedupe identical route requests across viewers / reloads on a warm instance.
 // Non-transit routes are static; transit shifts with departure time, so it is

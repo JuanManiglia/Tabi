@@ -7,6 +7,11 @@ import { enforceQuota } from '@/lib/subscriptions/server'
 // Dedupe repeated Google Places queries (Text Search / Nearby Search are the
 // most expensive SKUs) across viewers and reloads on a warm instance.
 const DAY = 24 * 60 * 60 * 1000
+
+// Server-only Maps key: prefer a dedicated, NON-public key (never shipped to the
+// browser, so it can't be harvested + abused). Falls back to the public key so
+// nothing breaks until GOOGLE_MAPS_SERVER_KEY is set in the environment.
+const MAPS_KEY = process.env.GOOGLE_MAPS_SERVER_KEY || process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY!
 const placeDetailsCache = memoized(createMemo<PlaceDetails | null>(DAY))
 const citySuggCache     = memoized(createMemo<CitySuggestion[]>(DAY))
 const placeSuggCache    = memoized(createMemo<PlaceSuggestion[]>(6 * 60 * 60 * 1000))
@@ -468,7 +473,7 @@ async function searchPlaceDetailsUncached(
   bias?: { lat: number; lng: number },
 ): Promise<PlaceDetails | null> {
   if (!(await enforceQuota('maps'))) return null
-  const apiKey = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY!
+  const apiKey = MAPS_KEY
 
   const body: Record<string, unknown> = { textQuery: `${title} ${destination}`, maxResultCount: 1 }
   if (bias) {
@@ -538,7 +543,7 @@ export async function searchCitySuggestions(query: string): Promise<CitySuggesti
 
 async function searchCitySuggestionsUncached(query: string): Promise<CitySuggestion[]> {
   if (!(await enforceQuota('maps'))) return []
-  const apiKey = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY!
+  const apiKey = MAPS_KEY
   const res = await fetch('https://places.googleapis.com/v1/places:searchText', {
     method: 'POST',
     headers: {
@@ -606,7 +611,7 @@ async function searchPlaceSuggestionsUncached(
 ): Promise<PlaceSuggestion[]> {
   if (!(await enforceQuota('maps'))) return []
   const trimmed = query.trim()
-  const apiKey = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY!
+  const apiKey = MAPS_KEY
 
   const body: Record<string, unknown> = {
     textQuery: destination ? `${trimmed} ${destination}` : trimmed,
@@ -648,7 +653,7 @@ export async function searchHotelSuggestions(query: string): Promise<HotelSugges
 
 async function searchHotelSuggestionsUncached(query: string): Promise<HotelSuggestion[]> {
   if (!(await enforceQuota('maps'))) return []
-  const apiKey = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY!
+  const apiKey = MAPS_KEY
   const res = await fetch('https://places.googleapis.com/v1/places:searchText', {
     method: 'POST',
     headers: {
@@ -708,7 +713,7 @@ async function searchNearbyFoodUncached(
   radius = 1200,
 ): Promise<FoodSuggestion[]> {
   if (!(await enforceQuota('maps'))) return []
-  const apiKey = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY!
+  const apiKey = MAPS_KEY
   const res = await fetch('https://places.googleapis.com/v1/places:searchNearby', {
     method: 'POST',
     headers: {

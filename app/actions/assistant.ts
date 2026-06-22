@@ -1,10 +1,42 @@
 'use server'
 import { revalidatePath } from 'next/cache'
 import { createClient } from '@/lib/supabase/server'
-import { generateItineraryPlan, searchPlaceDetails, type ItineraryPace } from './ai'
+import { generateItineraryPlan, type ItineraryPace } from './ai'
+import { enforceQuota } from '@/lib/subscriptions/server'
 
 const MAX_PLACES = 48          // cap total geocoding/inserts for a single build
 const PLACES_PER_DAY_CAP = 6
+
+// Server-only key with fallback to the public one.
+const MAPS_KEY = process.env.GOOGLE_MAPS_SERVER_KEY || process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY!
+
+/**
+ * Cheap geocode for the assistant: the Geocoding API (~$5/1000) is ~6x cheaper
+ * than Places Text Search (~$32/1000). Returns coords + place_id so pins work;
+ * photos/ratings enrich lazily (and cached) when the user opens the place.
+ * Metered against the per-user budget.
+ */
+async function geocodePlace(query: string): Promise<{ lat: number; lng: number; placeId: string | null; address: string | null } | null> {
+  if (!(await enforceQuota('maps', 1))) return null
+  try {
+    const res = await fetch(
+      `https://maps.googleapis.com/maps/api/geocode/json?address=${encodeURIComponent(query)}&key=${MAPS_KEY}`,
+      { cache: 'no-store' },
+    )
+    if (!res.ok) return null
+    const data = await res.json()
+    const r = data.results?.[0]
+    if (!r?.geometry?.location) return null
+    return {
+      lat:     r.geometry.location.lat,
+      lng:     r.geometry.location.lng,
+      placeId: r.place_id ?? null,
+      address: r.formatted_address ?? null,
+    }
+  } catch {
+    return null
+  }
+}
 
 /**
  * New-trip assistant: generate a day-by-day itinerary with AI, geocode each
@@ -56,19 +88,18 @@ export async function buildItineraryWithAI(input: {
   // Geocode in parallel (cached + quota'd). Best-effort: a miss just means no
   // coords/photo yet — the place still shows in the itinerary list.
   const rows = await Promise.all(capped.map(async f => {
-    let geo: Awaited<ReturnType<typeof searchPlaceDetails>> = null
-    try { geo = await searchPlaceDetails(f.title, input.destination) } catch { /* best-effort */ }
+    const geo = await geocodePlace(`${f.title}, ${input.destination}`)
     return {
       trip_id:         input.tripId,
       trip_day_id:     f.dayId,
-      title:           geo?.name ?? f.title,
+      title:           f.title,
       category:        f.category,
       notes:           f.note,
       address:         geo?.address ?? null,
       lat:             geo?.lat ?? null,
       lng:             geo?.lng ?? null,
-      google_place_id: geo?.googlePlaceId ?? null,
-      photo_url:       geo?.photoUrl ?? null,
+      google_place_id: geo?.placeId ?? null,
+      photo_url:       null, // enriched lazily (photo) when the place is opened
       sort_order:      f.sort,
     }
   }))

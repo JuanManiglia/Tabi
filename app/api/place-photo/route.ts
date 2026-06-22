@@ -8,7 +8,8 @@
 
 export const runtime = 'nodejs'
 
-const API_KEY = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY!
+// Server-only key (never shipped to the browser) with fallback to the public one.
+const API_KEY = process.env.GOOGLE_MAPS_SERVER_KEY || process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY!
 
 // SSRF guard: only accept real Google Places photo resource names so this can't
 // be turned into an open fetch proxy.
