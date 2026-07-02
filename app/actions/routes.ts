@@ -2,6 +2,7 @@
 
 import { createMemo } from '@/lib/cache/serverMemo'
 import { enforceQuota } from '@/lib/subscriptions/server'
+import { createClient } from '@/lib/supabase/server'
 
 // Server-only key (never shipped to the browser) with fallback to the public one.
 const API_KEY = process.env.GOOGLE_MAPS_SERVER_KEY || process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY!
@@ -63,12 +64,50 @@ export async function computeRoute(
 ): Promise<RouteResult | null> {
   const memo = mode === 'TRANSIT' ? routeMemoTransit : routeMemo
   const memoKey = `${locationParam(origin)}>${locationParam(destination)}|${mode}`
+
+  // L1: in-process memo (fastest, but per warm instance).
   const cached = memo.get(memoKey)
   if (cached !== undefined) return cached
 
+  // L2: shared durable cache in Postgres. Non-transit routes are static, so once
+  // ANYONE computes them they're free for everyone forever. Transit shifts with
+  // departure time, so it's never persisted here.
+  const durable = mode !== 'TRANSIT'
+  if (durable) {
+    const hit = await getDurableRoute(memoKey)
+    if (hit !== undefined) { memo.set(memoKey, hit); return hit }
+  }
+
   const result = await computeRouteUncached(origin, destination, mode)
   memo.set(memoKey, result)
+  if (durable) await setDurableRoute(memoKey, result)
   return result
+}
+
+// ─── L2 shared route cache (Postgres) ─────────────────────────────────────────
+// Returns undefined on a miss (or on any error — we then fall through to compute
+// rather than break routing). A stored `null` means "Google found no route" and
+// is a valid cache hit (returned as null) so failed lookups aren't re-billed.
+async function getDurableRoute(key: string): Promise<RouteResult | null | undefined> {
+  try {
+    const sb = await createClient()
+    // Cast: route_cache isn't in the generated types.
+    const { data, error } = await (sb as any).from('route_cache').select('result').eq('key', key).maybeSingle()
+    if (error || !data) return undefined
+    return (data.result ?? null) as RouteResult | null
+  } catch {
+    return undefined
+  }
+}
+
+async function setDurableRoute(key: string, result: RouteResult | null): Promise<void> {
+  try {
+    const sb = await createClient()
+    // upsert: first writer wins the row; concurrent writers no-op on conflict.
+    await (sb as any).from('route_cache').upsert({ key, result }, { onConflict: 'key', ignoreDuplicates: true })
+  } catch {
+    /* cache write is best-effort — never block routing on it */
+  }
 }
 
 async function computeRouteUncached(
