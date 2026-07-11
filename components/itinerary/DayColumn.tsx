@@ -16,6 +16,7 @@ import { AddPlaceInline } from './AddPlaceInline'
 import { SuggestPlacesButton } from './SuggestPlacesButton'
 import { SegmentConnector } from './SegmentConnector'
 import { HotelPinnedItem } from './HotelPinnedItem'
+import { DayWeatherBadge } from './DayWeatherBadge'
 import { NearbyFoodSheet } from '@/components/map/NearbyFoodSheet'
 import { useCurrency, currencySymbol } from '@/lib/context/CurrencyContext'
 
@@ -62,6 +63,12 @@ export function DayColumn({
   const transportToday = getTransportForDay(flights ?? [], day.date)
   const currency    = useCurrency()
   const symbol      = currencySymbol(currency)
+
+  // Anchor the day's weather at its first located stop, falling back to the
+  // night's accommodation — city-level accuracy is all a forecast needs.
+  const weatherAnchor  = places.find(p => p.lat != null && p.lng != null)
+    ?? (stayForDay?.lat != null ? stayForDay : null)
+    ?? (checkInDay?.lat != null ? checkInDay : null)
 
   const maxSortOrder   = places.length > 0 ? Math.max(...places.map(p => p.sort_order)) : 0
   const lastPlace      = places.length > 0 ? places[places.length - 1] : null
@@ -144,6 +151,11 @@ export function DayColumn({
                   </span>
                 </>
               )}
+              <DayWeatherBadge
+                date={day.date}
+                lat={weatherAnchor?.lat ?? null}
+                lng={weatherAnchor?.lng ?? null}
+              />
               <DayTitleEditor dayId={day.id} tripId={tripId} initialTitle={day.title} dayColor={dayColor} />
             </div>
           </div>

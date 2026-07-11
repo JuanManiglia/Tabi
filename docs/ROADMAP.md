@@ -1,0 +1,72 @@
+# Tabi — Roadmap de mejoras (vs Wanderlog)
+
+> Generado del análisis completo del código el 2026-07-11.
+> Objetivo: ser "un Wanderlog mejor" — cerrar los huecos de paridad y explotar
+> los diferenciadores que Wanderlog no tiene, sin añadir coste recurrente de APIs.
+
+## Dónde estamos
+
+Paridad o ventaja ya conseguida: itinerario drag & drop con optimizar ruta +
+deshacer, mapa con pins por día y transit paso a paso, colaboradores en tiempo
+real (roles + QR), hoteles/vuelos con parseo de emails por IA, wishlist,
+plantillas públicas con auto-publicación, share links, asistente IA que genera
+el viaje entero. Diferenciadores que Wanderlog NO tiene: diario de viaje,
+photo spots comunitarios, gamificación con unlock de Pro, guía "antes de ir"
+con docs de entrada (ESTA/Visit Japan Web).
+
+---
+
+## 🔴 P0 — Paridad con Wanderlog
+
+| # | Mejora | Esfuerzo | Coste API | Estado |
+|---|--------|----------|-----------|--------|
+| 1 | **Clima por día** en el itinerario (Open-Meteo, sin key) | 1-2 d | Gratis | ✅ Hecho |
+| 2 | **Export PDF + .ics + "abrir día en Google Maps"** (hoy solo JSON) | 2-3 d | Gratis | ⏳ |
+| 3 | **Conversión de divisas** (frankfurter.dev — BCE, sin key) | 1 d | Gratis | ⏳ |
+| 4 | **Ledger de gastos con saldos** (quién pagó → "Ana debe 34€ a Juan", liquidar) | 3-4 d | Gratis | ⏳ |
+| 5 | **Checklist de equipaje + checklists genéricas** (generación por IA según destino/clima/duración) | 2-3 d | IA ya pagada | ⏳ |
+| 6 | **Adjuntar archivos a reservas** (tickets/PDFs → bucket privado `trip-docs`; feature Pro) | 2 d | Storage Supabase | ⏳ |
+| 7 | **Reservas genéricas** (coche, tour, entrada con hora, restaurante — generalizar `flights`/tipos) | 2 d | Gratis | ⏳ |
+
+Notas de implementación:
+- **#2**: print stylesheet + `window.print()` para PDF; `.ics` es texto plano
+  (lugares con hora → VEVENT); enlace `google.com/maps/dir/` con las paradas del día.
+- **#4**: tabla `expenses` (payer_id, participants, amount, currency) + vista de
+  saldos. Los campos actuales `cost`/`is_shared`/`split_count` en places se
+  migran o conviven.
+
+## 🟠 P1 — Diferenciadores (superar a Wanderlog)
+
+| # | Mejora | Esfuerzo | Notas |
+|---|--------|----------|-------|
+| 8 | **Detección de conflictos de horario** — "⚠️ este museo cierra los martes" + días sobrecargados | 2-3 d | Usa opening hours ya cacheados de Places |
+| 9 | **Modo "Hoy"** — compañero en ruta: siguiente parada, ETA, clima ahora, marcar visitado (+XP) | 4-5 d | Sinergia con gamificación y photo spots |
+| 10 | **Votaciones y comentarios** por lugar (👍/👎 en wishlist + hilos cortos) | 3 d | Tablas `place_votes` + `place_comments`; Wanderlog no tiene polls |
+| 11 | **Recap compartible del viaje** — página pública con ruta, stats, fotos, badges + OG image | 3-4 d | Loop de crecimiento orgánico |
+
+## 🟡 P2 — Crecimiento e infraestructura
+
+| # | Mejora | Esfuerzo | Notas |
+|---|--------|----------|-------|
+| 12 | **i18n inglés** (next-intl) | 2-3 d | Decidir pronto: cuanto más código, más caro migrar |
+| 13 | **SEO en plantillas públicas** — SSG por plantilla, metadata rica, contador "copiado X veces", likes | 2-3 d | El motor de crecimiento real de Wanderlog |
+| 14 | **Analytics + error tracking** (PostHog + Sentry, free tiers) | 0.5 d | Hacer antes de decidir prioridades futuras |
+| 15 | **Web push** desde el SW existente ("check-in mañana", "tu vuelo sale en 3h") | 2 d | Hoy solo hay notificaciones locales nativas |
+| 16 | **Rendimiento del mapa** — `MapPanel.tsx` (1.474 líneas) monta un `DayRouteLayer` por día a la vez → calcular solo el día visible y partir el componente | 1-2 d | Reduce coste y latencia |
+| 17 | **Stripe checkout** | — | Solo cuando ~10+ early adopters pidan Pro (criterio ya fijado) |
+
+## ❌ Aparcado (decisiones ya tomadas)
+
+- Reescritura nativa (React Native) — esperar tracción real (~500+ usuarios).
+- FASE 3 gamificación (leaderboards/streaks) — esperar 100+ usuarios activos.
+- OAuth Gmail automático — revisión de Google tarda semanas; el pegado de email cubre el 80%.
+- Mapas offline — inviable en web con Google Maps JS; para la fase nativa.
+- Rutas de senderismo con routing real — necesita OSM/Wikiloc; v1 por IA cuando toque.
+
+## Orden de ejecución sugerido
+
+1 Clima → 2 Export PDF/.ics/GMaps → 3 Divisas → 4 Ledger gastos → 5 Checklist IA
+→ 6 Conflictos de horario → 7 Votos+comentarios → 8 Analytics → 9 Modo Hoy → 10 Recap.
+
+Con los P0 completos Tabi es objetivamente superior a Wanderlog en features, en
+español, y con diferenciadores propios — sin sumar coste recurrente de APIs.
