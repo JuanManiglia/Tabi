@@ -195,15 +195,19 @@ export default function CreateTripModal({ open, onClose }: Props) {
             onClick={handleClose}
           />
 
-          {/* Modal */}
+          {/* Modal — centered by the flex wrapper, never by translate classes:
+              Framer Motion owns `transform` on the element it animates and leaves
+              it as `none` when the animation settles, wiping Tailwind translates
+              (the card drifted off-center and its flex-1 body collapsed to 0). */}
           <motion.div
             key="modal"
             initial={{ opacity: 0, scale: 0.95, y: 16 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.95, y: 16 }}
             transition={{ duration: 0.25, ease: [0.34, 1.56, 0.64, 1] }}
-            className="fixed inset-4 md:inset-auto md:top-1/2 md:left-1/2 md:-translate-x-1/2 md:-translate-y-1/2 z-50 md:w-[520px] bg-surface rounded-3xl shadow-modal overflow-hidden flex flex-col md:max-h-[90vh]"
+            className="fixed inset-0 z-50 flex items-center justify-center p-4 pointer-events-none"
           >
+            <div className="w-full md:w-[520px] max-h-full md:max-h-[90vh] bg-surface rounded-3xl shadow-modal overflow-hidden flex flex-col pointer-events-auto">
             {/* Header */}
             <div className="flex items-center justify-between px-6 pt-6 pb-4 border-b border-ink/[0.06] flex-shrink-0">
               <div>
@@ -232,8 +236,10 @@ export default function CreateTripModal({ open, onClose }: Props) {
               />
             </div>
 
-            {/* Step content — flex-1 so header+footer stay pinned; inner motion.div scrolls */}
-            <div className="flex-1 min-h-0 overflow-hidden relative">
+            {/* Step content — flex-auto (NOT flex-1: basis-0 collapses when the
+                card is auto-height) so the body sizes to the step and shrinks +
+                scrolls only when the card hits max-h. */}
+            <div className="flex-auto min-h-0 overflow-hidden relative">
               <AnimatePresence mode="wait" initial={false} custom={direction}>
                 <motion.div
                   key={step}
@@ -247,7 +253,7 @@ export default function CreateTripModal({ open, onClose }: Props) {
                   animate="center"
                   exit="exit"
                   transition={{ duration: 0.22, ease: [0.4, 0, 0.2, 1] }}
-                  className="absolute inset-0 px-6 py-5 overflow-y-auto"
+                  className="px-6 py-5 overflow-y-auto max-h-full"
                 >
                   {step === 'destinations' && (
                     <StepDestinations
@@ -323,6 +329,7 @@ export default function CreateTripModal({ open, onClose }: Props) {
                   <>Siguiente <ChevronRight size={15} /></>
                 )}
               </button>
+            </div>
             </div>
           </motion.div>
         </>
