@@ -1,8 +1,9 @@
 'use client'
 import { useState, useTransition, useRef, useCallback } from 'react'
-import { Copy, Download, Layers } from 'lucide-react'
+import { CalendarPlus, Copy, Download, Layers, Printer } from 'lucide-react'
 import { toast } from 'sonner'
 import { cloneTrip, exportTripData, toggleIsTemplate, updateTemplateDescription } from '@/app/actions/trips'
+import { buildTripIcs } from '@/lib/trips/ics'
 
 interface Props {
   tripId: string
@@ -19,6 +20,7 @@ export function CloneExportSection({ tripId, isTemplate, isPublic, templateDescr
 
   const [cloningPending,  startClone]    = useTransition()
   const [exportPending,   startExport]   = useTransition()
+  const [icsPending,      startIcs]      = useTransition()
   const [templatePending, startTemplate] = useTransition()
   const [descPending,     startDesc]     = useTransition()
 
@@ -43,6 +45,24 @@ export function CloneExportSection({ tripId, isTemplate, isPublic, templateDescr
         toast.success('Viaje exportado')
       } catch (e: any) {
         toast.error(e?.message ?? 'Error al exportar')
+      }
+    })
+  }
+
+  function handleIcsExport() {
+    startIcs(async () => {
+      try {
+        const data = await exportTripData(tripId)
+        const blob = new Blob([buildTripIcs(data)], { type: 'text/calendar;charset=utf-8' })
+        const url  = URL.createObjectURL(blob)
+        const a    = document.createElement('a')
+        a.href     = url
+        a.download = `tabi-${data.trip.title.toLowerCase().replace(/\s+/g, '-')}.ics`
+        a.click()
+        URL.revokeObjectURL(url)
+        toast.success('Calendario exportado · impórtalo en Google Calendar o Apple Calendar')
+      } catch (e: any) {
+        toast.error(e?.message ?? 'Error al exportar el calendario')
       }
     })
   }
@@ -113,6 +133,41 @@ export function CloneExportSection({ tripId, isTemplate, isPublic, templateDescr
         >
           <Download size={13} />
           {exportPending ? 'Exportando…' : 'Exportar'}
+        </button>
+      </div>
+
+      <hr className="border-ink/[0.06]" />
+
+      {/* Calendar (.ics) export */}
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <p className="text-sm font-medium text-ink">Añadir al calendario</p>
+          <p className="text-xs text-ink-muted mt-0.5">Descarga un archivo .ics con días, vuelos y check-ins para Google Calendar o Apple Calendar.</p>
+        </div>
+        <button
+          onClick={handleIcsExport}
+          disabled={icsPending}
+          className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl border border-ink/[0.12] text-ink hover:bg-surface-subtle transition-colors disabled:opacity-50 shrink-0"
+        >
+          <CalendarPlus size={13} />
+          {icsPending ? 'Generando…' : 'Calendario'}
+        </button>
+      </div>
+
+      <hr className="border-ink/[0.06]" />
+
+      {/* Print / PDF */}
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <p className="text-sm font-medium text-ink">Imprimir o guardar en PDF</p>
+          <p className="text-xs text-ink-muted mt-0.5">Versión limpia del itinerario para llevar en papel o como PDF.</p>
+        </div>
+        <button
+          onClick={() => window.open(`/trips/${tripId}/print`, '_blank', 'noopener,noreferrer')}
+          className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl border border-ink/[0.12] text-ink hover:bg-surface-subtle transition-colors shrink-0"
+        >
+          <Printer size={13} />
+          Imprimir
         </button>
       </div>
 

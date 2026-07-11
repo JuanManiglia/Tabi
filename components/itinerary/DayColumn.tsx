@@ -2,13 +2,13 @@
 import { Fragment, useState, useRef, useEffect } from 'react'
 import { useDroppable } from '@dnd-kit/core'
 import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable'
-import { BedDouble, ChevronDown, Route, Undo2, Plane, TrainFront, Bus, ArrowRight, Utensils } from 'lucide-react'
+import { BedDouble, ChevronDown, Map as MapIcon, Route, Undo2, Plane, TrainFront, Bus, ArrowRight, Utensils } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { type DayWithPlaces, type Place, type PlaceCategory } from '@/lib/trips/places'
 import { type Accommodation, getStayForDay, getCheckInForDay, getCheckOutForDay } from '@/lib/trips/accommodations'
 import { type Flight, type TransportType, getTransportForDay } from '@/lib/trips/flights'
-import { type TravelMode, DAY_COLORS } from '@/lib/trips/routes'
+import { type TravelMode, DAY_COLORS, gmapsDayUrl } from '@/lib/trips/routes'
 import { createPlace } from '@/app/actions/places'
 import { updateDayTitle } from '@/app/actions/trips'
 import { PlaceItem } from './PlaceItem'
@@ -77,6 +77,7 @@ export function DayColumn({
   const totalDurationMin = places.reduce((s, p) => s + (p.duration_min ?? 0), 0)
   const hasDuration    = places.some(p => p.duration_min != null)
   const optimizable    = places.filter(p => p.lat != null && p.lng != null).length >= 3
+  const gmapsUrl       = gmapsDayUrl(places)
 
   const fmtDur = (min: number) =>
     min >= 60
@@ -161,6 +162,15 @@ export function DayColumn({
           </div>
 
           <div className="flex items-center gap-1 flex-shrink-0">
+            {gmapsUrl && (
+              <button
+                onClick={e => { e.stopPropagation(); window.open(gmapsUrl, '_blank', 'noopener,noreferrer') }}
+                title="Abrir la ruta del día en Google Maps"
+                className="p-1.5 rounded-lg text-ink-faint hover:text-ink hover:bg-surface-subtle transition-colors"
+              >
+                <MapIcon size={13} />
+              </button>
+            )}
             {canUndoOptimize && onUndoOptimize ? (
               <button
                 onClick={e => { e.stopPropagation(); onUndoOptimize(day.id) }}
