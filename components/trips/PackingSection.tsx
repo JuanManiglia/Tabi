@@ -1,6 +1,6 @@
 'use client'
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Loader2, Plus, Sparkles, Trash2 } from 'lucide-react'
+import { Backpack, Loader2, Plus, Sparkles, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import {
@@ -99,7 +99,7 @@ export function PackingSection({ tripId, destination, startDate, endDate }: {
     return (
       <section className="space-y-3">
         <div className="rounded-2xl border border-dashed border-ink/[0.12] bg-surface p-4">
-          <p className="text-sm font-semibold text-ink">🎒 Equipaje</p>
+          <p className="flex items-center gap-1.5 text-sm font-semibold text-ink"><Backpack size={14} className="text-ink-faint" /> Equipaje</p>
           <p className="text-xs text-ink-muted mt-1">
             Esta función necesita la migración <span className="font-mono">024_packing_checklist.sql</span> en Supabase.
           </p>
@@ -112,7 +112,7 @@ export function PackingSection({ tripId, destination, startDate, endDate }: {
     <section className="space-y-3">
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <span className="text-base leading-none">🎒</span>
+          <Backpack size={14} className="text-ink-faint" />
           <h3 className="text-[11px] font-bold uppercase tracking-widest text-ink-faint">Equipaje</h3>
           {total > 0 && (
             <span className="text-[11px] font-semibold text-ink-muted tabular-nums">{done}/{total}</span>
