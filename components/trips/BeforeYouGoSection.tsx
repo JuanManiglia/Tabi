@@ -14,6 +14,7 @@ import {
 import { getEntryDocs, upsertEntryDoc, deleteEntryDoc, type EntryDoc } from '@/app/actions/entryDocs'
 import { generatePrepGuide, type PrepGuide } from '@/app/actions/ai'
 import { cacheGet, cacheSet } from '@/lib/cache/clientStore'
+import { PackingSection } from './PackingSection'
 
 const PREP_NS  = 'prepguide'
 const PREP_TTL = 30 * 24 * 60 * 60 * 1000
@@ -231,6 +232,14 @@ export function BeforeYouGoSection({ trip }: { trip: TripWithStatus }) {
           </p>
         )}
       </section>
+
+      {/* ── Equipaje (checklist) ──────────────────────── */}
+      <PackingSection
+        tripId={trip.id}
+        destination={destText}
+        startDate={trip.start_date}
+        endDate={trip.end_date}
+      />
 
       {/* ── Tips ──────────────────────────────────────── */}
       <section className="space-y-3">
