@@ -98,7 +98,7 @@ export function InstallSection({ locale = 'es' }: { locale?: Locale }) {
             <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-brand-400/10 text-brand-500 text-xs font-semibold">
               <Download size={12} /> {t.badge}
             </div>
-            <h2 className="font-display text-display-lg md:text-display-xl text-ink font-bold leading-tight">
+            <h2 className="font-display text-display-lg text-ink font-bold leading-tight">
               {t.heading}
             </h2>
             <p className="text-ink-muted text-lg leading-relaxed max-w-md">

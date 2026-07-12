@@ -80,7 +80,7 @@ export function HowItWorksSection({ locale = 'es' }: { locale?: Locale }) {
                   <span className="text-[10px] font-bold text-brand-400/70 tabular-nums">{s.n}</span>
                 </div>
 
-                <h3 className="font-display font-semibold text-ink text-xl mb-3">{s.title}</h3>
+                <h3 className="font-display font-bold text-ink text-lg mb-3">{s.title}</h3>
                 <p className="text-ink-muted text-sm leading-relaxed max-w-xs mb-3">{s.desc}</p>
 
                 {/* Detail chip */}
