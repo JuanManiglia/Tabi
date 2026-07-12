@@ -1,6 +1,6 @@
 'use client'
 import Link from 'next/link'
-import { ArrowLeft, Calendar, BookOpen, BedDouble, Plane, Heart, Wallet, Users, MapPin, ChevronDown, Map, ClipboardCheck } from 'lucide-react'
+import { ArrowLeft, Calendar, BookOpen, BedDouble, Plane, Heart, Wallet, Users, MapPin, ChevronDown, Map, ClipboardCheck, Ticket } from 'lucide-react'
 import { useState } from 'react'
 import { cn } from '@/lib/utils'
 import { type TripWithStatus } from '@/lib/trips/queries'
@@ -8,7 +8,7 @@ import { type DayWithPlaces } from '@/lib/trips/places'
 import { DAY_COLORS } from '@/lib/trips/routes'
 import { ThemeToggle } from '@/components/ThemeToggle'
 
-export type TripSection = 'itinerary' | 'before' | 'notes' | 'stays' | 'flights' | 'wishlist' | 'budget' | 'people' | 'map'
+export type TripSection = 'itinerary' | 'before' | 'notes' | 'stays' | 'flights' | 'bookings' | 'wishlist' | 'budget' | 'people' | 'map'
 
 export const TRIP_SECTIONS: Array<{ id: TripSection; label: string; icon: React.ElementType; mobileOnly?: boolean }> = [
   { id: 'itinerary', label: 'Itinerario',      icon: Calendar  },
@@ -17,6 +17,7 @@ export const TRIP_SECTIONS: Array<{ id: TripSection; label: string; icon: React.
   { id: 'notes',     label: 'Notas',           icon: BookOpen  },
   { id: 'stays',     label: 'Hospedaje',       icon: BedDouble },
   { id: 'flights',   label: 'Transporte',      icon: Plane     },
+  { id: 'bookings',  label: 'Reservas',        icon: Ticket    },
   { id: 'wishlist',  label: 'Lista de deseos', icon: Heart     },
   { id: 'budget',    label: 'Presupuesto',     icon: Wallet    },
   { id: 'people',    label: 'Colaboradores',   icon: Users     },

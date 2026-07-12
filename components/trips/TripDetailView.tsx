@@ -235,8 +235,11 @@ export function TripDetailView({ trip, itinerary, initialStays, initialWishlist,
             {activeSection === 'flights' && (
               <div>
                 <FlightsSection tripId={trip.id} initialFlights={initialFlights} />
-                <BookingsSection tripId={trip.id} />
+                <BookingsSection tripId={trip.id} mode="car" />
               </div>
+            )}
+            {activeSection === 'bookings' && (
+              <BookingsSection tripId={trip.id} mode="general" />
             )}
             {activeSection === 'wishlist' && (
               <WishlistSection

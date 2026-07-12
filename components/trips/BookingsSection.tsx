@@ -7,8 +7,10 @@ import { useCurrency, currencySymbol } from '@/lib/context/CurrencyContext'
 import { getTripBookings, createTripBooking, deleteTripBooking, type BookingKind, type TripBooking } from '@/app/actions/bookings'
 import { AttachmentList } from './AttachmentList'
 
-// "Otras reservas": coche de alquiler, tours, entradas con hora, restaurantes.
-// Vive bajo la sección Transporte; cada reserva admite adjuntos (PDF/entrada).
+// Reservas del viaje sobre la tabla trip_bookings, repartidas en dos sitios:
+// el coche de alquiler vive bajo Transporte (mode="car") y el resto (tour,
+// entrada, restaurante…) en su propia sección "Reservas" (mode="general").
+// Cada reserva admite adjuntos (PDF/entrada).
 
 const KINDS: Record<BookingKind, { label: string; icon: React.ElementType; tile: string; color: string; placeholder: string }> = {
   car:        { label: 'Coche',       icon: Car,      tile: 'bg-amber-100 dark:bg-amber-500/15',     color: 'text-amber-600 dark:text-amber-300',     placeholder: 'Alquiler Hertz · Toyota Yaris' },
@@ -21,9 +23,11 @@ const KINDS: Record<BookingKind, { label: string; icon: React.ElementType; tile:
 const fmtDate = (d: string | null) =>
   d ? new Date(d + 'T00:00:00').toLocaleDateString('es-ES', { weekday: 'short', day: 'numeric', month: 'short' }) : null
 
-export function BookingsSection({ tripId }: { tripId: string }) {
+export function BookingsSection({ tripId, mode = 'general' }: { tripId: string; mode?: 'car' | 'general' }) {
   const currency = useCurrency()
   const symbol   = currencySymbol(currency)
+  const carMode  = mode === 'car'
+  const visibleKinds: BookingKind[] = carMode ? ['car'] : ['tour', 'ticket', 'restaurant', 'other']
 
   const [bookings,  setBookings]  = useState<TripBooking[]>([])
   const [available, setAvailable] = useState(true)
@@ -32,7 +36,7 @@ export function BookingsSection({ tripId }: { tripId: string }) {
   const [saving,    setSaving]    = useState(false)
 
   // Form
-  const [kind,   setKind]   = useState<BookingKind>('tour')
+  const [kind,   setKind]   = useState<BookingKind>(carMode ? 'car' : 'tour')
   const [title,  setTitle]  = useState('')
   const [date,   setDate]   = useState('')
   const [time,   setTime]   = useState('')
@@ -80,11 +84,27 @@ export function BookingsSection({ tripId }: { tripId: string }) {
 
   if (loading) return null
 
-  return (
-    <div className="mt-8 space-y-3">
-      <div className="flex items-center justify-between">
-        <h3 className="text-[11px] font-bold uppercase tracking-widest text-ink-faint">Otras reservas</h3>
+  const visible = bookings.filter(b => visibleKinds.includes(b.kind))
+  // En Transporte, el bloque de coche solo aparece si hay algo o al añadir
+  if (carMode && available && visible.length === 0 && !adding) {
+    return (
+      <div className="mt-8">
+        <button
+          onClick={() => { setKind('car'); setAdding(true) }}
+          className="w-full flex items-center justify-center gap-2 py-3 rounded-2xl border-2 border-dashed border-ink/[0.08] hover:border-brand-400/40 text-sm text-ink-muted hover:text-brand-400 transition-colors"
+        >
+          <Car size={16} />
+          Añadir coche de alquiler
+        </button>
       </div>
+    )
+  }
+
+  return (
+    <div className={carMode ? 'mt-8 space-y-3' : 'max-w-xl space-y-3'}>
+      {carMode && (
+        <h3 className="text-[11px] font-bold uppercase tracking-widest text-ink-faint">Coche de alquiler</h3>
+      )}
 
       {!available ? (
         <div className="rounded-2xl border border-dashed border-ink/[0.12] bg-surface p-4">
@@ -94,7 +114,7 @@ export function BookingsSection({ tripId }: { tripId: string }) {
         </div>
       ) : (
         <>
-          {bookings.map(b => {
+          {visible.map(b => {
             const cfg = KINDS[b.kind] ?? KINDS.other
             const Icon = cfg.icon
             return (
@@ -146,9 +166,10 @@ export function BookingsSection({ tripId }: { tripId: string }) {
 
           {adding ? (
             <div className="bg-surface rounded-2xl border border-ink/[0.06] shadow-card p-4 space-y-3">
-              {/* Kind selector */}
+              {/* Kind selector (fijo a coche en Transporte) */}
+              {!carMode && (
               <div className="flex gap-1.5 flex-wrap">
-                {(Object.keys(KINDS) as BookingKind[]).map(k => {
+                {visibleKinds.map(k => {
                   const cfg = KINDS[k]
                   const KIcon = cfg.icon
                   const on = kind === k
@@ -167,6 +188,7 @@ export function BookingsSection({ tripId }: { tripId: string }) {
                   )
                 })}
               </div>
+              )}
 
               <input
                 value={title}
@@ -241,11 +263,11 @@ export function BookingsSection({ tripId }: { tripId: string }) {
             </div>
           ) : (
             <button
-              onClick={() => setAdding(true)}
+              onClick={() => { setKind(carMode ? 'car' : 'tour'); setAdding(true) }}
               className="w-full flex items-center justify-center gap-2 py-3 rounded-2xl border-2 border-dashed border-ink/[0.08] hover:border-brand-400/40 text-sm text-ink-muted hover:text-brand-400 transition-colors"
             >
               <Plus size={16} />
-              Añadir reserva (coche, tour, entrada, restaurante…)
+              {carMode ? 'Añadir coche de alquiler' : 'Añadir reserva (tour, entrada, restaurante…)'}
             </button>
           )}
         </>
