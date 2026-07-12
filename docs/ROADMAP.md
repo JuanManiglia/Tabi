@@ -51,8 +51,8 @@ Notas de implementación:
 | 12 | **i18n inglés** — v1 pragmática sin dependencias (cookie + Accept-Language, diccionarios `{es,en}` por componente, switcher ES/EN): landing, login, recap y chrome de plantillas. Interior de la app sigue en español hasta demanda real | 2-3 d | ✅ Hecho (superficies públicas) |
 | 13 | **SEO en plantillas** — detalle indexable `/templates/[id]` (día a día en texto, OG metadata), contador real "copiada N veces" (RPC), likes con corazón, sitemap.xml + robots.txt. Migración 029 | 2-3 d | ✅ Hecho |
 | 14 | **Analytics** — cliente propio sobre la API de PostHog (sin posthog-js, ~1KB, sendBeacon): pageviews + 12 eventos de features. No-op sin `NEXT_PUBLIC_POSTHOG_KEY`. Pendiente: Sentry (error tracking) | 0.5 d | ✅ Hecho (falta crear cuenta PostHog + env var) |
-| 15 | **Web push** desde el SW existente ("check-in mañana", "tu vuelo sale en 3h") | 2 d | Hoy solo hay notificaciones locales nativas |
-| 16 | **Rendimiento del mapa** — `MapPanel.tsx` (1.474 líneas) monta un `DayRouteLayer` por día a la vez → calcular solo el día visible y partir el componente | 1-2 d | Reduce coste y latencia |
+| 15 | **Web push** — APARCADO: requiere VAPID + librería `web-push` (npm local roto) + un emisor programado que no existe; la APK ya cubre notificaciones locales nativas. Retomar cuando haya usuarios que vivan en el navegador | 2 d | ⏸️ Aparcado con criterio |
+| 16 | **Rendimiento del mapa** — rutas por día ESCALONADAS: día 1 al instante, resto cada 1,2s, salto de prioridad al seleccionar un lugar; línea recta como placeholder y las rutas calculadas nunca se ocultan. El split del archivo queda como deuda menor | 1-2 d | ✅ Hecho |
 | 17 | **Stripe checkout** | — | Solo cuando ~10+ early adopters pidan Pro (criterio ya fijado) |
 
 ## ❌ Aparcado (decisiones ya tomadas)

@@ -208,6 +208,21 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
   const [directionsDestId, setDirectionsDestId] = useState<string | null>(null)
   const [directionsPath, setDirectionsPath] = useState<{ lat: number; lng: number }[] | null>(null)
   const [userLocation, setUserLocation] = useState<{ lat: number; lng: number } | null>(null)
+
+  // Rutas por día ESCALONADAS: antes los N días calculaban sus rutas a la vez
+  // al abrir el mapa (ráfaga de Directions + espera). Ahora el día 1 calcula al
+  // instante y el resto se activa cada ~1,2s; mientras tanto se pinta la línea
+  // recta. Seleccionar un lugar salta la cola y activa su día al momento.
+  const [activeRouteDays, setActiveRouteDays] = useState(1)
+  useEffect(() => {
+    if (activeRouteDays >= days.length) return
+    const t = setTimeout(() => setActiveRouteDays(n => n + 1), 1200)
+    return () => clearTimeout(t)
+  }, [activeRouteDays, days.length])
+  const focusedDayIndex = useMemo(() => {
+    if (!selectedItineraryId) return -1
+    return days.findIndex(d => d.places.some(p => p.id === selectedItineraryId))
+  }, [days, selectedItineraryId])
   const isDark = useIsDark()
 
   const directionsDest = useMemo(() => places.find(p => p.id === directionsDestId) ?? null, [places, directionsDestId])
@@ -648,6 +663,7 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
           <DayRouteLayer
             key={day.id}
             dayIndex={i}
+            active={i < activeRouteDays || i === focusedDayIndex}
             places={day.places}
             segmentModes={segmentModes}
             onDurationsComputed={onDurationsComputed}
@@ -1252,8 +1268,10 @@ function HighlightedRoute({ path }: { path: google.maps.LatLngLiteral[] }) {
   return null
 }
 
-function DayRouteLayer({ dayIndex, places, segmentModes, onDurationsComputed, onTransitStepsComputed, selectedPlaceId, onPlaceClick }: {
+function DayRouteLayer({ dayIndex, active, places, segmentModes, onDurationsComputed, onTransitStepsComputed, selectedPlaceId, onPlaceClick }: {
   dayIndex: number
+  /** false = aún no le toca calcular rutas (cola escalonada) — pinta línea recta */
+  active: boolean
   places: Place[]
   segmentModes: Record<string, TravelMode>
   onDurationsComputed: (durations: Record<string, number>) => void
@@ -1273,6 +1291,7 @@ function DayRouteLayer({ dayIndex, places, segmentModes, onDurationsComputed, on
 
   useEffect(() => {
     if (!map || ordered.length < 2) { setSegments([]); return }
+    if (!active) return // en cola — la línea recta cubre mientras tanto
     let cancelled = false
     setComputing(true)
 
@@ -1318,11 +1337,14 @@ function DayRouteLayer({ dayIndex, places, segmentModes, onDurationsComputed, on
     })()
 
     return () => { cancelled = true; setComputing(false) }
-  }, [map, ordered, segmentModes, onDurationsComputed, onTransitStepsComputed])
+  }, [map, active, ordered, segmentModes, onDurationsComputed, onTransitStepsComputed])
 
   return (
     <>
-      {computing && ordered.length >= 2 && <StraightPolyline places={ordered} color={color} />}
+      {/* `active` solo decide CUÁNDO calcular; una vez hay rutas, se quedan */}
+      {(computing || segments.length === 0) && ordered.length >= 2 && (
+        <StraightPolyline places={ordered} color={color} />
+      )}
       {!computing && segments.map((seg, i) =>
         seg.fallback
           ? <FallbackPolyline key={i} path={seg.path} color={color} />
