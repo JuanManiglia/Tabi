@@ -15,6 +15,7 @@ const TRANSPORT: Record<TransportType, { label: string; icon: React.ElementType;
 import { createFlight, deleteFlight, type FlightInput } from '@/app/actions/flights'
 import { parseFlightEmail, type ParsedFlight, searchCitySuggestions, type CitySuggestion } from '@/app/actions/ai'
 import { useCurrency, currencySymbol } from '@/lib/context/CurrencyContext'
+import { AttachmentList } from './AttachmentList'
 
 interface Props {
   tripId: string
@@ -166,6 +167,9 @@ function FlightCard({ flight, symbol, onDelete }: { flight: Flight; symbol: stri
                 <p className="text-xs font-semibold text-ink">{symbol} {flight.cost.toLocaleString('es-ES')}</p>
               )}
             </div>
+
+            {/* Adjuntos (billete, PDF) */}
+            <AttachmentList tripId={flight.trip_id} parentType="flight" parentId={flight.id} />
           </div>
         </div>
 

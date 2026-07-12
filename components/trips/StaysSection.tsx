@@ -118,6 +118,7 @@ function StayCard({ stay, symbol, onDelete }: { stay: Accommodation; symbol: str
             {stay.cost != null && (
               <p className="text-xs font-semibold text-ink mt-1">{symbol} {stay.cost.toLocaleString('es-ES')}</p>
             )}
+            <AttachmentList tripId={stay.trip_id} parentType="accommodation" parentId={stay.id} />
           </div>
         </div>
         <button
@@ -455,3 +456,4 @@ function Field({ label, children }: { label: string; children: React.ReactElemen
 
 // React needs to be in scope for cloneElement
 import React from 'react'
+import { AttachmentList } from './AttachmentList'
