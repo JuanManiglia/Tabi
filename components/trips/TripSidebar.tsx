@@ -1,6 +1,6 @@
 'use client'
 import Link from 'next/link'
-import { ArrowLeft, Calendar, BookOpen, BedDouble, Plane, Heart, Wallet, Users, MapPin, ChevronDown, Map, ClipboardCheck, Ticket } from 'lucide-react'
+import { ArrowLeft, Calendar, BookOpen, BedDouble, Plane, Heart, Wallet, Users, MapPin, ChevronDown, Map, ClipboardCheck, Ticket, Navigation } from 'lucide-react'
 import { useState } from 'react'
 import { cn } from '@/lib/utils'
 import { type TripWithStatus } from '@/lib/trips/queries'
@@ -8,9 +8,11 @@ import { type DayWithPlaces } from '@/lib/trips/places'
 import { DAY_COLORS } from '@/lib/trips/routes'
 import { ThemeToggle } from '@/components/ThemeToggle'
 
-export type TripSection = 'itinerary' | 'before' | 'notes' | 'stays' | 'flights' | 'bookings' | 'wishlist' | 'budget' | 'people' | 'map'
+export type TripSection = 'today' | 'itinerary' | 'before' | 'notes' | 'stays' | 'flights' | 'bookings' | 'wishlist' | 'budget' | 'people' | 'map'
 
-export const TRIP_SECTIONS: Array<{ id: TripSection; label: string; icon: React.ElementType; mobileOnly?: boolean }> = [
+export const TRIP_SECTIONS: Array<{ id: TripSection; label: string; icon: React.ElementType; mobileOnly?: boolean; todayOnly?: boolean }> = [
+  // "Hoy" solo existe mientras el viaje está en curso (todayOnly)
+  { id: 'today',     label: 'Hoy',             icon: Navigation, todayOnly: true },
   { id: 'itinerary', label: 'Itinerario',      icon: Calendar  },
   { id: 'map',       label: 'Mapa',            icon: Map,       mobileOnly: true },
   { id: 'before',    label: 'Antes de viajar', icon: ClipboardCheck },
@@ -86,7 +88,7 @@ export function TripSidebar({ trip, activeSection, onSectionChange, itinerary = 
 
         {/* ── Section nav ─────────────────────────────── */}
         <nav className="px-2 pt-2 pb-1 space-y-0.5">
-          {TRIP_SECTIONS.filter(s => !s.mobileOnly).map(({ id, label, icon: Icon }) => (
+          {TRIP_SECTIONS.filter(s => !s.mobileOnly && (!s.todayOnly || trip.status === 'active')).map(({ id, label, icon: Icon }) => (
             <button
               key={id}
               onClick={() => onSectionChange(id)}
@@ -181,13 +183,13 @@ function DayTreeItem({ day, color, onSelect }: { day: DayWithPlaces; color: stri
   )
 }
 
-export function TripBottomNav({ activeSection, onSectionChange }: Omit<Props, 'trip' | 'itinerary'>) {
+export function TripBottomNav({ activeSection, onSectionChange, showToday }: Omit<Props, 'trip' | 'itinerary'> & { showToday?: boolean }) {
   return (
     <div
       className="md:hidden fixed bottom-0 inset-x-0 z-20 bg-surface border-t border-ink/[0.06] flex overflow-x-auto scrollbar-hide"
       style={{ paddingBottom: 'var(--tabi-safe-bottom)' }}
     >
-      {TRIP_SECTIONS.map(({ id, label, icon: Icon }) => (
+      {TRIP_SECTIONS.filter(s => !s.todayOnly || showToday).map(({ id, label, icon: Icon }) => (
         <button
           key={id}
           onClick={() => onSectionChange(id)}

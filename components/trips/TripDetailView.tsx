@@ -14,6 +14,7 @@ import { BookingsSection } from './BookingsSection'
 import { DiarySection } from './DiarySection'
 import { NotesSection } from './NotesSection'
 import { BeforeYouGoSection } from './BeforeYouGoSection'
+import { TodaySection } from './TodaySection'
 import { type TripWithStatus } from '@/lib/trips/queries'
 import { type DayWithPlaces, type Place } from '@/lib/trips/places'
 import { type Accommodation } from '@/lib/trips/accommodations'
@@ -50,7 +51,11 @@ const sectionFade = {
 }
 
 export function TripDetailView({ trip, itinerary, initialStays, initialWishlist, initialFlights, initialDiary, initialCollaborators, placesLimit }: Props) {
-  const [activeSection, setActiveSection] = useState<TripSection>('itinerary')
+  // Con el viaje EN CURSO la app abre en Modo Hoy (compañero de ruta); el
+  // deep-link por hash (efecto de abajo) sigue teniendo prioridad.
+  const [activeSection, setActiveSection] = useState<TripSection>(() =>
+    trip.status === 'active' ? 'today' : 'itinerary',
+  )
   const [notesTab, setNotesTab]           = useState<'notes' | 'diary'>('diary')
   const [items, setItems]                 = useState<PlaceMap>(() => buildMap(itinerary))
   const [tripCurrency, setTripCurrency]   = useState(trip.currency ?? 'EUR')
@@ -229,6 +234,16 @@ export function TripDetailView({ trip, itinerary, initialStays, initialWishlist,
                 )}
               </div>
             )}
+            {activeSection === 'today' && (
+              <TodaySection
+                trip={trip}
+                itinerary={itinerary}
+                items={items}
+                accommodations={initialStays}
+                flights={initialFlights}
+                onPlaceFocus={handlePlaceFocus}
+              />
+            )}
             {activeSection === 'stays' && (
               <StaysSection tripId={trip.id} initialStays={initialStays} />
             )}
@@ -268,7 +283,7 @@ export function TripDetailView({ trip, itinerary, initialStays, initialWishlist,
       </div>
 
       {/* Mobile bottom nav */}
-      <TripBottomNav activeSection={activeSection} onSectionChange={setActiveSection} />
+      <TripBottomNav activeSection={activeSection} onSectionChange={setActiveSection} showToday={trip.status === 'active'} />
     </CurrencyContext.Provider>
   )
 }
