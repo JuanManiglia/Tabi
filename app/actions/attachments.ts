@@ -8,7 +8,7 @@ import { createClient } from '@/lib/supabase/server'
 const BUCKET = 'trip-docs'
 const SIGNED_URL_TTL = 60 * 60 // 1h — la lista se refirma en cada carga
 
-export type AttachmentParent = 'flight' | 'accommodation' | 'place' | 'trip'
+export type AttachmentParent = 'flight' | 'accommodation' | 'place' | 'trip' | 'booking'
 
 export type TripAttachment = {
   id: string

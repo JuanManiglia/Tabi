@@ -1,0 +1,255 @@
+'use client'
+import { useCallback, useEffect, useState } from 'react'
+import { Bookmark, Car, Check, Compass, MapPin, Plus, Ticket, Trash2, Utensils } from 'lucide-react'
+import { toast } from 'sonner'
+import { cn } from '@/lib/utils'
+import { useCurrency, currencySymbol } from '@/lib/context/CurrencyContext'
+import { getTripBookings, createTripBooking, deleteTripBooking, type BookingKind, type TripBooking } from '@/app/actions/bookings'
+import { AttachmentList } from './AttachmentList'
+
+// "Otras reservas": coche de alquiler, tours, entradas con hora, restaurantes.
+// Vive bajo la sección Transporte; cada reserva admite adjuntos (PDF/entrada).
+
+const KINDS: Record<BookingKind, { label: string; icon: React.ElementType; tile: string; color: string; placeholder: string }> = {
+  car:        { label: 'Coche',       icon: Car,      tile: 'bg-amber-100 dark:bg-amber-500/15',     color: 'text-amber-600 dark:text-amber-300',     placeholder: 'Alquiler Hertz · Toyota Yaris' },
+  tour:       { label: 'Tour',        icon: Compass,  tile: 'bg-emerald-100 dark:bg-emerald-500/15', color: 'text-emerald-600 dark:text-emerald-300', placeholder: 'Tour por el monte Fuji' },
+  ticket:     { label: 'Entrada',     icon: Ticket,   tile: 'bg-purple-100 dark:bg-purple-500/15',   color: 'text-purple-600 dark:text-purple-300',   placeholder: 'Museo Ghibli · 14:00' },
+  restaurant: { label: 'Restaurante', icon: Utensils, tile: 'bg-orange-100 dark:bg-orange-500/15',   color: 'text-orange-600 dark:text-orange-300',   placeholder: 'Cena en Ichiran Shibuya' },
+  other:      { label: 'Otra',        icon: Bookmark, tile: 'bg-sky-100 dark:bg-sky-500/15',         color: 'text-sky-600 dark:text-sky-300',         placeholder: 'Consigna de equipaje' },
+}
+
+const fmtDate = (d: string | null) =>
+  d ? new Date(d + 'T00:00:00').toLocaleDateString('es-ES', { weekday: 'short', day: 'numeric', month: 'short' }) : null
+
+export function BookingsSection({ tripId }: { tripId: string }) {
+  const currency = useCurrency()
+  const symbol   = currencySymbol(currency)
+
+  const [bookings,  setBookings]  = useState<TripBooking[]>([])
+  const [available, setAvailable] = useState(true)
+  const [loading,   setLoading]   = useState(true)
+  const [adding,    setAdding]    = useState(false)
+  const [saving,    setSaving]    = useState(false)
+
+  // Form
+  const [kind,   setKind]   = useState<BookingKind>('tour')
+  const [title,  setTitle]  = useState('')
+  const [date,   setDate]   = useState('')
+  const [time,   setTime]   = useState('')
+  const [endDate, setEndDate] = useState('')
+  const [location, setLocation] = useState('')
+  const [confirmationNo, setConfirmationNo] = useState('')
+  const [cost, setCost] = useState('')
+
+  const reload = useCallback(async () => {
+    try {
+      const res = await getTripBookings(tripId)
+      setAvailable(res.available)
+      setBookings(res.bookings)
+    } catch { /* keep previous */ }
+    finally { setLoading(false) }
+  }, [tripId])
+
+  useEffect(() => { reload() }, [reload])
+
+  const submit = async () => {
+    if (!title.trim()) { toast.error('Ponle un título a la reserva'); return }
+    setSaving(true)
+    const created = await createTripBooking({
+      tripId, kind, title,
+      bookingDate:    date || null,
+      bookingTime:    time || null,
+      endDate:        kind === 'car' ? (endDate || null) : null,
+      location:       location || null,
+      confirmationNo: confirmationNo || null,
+      cost:           cost.trim() ? parseFloat(cost) : null,
+    })
+    setSaving(false)
+    if (!created) { toast.error('No se pudo guardar. ¿Está aplicada la migración 026?'); return }
+    setBookings(prev => [...prev, created].sort((a, b) => (a.booking_date ?? '9999') < (b.booking_date ?? '9999') ? -1 : 1))
+    setAdding(false)
+    setTitle(''); setDate(''); setTime(''); setEndDate(''); setLocation(''); setConfirmationNo(''); setCost('')
+    toast.success('Reserva añadida')
+  }
+
+  const remove = async (b: TripBooking) => {
+    setBookings(prev => prev.filter(x => x.id !== b.id))
+    const ok = await deleteTripBooking(b.id, tripId)
+    if (!ok) { setBookings(prev => [...prev, b]); toast.error('No se pudo eliminar') }
+  }
+
+  if (loading) return null
+
+  return (
+    <div className="mt-8 space-y-3">
+      <div className="flex items-center justify-between">
+        <h3 className="text-[11px] font-bold uppercase tracking-widest text-ink-faint">Otras reservas</h3>
+      </div>
+
+      {!available ? (
+        <div className="rounded-2xl border border-dashed border-ink/[0.12] bg-surface p-4">
+          <p className="text-xs text-ink-muted">
+            Las reservas necesitan la migración <span className="font-mono">026_trip_bookings.sql</span> en Supabase.
+          </p>
+        </div>
+      ) : (
+        <>
+          {bookings.map(b => {
+            const cfg = KINDS[b.kind] ?? KINDS.other
+            const Icon = cfg.icon
+            return (
+              <div key={b.id} className="bg-surface rounded-2xl border border-ink/[0.06] shadow-card p-4 group">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-start gap-3 flex-1 min-w-0">
+                    <div className={cn('w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0 mt-0.5', cfg.tile)}>
+                      <Icon size={18} className={cfg.color} />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="font-semibold text-ink leading-tight truncate">{b.title}</p>
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 mt-1">
+                        <span className={cn('text-[10.5px] font-semibold uppercase tracking-wide', cfg.color)}>{cfg.label}</span>
+                        {(b.booking_date || b.booking_time) && (
+                          <p className="text-xs text-ink-muted">
+                            {fmtDate(b.booking_date)}
+                            {b.booking_time && <span className="text-ink-faint"> · {b.booking_time.slice(0, 5)}</span>}
+                            {b.kind === 'car' && b.end_date && <span> → {fmtDate(b.end_date)}</span>}
+                          </p>
+                        )}
+                      </div>
+                      {b.location && (
+                        <p className="flex items-center gap-1 text-xs text-ink-faint mt-1 truncate">
+                          <MapPin size={10} className="flex-shrink-0" />{b.location}
+                        </p>
+                      )}
+                      <div className="flex items-center gap-3 mt-1 flex-wrap">
+                        {b.confirmation_no && (
+                          <p className="text-[11px] text-ink-faint font-mono">Conf: {b.confirmation_no}</p>
+                        )}
+                        {b.cost != null && (
+                          <p className="text-xs font-semibold text-ink">{symbol} {b.cost.toLocaleString('es-ES')}</p>
+                        )}
+                      </div>
+                      <AttachmentList tripId={b.trip_id} parentType="booking" parentId={b.id} />
+                    </div>
+                  </div>
+                  <button
+                    onClick={() => remove(b)}
+                    className="p-1.5 rounded-lg text-ink-faint hover:text-red-500 opacity-0 group-hover:opacity-100 transition-[opacity,color] duration-150 flex-shrink-0"
+                    aria-label="Eliminar reserva"
+                  >
+                    <Trash2 size={15} />
+                  </button>
+                </div>
+              </div>
+            )
+          })}
+
+          {adding ? (
+            <div className="bg-surface rounded-2xl border border-ink/[0.06] shadow-card p-4 space-y-3">
+              {/* Kind selector */}
+              <div className="flex gap-1.5 flex-wrap">
+                {(Object.keys(KINDS) as BookingKind[]).map(k => {
+                  const cfg = KINDS[k]
+                  const KIcon = cfg.icon
+                  const on = kind === k
+                  return (
+                    <button
+                      key={k}
+                      onClick={() => setKind(k)}
+                      className={cn(
+                        'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[12px] font-semibold border transition-colors',
+                        on ? 'bg-brand-400 text-white border-brand-400' : 'bg-surface-subtle text-ink-muted border-ink/[0.08] hover:text-ink',
+                      )}
+                    >
+                      <KIcon size={12} />
+                      {cfg.label}
+                    </button>
+                  )
+                })}
+              </div>
+
+              <input
+                value={title}
+                onChange={e => setTitle(e.target.value)}
+                placeholder={KINDS[kind].placeholder}
+                autoFocus
+                className="w-full px-3 py-2.5 text-sm bg-surface-subtle border border-ink/[0.08] rounded-xl focus:outline-none focus:ring-2 focus:ring-brand-400/30 text-ink placeholder:text-ink-faint"
+              />
+
+              <div className="grid grid-cols-2 gap-2">
+                <label className="space-y-1">
+                  <span className="text-[10.5px] font-medium text-ink-faint">{kind === 'car' ? 'Recogida' : 'Fecha'}</span>
+                  <input type="date" value={date} onChange={e => setDate(e.target.value)}
+                    className="w-full px-3 py-2 text-sm bg-surface-subtle border border-ink/[0.08] rounded-xl focus:outline-none focus:ring-2 focus:ring-brand-400/30 text-ink" />
+                </label>
+                {kind === 'car' ? (
+                  <label className="space-y-1">
+                    <span className="text-[10.5px] font-medium text-ink-faint">Devolución</span>
+                    <input type="date" value={endDate} onChange={e => setEndDate(e.target.value)}
+                      className="w-full px-3 py-2 text-sm bg-surface-subtle border border-ink/[0.08] rounded-xl focus:outline-none focus:ring-2 focus:ring-brand-400/30 text-ink" />
+                  </label>
+                ) : (
+                  <label className="space-y-1">
+                    <span className="text-[10.5px] font-medium text-ink-faint">Hora</span>
+                    <input type="time" value={time} onChange={e => setTime(e.target.value)}
+                      className="w-full px-3 py-2 text-sm bg-surface-subtle border border-ink/[0.08] rounded-xl focus:outline-none focus:ring-2 focus:ring-brand-400/30 text-ink" />
+                  </label>
+                )}
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <input
+                  value={location}
+                  onChange={e => setLocation(e.target.value)}
+                  placeholder="Lugar (opcional)"
+                  className="px-3 py-2 text-sm bg-surface-subtle border border-ink/[0.08] rounded-xl focus:outline-none focus:ring-2 focus:ring-brand-400/30 text-ink placeholder:text-ink-faint"
+                />
+                <input
+                  value={confirmationNo}
+                  onChange={e => setConfirmationNo(e.target.value)}
+                  placeholder="Nº confirmación (opcional)"
+                  className="px-3 py-2 text-sm bg-surface-subtle border border-ink/[0.08] rounded-xl focus:outline-none focus:ring-2 focus:ring-brand-400/30 text-ink placeholder:text-ink-faint"
+                />
+              </div>
+
+              <input
+                type="number"
+                inputMode="decimal"
+                min="0"
+                step="0.01"
+                value={cost}
+                onChange={e => setCost(e.target.value)}
+                placeholder={`Coste en ${currency} (opcional)`}
+                className="w-full px-3 py-2 text-sm bg-surface-subtle border border-ink/[0.08] rounded-xl focus:outline-none focus:ring-2 focus:ring-brand-400/30 text-ink placeholder:text-ink-faint"
+              />
+
+              <div className="flex gap-2">
+                <button
+                  onClick={submit}
+                  disabled={saving}
+                  className="flex items-center gap-1.5 px-4 py-2 bg-brand-400 text-white text-xs font-semibold rounded-xl hover:bg-brand-500 transition-colors disabled:opacity-50"
+                >
+                  <Check size={13} />{saving ? 'Guardando…' : 'Guardar reserva'}
+                </button>
+                <button
+                  onClick={() => setAdding(false)}
+                  className="px-3 py-2 text-xs text-ink-muted hover:text-ink rounded-xl hover:bg-surface-subtle transition-colors"
+                >
+                  Cancelar
+                </button>
+              </div>
+            </div>
+          ) : (
+            <button
+              onClick={() => setAdding(true)}
+              className="w-full flex items-center justify-center gap-2 py-3 rounded-2xl border-2 border-dashed border-ink/[0.08] hover:border-brand-400/40 text-sm text-ink-muted hover:text-brand-400 transition-colors"
+            >
+              <Plus size={16} />
+              Añadir reserva (coche, tour, entrada, restaurante…)
+            </button>
+          )}
+        </>
+      )}
+    </div>
+  )
+}

@@ -10,6 +10,7 @@ import { BudgetTab } from './BudgetTab'
 import { StaysSection } from './StaysSection'
 import { WishlistSection } from './WishlistSection'
 import { FlightsSection } from './FlightsSection'
+import { BookingsSection } from './BookingsSection'
 import { DiarySection } from './DiarySection'
 import { NotesSection } from './NotesSection'
 import { BeforeYouGoSection } from './BeforeYouGoSection'
@@ -232,7 +233,10 @@ export function TripDetailView({ trip, itinerary, initialStays, initialWishlist,
               <StaysSection tripId={trip.id} initialStays={initialStays} />
             )}
             {activeSection === 'flights' && (
-              <FlightsSection tripId={trip.id} initialFlights={initialFlights} />
+              <div>
+                <FlightsSection tripId={trip.id} initialFlights={initialFlights} />
+                <BookingsSection tripId={trip.id} />
+              </div>
             )}
             {activeSection === 'wishlist' && (
               <WishlistSection
