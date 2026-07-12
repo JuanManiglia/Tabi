@@ -2,11 +2,13 @@
 import { useState, useEffect } from 'react'
 import { createPortal } from 'react-dom'
 import { AnimatePresence, motion } from 'framer-motion'
-import { Heart, Plus, X, Trash2, CalendarDays, ChevronDown, Loader2 } from 'lucide-react'
+import { Heart, Plus, X, Trash2, CalendarDays, ChevronDown, Loader2, MessageCircle, ThumbsDown, ThumbsUp } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { type Place, type PlaceCategory, type DayWithPlaces } from '@/lib/trips/places'
 import { addToWishlist, assignWishlistToDay, deleteWishlistPlace } from '@/app/actions/wishlist'
+import { getTripSocial, setPlaceVote, type VoteSummary } from '@/app/actions/social'
+import { PlaceCommentsSheet } from './PlaceCommentsSheet'
 import { CATEGORY_CONFIG, CATEGORIES } from '@/components/itinerary/categoryConfig'
 
 interface Props {
@@ -19,6 +21,44 @@ interface Props {
 export function WishlistSection({ tripId, initialWishlist, itinerary, onAssignedToDay }: Props) {
   const [wishlist, setWishlist] = useState<Place[]>(initialWishlist)
   const [sheetOpen, setSheet]  = useState(false)
+
+  // Votos 👍/👎 y nº de comentarios del grupo (migración 028; si falta, se oculta)
+  const [socialOn, setSocialOn] = useState(false)
+  const [votes, setVotes] = useState<Record<string, VoteSummary>>({})
+  const [commentCounts, setCommentCounts] = useState<Record<string, number>>({})
+  const [commentsFor, setCommentsFor] = useState<Place | null>(null)
+
+  useEffect(() => {
+    let alive = true
+    getTripSocial(tripId)
+      .then(s => { if (alive) { setSocialOn(s.available); setVotes(s.votes); setCommentCounts(s.commentCounts) } })
+      .catch(() => { /* sin social */ })
+    return () => { alive = false }
+  }, [tripId])
+
+  const handleVote = async (placeId: string, dir: 1 | -1) => {
+    const current: VoteSummary = votes[placeId] ?? { up: 0, down: 0, mine: 0 }
+    const next: -1 | 0 | 1 = current.mine === dir ? 0 : dir
+    // Optimista: recalcula contadores locales
+    const updated: VoteSummary = {
+      up:   current.up   + (next === 1 ? 1 : 0) - (current.mine === 1 ? 1 : 0),
+      down: current.down + (next === -1 ? 1 : 0) - (current.mine === -1 ? 1 : 0),
+      mine: next,
+    }
+    setVotes(prev => ({ ...prev, [placeId]: updated }))
+    const ok = await setPlaceVote(placeId, tripId, next)
+    if (!ok) {
+      setVotes(prev => ({ ...prev, [placeId]: current }))
+      toast.error('No se pudo votar')
+    }
+  }
+
+  // La lista se ordena por votos netos: lo que el grupo quiere, arriba.
+  const score = (p: Place) => {
+    const v = votes[p.id]
+    return v ? v.up - v.down : 0
+  }
+  const sortedWishlist = socialOn ? [...wishlist].sort((a, b) => score(b) - score(a)) : wishlist
 
   const handleCreated = (place: Place) => {
     setWishlist(prev => [...prev, place])
@@ -63,13 +103,17 @@ export function WishlistSection({ tripId, initialWishlist, itinerary, onAssigned
           </p>
         </div>
       ) : (
-        wishlist.map(place => (
+        sortedWishlist.map(place => (
           <WishCard
             key={place.id}
             place={place}
             itinerary={itinerary}
             onAssign={dayId => handleAssign(place, dayId)}
             onDelete={() => handleDelete(place.id)}
+            vote={socialOn ? (votes[place.id] ?? { up: 0, down: 0, mine: 0 }) : null}
+            commentCount={commentCounts[place.id] ?? 0}
+            onVote={dir => handleVote(place.id, dir)}
+            onOpenComments={() => setCommentsFor(place)}
           />
         ))
       )}
@@ -88,17 +132,33 @@ export function WishlistSection({ tripId, initialWishlist, itinerary, onAssigned
         onClose={() => setSheet(false)}
         onCreated={handleCreated}
       />
+
+      {commentsFor && (
+        <PlaceCommentsSheet
+          open
+          placeId={commentsFor.id}
+          tripId={tripId}
+          placeTitle={commentsFor.title}
+          onClose={() => setCommentsFor(null)}
+          onCountChange={(placeId, count) => setCommentCounts(prev => ({ ...prev, [placeId]: count }))}
+        />
+      )}
     </div>
   )
 }
 
 // ─── Wish card ────────────────────────────────────────────────────────────────
 
-function WishCard({ place, itinerary, onAssign, onDelete }: {
+function WishCard({ place, itinerary, onAssign, onDelete, vote, commentCount, onVote, onOpenComments }: {
   place: Place
   itinerary: DayWithPlaces[]
   onAssign: (dayId: string) => void
   onDelete: () => void
+  /** null = social no disponible (pre-migración) → se ocultan los botones */
+  vote: VoteSummary | null
+  commentCount: number
+  onVote: (dir: 1 | -1) => void
+  onOpenComments: () => void
 }) {
   const [dayPicker, setDayPicker] = useState(false)
   const [assigning, setAssigning] = useState(false)
@@ -133,20 +193,62 @@ function WishCard({ place, itinerary, onAssign, onDelete }: {
       </div>
 
       <div className="border-t border-ink/[0.06] px-4 py-2.5">
-        <button
-          onClick={() => setDayPicker(v => !v)}
-          disabled={assigning}
-          className="flex items-center gap-1.5 text-xs text-brand-400 font-medium hover:text-brand-500 transition-colors disabled:opacity-50"
-        >
-          {assigning
-            ? <Loader2 size={12} className="animate-spin" />
-            : <CalendarDays size={12} />
-          }
-          {assigning ? 'Asignando…' : 'Añadir al itinerario'}
-          {!assigning && (
-            <ChevronDown size={11} className={cn('transition-transform', dayPicker && 'rotate-180')} />
+        <div className="flex items-center justify-between gap-2">
+          <button
+            onClick={() => setDayPicker(v => !v)}
+            disabled={assigning}
+            className="flex items-center gap-1.5 text-xs text-brand-400 font-medium hover:text-brand-500 transition-colors disabled:opacity-50"
+          >
+            {assigning
+              ? <Loader2 size={12} className="animate-spin" />
+              : <CalendarDays size={12} />
+            }
+            {assigning ? 'Asignando…' : 'Añadir al itinerario'}
+            {!assigning && (
+              <ChevronDown size={11} className={cn('transition-transform', dayPicker && 'rotate-180')} />
+            )}
+          </button>
+
+          {/* Votos del grupo + comentarios */}
+          {vote && (
+            <div className="flex items-center gap-0.5 flex-shrink-0">
+              <button
+                onClick={() => onVote(1)}
+                title="Me apetece"
+                className={cn(
+                  'inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold transition-colors',
+                  vote.mine === 1
+                    ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-300'
+                    : 'text-ink-faint hover:text-emerald-600 hover:bg-emerald-500/10',
+                )}
+              >
+                <ThumbsUp size={12} />
+                {vote.up > 0 && <span className="tabular-nums">{vote.up}</span>}
+              </button>
+              <button
+                onClick={() => onVote(-1)}
+                title="No me convence"
+                className={cn(
+                  'inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold transition-colors',
+                  vote.mine === -1
+                    ? 'bg-red-500/15 text-red-500'
+                    : 'text-ink-faint hover:text-red-500 hover:bg-red-500/10',
+                )}
+              >
+                <ThumbsDown size={12} />
+                {vote.down > 0 && <span className="tabular-nums">{vote.down}</span>}
+              </button>
+              <button
+                onClick={onOpenComments}
+                title="Comentarios del grupo"
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold text-ink-faint hover:text-brand-400 hover:bg-brand-50 dark:hover:bg-brand-400/10 transition-colors"
+              >
+                <MessageCircle size={12} />
+                {commentCount > 0 && <span className="tabular-nums">{commentCount}</span>}
+              </button>
+            </div>
           )}
-        </button>
+        </div>
 
         <AnimatePresence>
           {dayPicker && (
