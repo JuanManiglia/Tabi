@@ -9,6 +9,7 @@ import { type PlaceMap } from '@/components/itinerary/ItineraryBoard'
 import { CATEGORY_CONFIG } from '@/components/itinerary/categoryConfig'
 import { updateTripBudget } from '@/app/actions/trips'
 import { useCurrency, currencySymbol, CURRENCIES } from '@/lib/context/CurrencyContext'
+import { LedgerSection } from './LedgerSection'
 
 interface Props {
   trip: TripWithStatus
@@ -250,6 +251,9 @@ export function BudgetTab({ trip, itinerary, items, onCurrencyChange }: Props) {
           />
         </div>
       )}
+
+      {/* ── Saldos del grupo (quién pagó qué) ───────────────────────────── */}
+      <LedgerSection tripId={trip.id} />
 
       {/* ── Category breakdown ──────────────────────────────────────────── */}
       {sortedCats.length > 0 && (
