@@ -42,7 +42,7 @@ Notas de implementación:
 | 8 | **Detección de conflictos de horario** — chip "Suele cerrar este día" en el lugar + contador en la cabecera del día. Horarios en caché compartida `place_hours` (30d, migración 027). Pendiente: días sobrecargados | 2-3 d | ✅ Hecho (1 consulta por sitio, global) |
 | 9 | **Modo "Hoy"** — sección visible solo con viaje en curso (y abre por defecto): siguiente parada con distancia GPS estimada + "Cómo llegar" (deep link), clima de hoy, transporte/hotel del día, visitados con progreso. Sin coste de APIs. Pendiente: XP por visita | 4-5 d | ✅ Hecho |
 | 10 | **Votaciones y comentarios** — 👍/👎 por lugar en la wishlist (orden por votos netos, optimista) + hilo corto de comentarios en bottom sheet. Viewers también votan. Migración 028 | 3 d | ✅ Hecho |
-| 11 | **Recap compartible del viaje** — página pública con ruta, stats, fotos, badges + OG image | 3-4 d | Loop de crecimiento orgánico |
+| 11 | **Recap compartible** — `/recap/[token]` público (mismo token que share): hero, stats (días/lugares/km), croquis SVG de la ruta por días (sin mapa de pago), día a día, mosaico de fotos, CTA a Tabi + OG metadata. Enlace en Compartir | 3-4 d | ✅ Hecho — P1 COMPLETO |
 
 ## 🟡 P2 — Crecimiento e infraestructura
 

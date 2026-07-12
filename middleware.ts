@@ -23,7 +23,7 @@ export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl
 
   // Public paths: landing, login, OAuth, share/invite/templates/pricing + legal
-  const isPublic = pathname === '/' || /^\/(login|auth\/callback|share\/|invite\/|templates|pricing|privacidad|terminos)/.test(pathname)
+  const isPublic = pathname === '/' || /^\/(login|auth\/callback|share\/|recap\/|invite\/|templates|pricing|privacidad|terminos)/.test(pathname)
 
   if (!user && !isPublic) {
     return NextResponse.redirect(new URL('/login', request.url))

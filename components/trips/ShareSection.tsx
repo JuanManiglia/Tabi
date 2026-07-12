@@ -12,12 +12,24 @@ type ShareSectionProps = {
 export function ShareSection({ shareToken, isPublic, toggleAction }: ShareSectionProps) {
   const [enabled, setEnabled] = useState(isPublic)
   const [copied, setCopied] = useState(false)
+  const [copiedRecap, setCopiedRecap] = useState(false)
   const [pending, setPending] = useState(false)
 
   const shareUrl =
     typeof window !== 'undefined' && shareToken
       ? `${window.location.origin}/share/${shareToken}`
       : null
+  const recapUrl =
+    typeof window !== 'undefined' && shareToken
+      ? `${window.location.origin}/recap/${shareToken}`
+      : null
+
+  async function handleCopyRecap() {
+    if (!recapUrl) return
+    await navigator.clipboard.writeText(recapUrl)
+    setCopiedRecap(true)
+    setTimeout(() => setCopiedRecap(false), 2000)
+  }
 
   async function handleToggle() {
     setPending(true)
@@ -98,6 +110,34 @@ export function ShareSection({ shareToken, isPublic, toggleAction }: ShareSectio
               </>
             )}
           </button>
+        </div>
+      )}
+
+      {/* Recap — página pública "así fue el viaje" (ruta, stats, fotos) */}
+      {enabled && recapUrl && (
+        <div className="flex items-center justify-between gap-3 bg-surface-subtle rounded-xl px-3 py-2.5">
+          <div className="min-w-0">
+            <p className="text-xs font-semibold text-ink">Recap del viaje ✨</p>
+            <p className="text-[11px] text-ink-faint">Resumen visual para compartir: ruta, stats y momentos.</p>
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <a
+              href={recapUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="px-3 py-1.5 text-xs font-medium bg-surface border border-ink/[0.08] rounded-xl text-ink hover:bg-surface-muted transition-colors"
+            >
+              Ver
+            </a>
+            <button
+              type="button"
+              onClick={handleCopyRecap}
+              className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-surface border border-ink/[0.08] rounded-xl text-ink hover:bg-surface-muted transition-colors"
+            >
+              {copiedRecap ? <Check size={13} className="text-brand-400" /> : <Copy size={13} />}
+              {copiedRecap ? 'Copiado' : 'Copiar'}
+            </button>
+          </div>
         </div>
       )}
     </div>
