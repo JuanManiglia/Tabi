@@ -138,7 +138,7 @@ export function PlaceItem({
         'bg-surface border border-ink/[0.06] transition-[box-shadow,opacity] duration-200',
         overlay
           ? 'shadow-modal rotate-1 cursor-grabbing'
-          : 'shadow-[0_1px_2px_rgba(26,23,20,0.04)] group-hover:shadow-card-hover',
+          : 'shadow-card-rest group-hover:shadow-card-hover',
         visited && !overlay && 'opacity-55',
       )}>
 

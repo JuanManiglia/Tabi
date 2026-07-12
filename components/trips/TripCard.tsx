@@ -48,7 +48,7 @@ export function TripCard({ trip, priority }: TripCardProps) {
       <motion.article
         whileHover={{ y: -2, transition: { duration: 0.18, ease: [0.4, 0, 0.2, 1] } }}
         whileTap={{ scale: 0.985, transition: { duration: 0.1, ease: [0.4, 0, 0.2, 1] } }}
-        className="overflow-hidden rounded-xl border border-ink/[0.06] bg-surface shadow-[0_1px_2px_rgba(26,23,20,0.04)] transition-[box-shadow,border-color] duration-200 group-hover:border-ink/[0.12] group-hover:shadow-card-hover"
+        className="overflow-hidden rounded-2xl border border-ink/[0.06] bg-surface shadow-card-rest transition-[box-shadow,border-color] duration-200 group-hover:border-ink/[0.12] group-hover:shadow-card-hover"
       >
         {/* Cover */}
         <div className="relative overflow-hidden" style={{ aspectRatio: '16/10' }}>

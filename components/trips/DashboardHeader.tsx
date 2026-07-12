@@ -73,7 +73,7 @@ export function DashboardHeader({ trips, userName }: Props) {
 
 function StatPill({ icon: Icon, value, label }: { icon: React.ElementType; value: number; label: string }) {
   return (
-    <div className="flex items-center gap-1.5 px-2.5 py-1.5 bg-surface rounded-lg border border-ink/[0.06] shadow-[0_1px_2px_rgba(26,23,20,0.04)]">
+    <div className="flex items-center gap-1.5 px-2.5 py-1.5 bg-surface rounded-lg border border-ink/[0.06] shadow-card-rest">
       <Icon size={14} className="text-brand-400 flex-shrink-0" />
       <span className="text-[13px] font-semibold text-ink tabular-nums">{value}</span>
       <span className="text-[13px] text-ink-faint">{label}</span>

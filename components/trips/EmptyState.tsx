@@ -59,7 +59,7 @@ export function EmptyState() {
             variants={fadeUp}
             initial="hidden"
             animate="visible"
-            className="flex flex-col items-start text-left p-4 bg-surface rounded-xl border border-ink/[0.06] shadow-[0_1px_2px_rgba(26,23,20,0.04)] transition-[border-color,box-shadow] duration-150 hover:border-ink/[0.12] hover:shadow-card-hover"
+            className="flex flex-col items-start text-left p-4 bg-surface rounded-2xl border border-ink/[0.06] shadow-card-rest transition-[border-color,box-shadow] duration-150 hover:border-ink/[0.12] hover:shadow-card-hover"
           >
             <span className="w-9 h-9 rounded-lg bg-brand-50 flex items-center justify-center mb-3">
               <h.icon size={18} className="text-brand-500" strokeWidth={1.75} />

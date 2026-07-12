@@ -49,6 +49,8 @@ const config: Config = {
       boxShadow: {
         card:         'var(--shadow-card)',
         'card-hover': 'var(--shadow-card-hover)',
+        // Sombra de reposo de tarjetas del dashboard (antes literal arbitrario x5)
+        'card-rest':  '0 1px 2px rgba(26,23,20,0.04)',
         hero:         '0 20px 60px 0 rgba(26,23,20,0.15)',
         floating:     '0 8px 32px 0 rgba(255,107,107,0.35)',
         modal:        '0 24px 80px 0 rgba(26,23,20,0.2)',

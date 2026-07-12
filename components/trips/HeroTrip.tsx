@@ -38,7 +38,7 @@ export function HeroTrip({ trip }: { trip: TripWithStatus }) {
       transition={{ duration: 0.4, ease: [0.4, 0, 0.2, 1] }}
     >
       <Link href={`/trips/${trip.id}`} className="block group">
-        <div className="relative overflow-hidden rounded-xl border border-ink/[0.06] shadow-[0_1px_2px_rgba(26,23,20,0.04)] transition-[box-shadow,border-color] duration-200 group-hover:border-ink/[0.12] group-hover:shadow-card-hover" style={{ minHeight: 240 }}>
+        <div className="relative overflow-hidden rounded-2xl border border-ink/[0.06] shadow-card-rest transition-[box-shadow,border-color] duration-200 group-hover:border-ink/[0.12] group-hover:shadow-card-hover" style={{ minHeight: 240 }}>
 
           {/* Full-bleed photo */}
           {trip.cover_url ? (
