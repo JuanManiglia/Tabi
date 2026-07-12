@@ -63,6 +63,26 @@ export async function getPublicTemplates(): Promise<TripWithStatus[]> {
   }))
 }
 
+/** Plantilla pública por id — para la página de detalle indexable. */
+export async function getTemplateById(id: string): Promise<TripWithStatus | null> {
+  const supabase = await createClient()
+
+  const { data, error } = await (supabase as any)
+    .from('trips')
+    .select(`*, destinations:trip_destinations(city, country, lat, lng)`)
+    .eq('id', id)
+    .eq('is_template', true)
+    .eq('is_public', true)
+    .maybeSingle()
+
+  if (error || !data) return null
+
+  return {
+    ...data,
+    status: deriveStatus(data.start_date, data.end_date),
+  }
+}
+
 export async function getTripById(id: string): Promise<TripWithStatus | null> {
   const supabase = await createClient()
 

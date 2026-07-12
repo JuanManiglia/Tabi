@@ -49,7 +49,7 @@ Notas de implementación:
 | # | Mejora | Esfuerzo | Notas |
 |---|--------|----------|-------|
 | 12 | **i18n inglés** — v1 pragmática sin dependencias (cookie + Accept-Language, diccionarios `{es,en}` por componente, switcher ES/EN): landing, login, recap y chrome de plantillas. Interior de la app sigue en español hasta demanda real | 2-3 d | ✅ Hecho (superficies públicas) |
-| 13 | **SEO en plantillas públicas** — SSG por plantilla, metadata rica, contador "copiado X veces", likes | 2-3 d | El motor de crecimiento real de Wanderlog |
+| 13 | **SEO en plantillas** — detalle indexable `/templates/[id]` (día a día en texto, OG metadata), contador real "copiada N veces" (RPC), likes con corazón, sitemap.xml + robots.txt. Migración 029 | 2-3 d | ✅ Hecho |
 | 14 | **Analytics** — cliente propio sobre la API de PostHog (sin posthog-js, ~1KB, sendBeacon): pageviews + 12 eventos de features. No-op sin `NEXT_PUBLIC_POSTHOG_KEY`. Pendiente: Sentry (error tracking) | 0.5 d | ✅ Hecho (falta crear cuenta PostHog + env var) |
 | 15 | **Web push** desde el SW existente ("check-in mañana", "tu vuelo sale en 3h") | 2 d | Hoy solo hay notificaciones locales nativas |
 | 16 | **Rendimiento del mapa** — `MapPanel.tsx` (1.474 líneas) monta un `DayRouteLayer` por día a la vez → calcular solo el día visible y partir el componente | 1-2 d | Reduce coste y latencia |

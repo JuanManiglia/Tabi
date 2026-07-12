@@ -136,6 +136,12 @@ export async function cloneTrip(sourceTripId: string): Promise<void> {
 
   await _insertClonedData(sb, newTrip.id, srcDests ?? [], srcDays ?? [], srcPlaces ?? [], srcStays ?? [], srcFlights ?? [])
 
+  // Contador "copiada N veces" del detalle de plantilla (RPC porque RLS no
+  // deja tocar trips ajenos). Best-effort y ANTES del redirect (que lanza).
+  if (src.is_template) {
+    try { await sb.rpc('bump_clone_count', { p_trip: sourceTripId }) } catch { /* pre-migración */ }
+  }
+
   revalidatePath('/trips')
   redirect(`/trips/${newTrip.id}`)
 }

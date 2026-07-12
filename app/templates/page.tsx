@@ -1,9 +1,10 @@
 import { getPublicTemplates } from '@/lib/trips/queries'
 import { resolveLocale } from '@/lib/i18n-server'
+import { createClient } from '@/lib/supabase/server'
 import { UseTemplateButton } from './UseTemplateButton'
 import { LandingNav } from '@/components/landing/LandingNav'
 import { LandingFooter } from '@/components/landing/LandingFooter'
-import { MapPin, Clock, Globe2 } from 'lucide-react'
+import { MapPin, Clock, Globe2, Heart, Copy } from 'lucide-react'
 import Link from 'next/link'
 
 export const dynamic = 'force-dynamic'
@@ -25,6 +26,19 @@ function getDayCount(start: string | null, end: string | null): number | null {
 export default async function TemplatesPage() {
   const locale = resolveLocale()
   const templates = await getPublicTemplates()
+
+  // Likes por plantilla (best-effort; pre-migración queda todo a 0)
+  const likesById = new Map<string, number>()
+  try {
+    const supabase = await createClient()
+    const { data } = await (supabase as any)
+      .from('template_likes')
+      .select('trip_id')
+      .in('trip_id', templates.map(t => t.id))
+    for (const row of (data ?? []) as Array<{ trip_id: string }>) {
+      likesById.set(row.trip_id, (likesById.get(row.trip_id) ?? 0) + 1)
+    }
+  } catch { /* sin likes */ }
 
   return (
     <div className="min-h-screen bg-surface-muted">
@@ -53,8 +67,8 @@ export default async function TemplatesPage() {
                 key={t.id}
                 className="bg-surface rounded-2xl border border-ink/[0.06] shadow-card overflow-hidden flex flex-col"
               >
-                {/* Cover */}
-                <div className="aspect-[16/9] bg-surface-subtle relative overflow-hidden">
+                {/* Cover — enlaza al detalle indexable */}
+                <Link href={`/templates/${t.id}`} className="block aspect-[16/9] bg-surface-subtle relative overflow-hidden">
                   {t.cover_url ? (
                     // eslint-disable-next-line @next/next/no-img-element
                     <img
@@ -67,16 +81,29 @@ export default async function TemplatesPage() {
                       <Globe2 size={32} className="text-ink-faint" />
                     </div>
                   )}
-                </div>
+                </Link>
 
                 {/* Body */}
                 <div className="p-4 flex-1 flex flex-col gap-3">
                   <div>
-                    <h2 className="font-display font-semibold text-ink text-base leading-snug">{t.title}</h2>
+                    <h2 className="font-display font-semibold text-ink text-base leading-snug">
+                      <Link href={`/templates/${t.id}`} className="hover:text-brand-500 transition-colors">{t.title}</Link>
+                    </h2>
                     {t.template_description && (
                       <p className="text-xs text-ink-muted mt-1 line-clamp-2">{t.template_description}</p>
                     )}
                   </div>
+
+                  {(likesById.get(t.id) || ((t as any).clone_count ?? 0) > 0) ? (
+                    <div className="flex items-center gap-3 text-[11px] text-ink-faint">
+                      {(likesById.get(t.id) ?? 0) > 0 && (
+                        <span className="flex items-center gap-1"><Heart size={11} />{likesById.get(t.id)}</span>
+                      )}
+                      {((t as any).clone_count ?? 0) > 0 && (
+                        <span className="flex items-center gap-1"><Copy size={11} />{(t as any).clone_count} {(t as any).clone_count === 1 ? 'copia' : 'copias'}</span>
+                      )}
+                    </div>
+                  ) : null}
 
                   <div className="flex flex-wrap gap-3 text-[11px] text-ink-muted">
                     {t.destinations.length > 0 && (

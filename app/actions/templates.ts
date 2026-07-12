@@ -109,6 +109,29 @@ function buildTemplateDescription(trip: { day_count: number; place_count: number
   return `Ruta de ${trip.day_count} días con ${trip.place_count} lugares. Compartida por la comunidad Tabi.`
 }
 
+/** Da/quita like a una plantilla pública. null = sin sesión (la UI pide login). */
+export async function toggleTemplateLike(tripId: string): Promise<{ liked: boolean; count: number } | null> {
+  const sb = await createClient()
+  const sbAny = sb as any
+  const { data: { user } } = await sb.auth.getUser()
+  if (!user) return null
+
+  const { data: existing, error: readErr } = await sbAny
+    .from('template_likes').select('trip_id').eq('trip_id', tripId).eq('user_id', user.id).maybeSingle()
+  if (readErr) return { liked: false, count: 0 } // pre-migración
+
+  if (existing) {
+    await sbAny.from('template_likes').delete().eq('trip_id', tripId).eq('user_id', user.id)
+  } else {
+    const { error } = await sbAny.from('template_likes').insert({ trip_id: tripId, user_id: user.id })
+    if (error) return { liked: false, count: 0 }
+  }
+
+  const { count } = await sbAny
+    .from('template_likes').select('*', { count: 'exact', head: true }).eq('trip_id', tripId)
+  return { liked: !existing, count: count ?? 0 }
+}
+
 async function extendProUnlock(sb: Awaited<ReturnType<typeof createClient>>, userId: string, days: number) {
   const { data: prog } = await sb.from('user_progress').select('pro_unlock_until').eq('user_id', userId).maybeSingle()
   const now    = Date.now()
