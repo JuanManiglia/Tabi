@@ -88,7 +88,7 @@ export function BookingsSection({ tripId, mode = 'general' }: { tripId: string; 
   // En Transporte, el bloque de coche solo aparece si hay algo o al añadir
   if (carMode && available && visible.length === 0 && !adding) {
     return (
-      <div className="mt-8">
+      <div className="mt-8 max-w-xl">
         <button
           onClick={() => { setKind('car'); setAdding(true) }}
           className="w-full flex items-center justify-center gap-2 py-3 rounded-2xl border-2 border-dashed border-ink/[0.08] hover:border-brand-400/40 text-sm text-ink-muted hover:text-brand-400 transition-colors"
@@ -101,7 +101,7 @@ export function BookingsSection({ tripId, mode = 'general' }: { tripId: string; 
   }
 
   return (
-    <div className={carMode ? 'mt-8 space-y-3' : 'max-w-xl space-y-3'}>
+    <div className={carMode ? 'mt-8 max-w-xl space-y-3' : 'max-w-xl space-y-3'}>
       {carMode && (
         <h3 className="text-[11px] font-bold uppercase tracking-widest text-ink-faint">Coche de alquiler</h3>
       )}
@@ -114,6 +114,19 @@ export function BookingsSection({ tripId, mode = 'general' }: { tripId: string; 
         </div>
       ) : (
         <>
+          {/* Empty state — mismo patrón que Hospedaje/Transporte */}
+          {!carMode && visible.length === 0 && !adding && (
+            <div className="flex flex-col items-center text-center py-12">
+              <div className="w-14 h-14 rounded-2xl bg-surface-subtle flex items-center justify-center mb-4">
+                <Ticket size={24} className="text-ink-faint" />
+              </div>
+              <p className="font-display text-display-xs text-ink font-semibold">Sin reservas</p>
+              <p className="text-ink-muted text-sm mt-2 text-balance">
+                Guarda tours, entradas con hora y restaurantes — con su confirmación, coste y PDFs adjuntos.
+              </p>
+            </div>
+          )}
+
           {visible.map(b => {
             const cfg = KINDS[b.kind] ?? KINDS.other
             const Icon = cfg.icon
