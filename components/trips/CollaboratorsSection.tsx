@@ -20,9 +20,9 @@ const ROLE_LABELS: Record<CollaboratorRole, string> = {
 }
 
 const ROLE_COLORS: Record<CollaboratorRole, string> = {
-  viewer: 'bg-sky-100 text-sky-700',
-  editor: 'bg-emerald-100 text-emerald-700',
-  admin:  'bg-purple-100 text-purple-700',
+  viewer: 'bg-sky-500/15 text-sky-700 dark:text-sky-300',
+  editor: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300',
+  admin:  'bg-purple-500/15 text-purple-700 dark:text-purple-300',
 }
 
 const ROLE_DESC: Record<CollaboratorRole, string> = {
@@ -212,7 +212,7 @@ export function CollaboratorsSection({ trip, initialCollaborators }: Props) {
         <CollabRow
           label={trip.title}
           sublabel="Propietario del viaje"
-          badge={<span className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-100 text-amber-700"><Crown size={9} />Propietario</span>}
+          badge={<span className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300"><Crown size={9} />Propietario</span>}
         />
       </div>
 

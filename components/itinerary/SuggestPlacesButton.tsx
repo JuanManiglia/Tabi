@@ -356,7 +356,7 @@ export function SuggestPlacesButton({ tripId, dayId, dayNumber, tripTitle, desti
                       className={cn(
                         'flex-1 flex items-center justify-center gap-1 py-1.5 text-xs font-semibold rounded-lg transition-all',
                         isAdded
-                          ? 'bg-emerald-100 text-emerald-700'
+                          ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
                           : 'bg-brand-400 text-white hover:bg-brand-500 disabled:opacity-60',
                       )}
                     >
@@ -429,7 +429,7 @@ export function SuggestPlacesButton({ tripId, dayId, dayNumber, tripTitle, desti
                   className={cn(
                     'w-6 h-6 rounded-full flex items-center justify-center transition-all',
                     isAdded
-                      ? 'bg-emerald-100 text-emerald-600'
+                      ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-300'
                       : 'bg-brand-400 text-white hover:bg-brand-500 disabled:opacity-60',
                   )}
                 >
@@ -498,7 +498,7 @@ function NearbyWishlistItem({ place, tripId, dayId, onAdded }: {
         className={cn(
           'w-6 h-6 rounded-full flex items-center justify-center flex-shrink-0 transition-all',
           added
-            ? 'bg-emerald-100 text-emerald-600'
+            ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-300'
             : 'bg-brand-400 text-white hover:bg-brand-500 disabled:opacity-60',
         )}
       >

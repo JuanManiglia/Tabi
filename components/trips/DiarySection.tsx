@@ -64,7 +64,7 @@ export function DiarySection({ tripId, tripTitle, destination, initialEntries, i
       {/* Header */}
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-amber-50 flex items-center justify-center">
+          <div className="w-10 h-10 rounded-xl bg-amber-500/10 flex items-center justify-center">
             <BookOpen size={18} className="text-amber-500" />
           </div>
           <div>
@@ -329,7 +329,7 @@ function EntryCard({
       {(placeName || entry.day_id) && (
         <div className="flex items-center gap-2 px-4 pt-3 pb-1">
           {placeName && (
-            <span className="inline-flex items-center gap-1 text-[11px] font-medium text-amber-600 bg-amber-50 px-2 py-0.5 rounded-full">
+            <span className="inline-flex items-center gap-1 text-[11px] font-medium text-amber-600 dark:text-amber-300 bg-amber-500/10 px-2 py-0.5 rounded-full">
               <MapPin size={9} />
               {placeName}
             </span>
