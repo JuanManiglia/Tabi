@@ -1,4 +1,5 @@
 import { getPublicTemplates } from '@/lib/trips/queries'
+import { resolveLocale } from '@/lib/i18n-server'
 import { UseTemplateButton } from './UseTemplateButton'
 import { LandingNav } from '@/components/landing/LandingNav'
 import { LandingFooter } from '@/components/landing/LandingFooter'
@@ -22,11 +23,12 @@ function getDayCount(start: string | null, end: string | null): number | null {
 }
 
 export default async function TemplatesPage() {
+  const locale = resolveLocale()
   const templates = await getPublicTemplates()
 
   return (
     <div className="min-h-screen bg-surface-muted">
-      <LandingNav />
+      <LandingNav locale={locale} />
 
       <main className="max-w-5xl mx-auto px-4 py-10 md:px-8">
         {/* Hero */}
@@ -103,7 +105,7 @@ export default async function TemplatesPage() {
           </div>
         )}
       </main>
-      <LandingFooter />
+      <LandingFooter locale={locale} />
     </div>
   )
 }

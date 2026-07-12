@@ -4,12 +4,57 @@ import { motion } from 'framer-motion'
 import { createClient } from '@/lib/supabase/client'
 import { TabiLogo } from '@/components/brand/TabiLogo'
 import { isNativeApp, openOAuthNative } from '@/lib/capacitor'
+import { type Locale, LOCALE_COOKIE } from '@/lib/i18n'
 
 const HERO_IMAGE = 'https://images.unsplash.com/photo-1476514525535-07fb3b4ae5f1?w=1200&q=80&auto=format&fit=crop'
 
+const T = {
+  es: {
+    heroAlt: 'Landscape de viaje',
+    heroTitle: 'Tu próxima aventura empieza aquí.',
+    heroSub: 'Planifica, organiza y comparte tus viajes en un solo lugar.',
+    tagline: 'Planifica viajes con tu gente.',
+    google: 'Continuar con Google',
+    redirecting: 'Redirigiendo…',
+    errOpen: 'No se pudo abrir el inicio de sesión.',
+    errBrowser: 'No se pudo abrir el navegador para iniciar sesión.',
+    errSignIn: 'No se pudo iniciar sesión. Inténtalo de nuevo.',
+    legalPrefix: 'Al continuar aceptas los',
+    legalTerms: 'Términos de uso',
+    legalAnd: 'y la',
+    legalPrivacy: 'Política de privacidad',
+  },
+  en: {
+    heroAlt: 'Travel landscape',
+    heroTitle: 'Your next adventure starts here.',
+    heroSub: 'Plan, organize and share your trips in one place.',
+    tagline: 'Plan trips with your people.',
+    google: 'Continue with Google',
+    redirecting: 'Redirecting…',
+    errOpen: 'Could not open the sign-in page.',
+    errBrowser: 'Could not open the browser to sign in.',
+    errSignIn: 'Sign-in failed. Please try again.',
+    legalPrefix: 'By continuing you agree to the',
+    legalTerms: 'Terms of Use',
+    legalAnd: 'and the',
+    legalPrivacy: 'Privacy Policy',
+  },
+} as const
+
+// Client component: no server-side resolveLocale(). Cookie del switcher si
+// existe; si no, idioma del navegador. 'es' como fallback en SSR.
+function detectLocale(): Locale {
+  if (typeof document === 'undefined') return 'es'
+  const match = document.cookie.match(new RegExp(`(?:^|;\\s*)${LOCALE_COOKIE}=(es|en)`))
+  if (match) return match[1] as Locale
+  return navigator.language.startsWith('es') ? 'es' : 'en'
+}
+
 export default function LoginPage() {
+  const [locale] = useState<Locale>(detectLocale)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const t = T[locale]
 
   const handleGoogleLogin = async () => {
     setLoading(true)
@@ -30,13 +75,13 @@ export default function LoginPage() {
         },
       })
       if (oauthError || !data?.url) {
-        setError('No se pudo abrir el inicio de sesión.')
+        setError(t.errOpen)
         setLoading(false)
         return
       }
       const opened = await openOAuthNative(data.url)
       if (!opened) {
-        setError('No se pudo abrir el navegador para iniciar sesión.')
+        setError(t.errBrowser)
         setLoading(false)
       }
       return
@@ -47,7 +92,7 @@ export default function LoginPage() {
       options: { redirectTo: `${window.location.origin}/auth/callback` },
     })
     if (webError) {
-      setError('No se pudo iniciar sesión. Inténtalo de nuevo.')
+      setError(t.errSignIn)
       setLoading(false)
     }
   }
@@ -58,17 +103,17 @@ export default function LoginPage() {
       <div className="hidden md:block relative flex-1">
         <img
           src={HERO_IMAGE}
-          alt="Landscape de viaje"
+          alt={t.heroAlt}
           className="absolute inset-0 w-full h-full object-cover"
         />
         {/* Vignette — keep: text sits directly over photo */}
         <div className="absolute inset-0 bg-gradient-to-t from-ink/70 via-ink/20 to-transparent" />
         <div className="absolute bottom-10 left-10 right-10">
           <p className="font-display text-display-sm text-white text-balance leading-snug">
-            Tu próxima aventura empieza aquí.
+            {t.heroTitle}
           </p>
           <p className="mt-2 text-sm text-white/80 max-w-sm">
-            Planifica, organiza y comparte tus viajes en un solo lugar.
+            {t.heroSub}
           </p>
         </div>
       </div>
@@ -90,7 +135,7 @@ export default function LoginPage() {
                 <span className="font-display text-3xl font-bold text-brand-400">.</span>
               </div>
               <p className="text-ink-muted text-sm mt-1">
-                Planifica viajes con tu gente.
+                {t.tagline}
               </p>
             </div>
           </div>
@@ -107,7 +152,7 @@ export default function LoginPage() {
               ) : (
                 <GoogleIcon />
               )}
-              <span>{loading ? 'Redirigiendo…' : 'Continuar con Google'}</span>
+              <span>{loading ? t.redirecting : t.google}</span>
             </button>
 
             {error && (
@@ -122,10 +167,10 @@ export default function LoginPage() {
           </div>
 
           <p className="text-xs text-ink-faint text-center">
-            Al continuar aceptas los{' '}
-            <a href="/terminos" className="underline underline-offset-2 hover:text-ink-muted">Términos de uso</a>{' '}
-            y la{' '}
-            <a href="/privacidad" className="underline underline-offset-2 hover:text-ink-muted">Política de privacidad</a>.
+            {t.legalPrefix}{' '}
+            <a href="/terminos" className="underline underline-offset-2 hover:text-ink-muted">{t.legalTerms}</a>{' '}
+            {t.legalAnd}{' '}
+            <a href="/privacidad" className="underline underline-offset-2 hover:text-ink-muted">{t.legalPrivacy}</a>.
           </p>
         </div>
       </motion.div>

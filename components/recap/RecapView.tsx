@@ -1,6 +1,7 @@
 import { DAY_COLORS } from '@/lib/trips/routes'
 import { type DayWithPlaces } from '@/lib/trips/places'
 import { type TripWithStatus } from '@/lib/trips/queries'
+import { type Locale } from '@/lib/i18n'
 import { RecapTracker } from './RecapTracker'
 
 // Recap público del viaje — página bonita y compartible al terminar: hero,
@@ -11,11 +12,47 @@ const CATEGORY_EMOJI: Record<string, string> = {
   attraction: '🏛️', nature: '🌿', food: '🍜', hotel: '🛏️', transport: '🚉',
   event: '🎫', shopping: '🛍️', nightlife: '🌙', sport: '🏃', wellness: '💆', custom: '📍',
 }
-const CATEGORY_LABEL: Record<string, string> = {
-  attraction: 'atracciones', nature: 'naturaleza', food: 'sitios para comer', hotel: 'hoteles',
-  transport: 'transportes', event: 'eventos', shopping: 'compras', nightlife: 'vida nocturna',
-  sport: 'deporte', wellness: 'bienestar', custom: 'otros',
-}
+
+const T = {
+  es: {
+    kicker: 'Recap del viaje',
+    day: 'Día',
+    day1: 'día', dayN: 'días',
+    place1: 'lugar', placeN: 'lugares',
+    city1: 'ciudad', cityN: 'ciudades',
+    traveled: 'recorridos',
+    route: 'La ruta',
+    routeAria: 'Croquis de la ruta del viaje',
+    moments: 'Momentos',
+    ctaTitle: '¿Tu próxima aventura?',
+    ctaBody: 'Este viaje se planeó con Tabi — itinerarios, mapa, presupuesto y grupo en un solo sitio.',
+    ctaButton: 'Planea tu viaje gratis',
+    categoryLabel: {
+      attraction: 'atracciones', nature: 'naturaleza', food: 'sitios para comer', hotel: 'hoteles',
+      transport: 'transportes', event: 'eventos', shopping: 'compras', nightlife: 'vida nocturna',
+      sport: 'deporte', wellness: 'bienestar', custom: 'otros',
+    } as Record<string, string>,
+  },
+  en: {
+    kicker: 'Trip recap',
+    day: 'Day',
+    day1: 'day', dayN: 'days',
+    place1: 'place', placeN: 'places',
+    city1: 'city', cityN: 'cities',
+    traveled: 'traveled',
+    route: 'The route',
+    routeAria: 'Sketch of the trip route',
+    moments: 'Moments',
+    ctaTitle: 'Your next adventure?',
+    ctaBody: 'This trip was planned with Tabi — itineraries, map, budget and your group in one place.',
+    ctaButton: 'Plan your trip for free',
+    categoryLabel: {
+      attraction: 'attractions', nature: 'nature', food: 'food spots', hotel: 'hotels',
+      transport: 'transport', event: 'events', shopping: 'shopping', nightlife: 'nightlife',
+      sport: 'sports', wellness: 'wellness', custom: 'other',
+    } as Record<string, string>,
+  },
+} as const
 
 function haversineKm(a: { lat: number; lng: number }, b: { lat: number; lng: number }): number {
   const R = 6371, toRad = (d: number) => (d * Math.PI) / 180
@@ -55,10 +92,12 @@ function buildSketch(days: DayWithPlaces[]) {
   return { W, H, lines }
 }
 
-const fmtDate = (iso: string | null, opts: Intl.DateTimeFormatOptions) =>
-  iso ? new Date(iso + 'T00:00:00').toLocaleDateString('es-ES', opts) : null
+const fmtDate = (iso: string | null, dateLocale: string, opts: Intl.DateTimeFormatOptions) =>
+  iso ? new Date(iso + 'T00:00:00').toLocaleDateString(dateLocale, opts) : null
 
-export function RecapView({ trip, itinerary }: { trip: TripWithStatus; itinerary: DayWithPlaces[] }) {
+export function RecapView({ trip, itinerary, locale = 'es' }: { trip: TripWithStatus; itinerary: DayWithPlaces[]; locale?: Locale }) {
+  const t = T[locale]
+  const dateLocale = locale === 'es' ? 'es-ES' : 'en-US'
   const allPlaces = itinerary.flatMap(d => d.places)
   const cities    = trip.destinations.map(d => d.city).filter(Boolean)
 
@@ -79,8 +118,8 @@ export function RecapView({ trip, itinerary }: { trip: TripWithStatus; itinerary
   const sketch = buildSketch(itinerary)
 
   const dateRange = [
-    fmtDate(trip.start_date, { day: 'numeric', month: 'long' }),
-    fmtDate(trip.end_date, { day: 'numeric', month: 'long', year: 'numeric' }),
+    fmtDate(trip.start_date, dateLocale, { day: 'numeric', month: 'long' }),
+    fmtDate(trip.end_date, dateLocale, { day: 'numeric', month: 'long', year: 'numeric' }),
   ].filter(Boolean).join(' — ')
 
   return (
@@ -96,7 +135,7 @@ export function RecapView({ trip, itinerary }: { trip: TripWithStatus; itinerary
         )}
         <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/25 to-black/10" />
         <div className="absolute inset-x-0 bottom-0 max-w-2xl mx-auto px-6 pb-8">
-          <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-white/70">Recap del viaje</p>
+          <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-white/70">{t.kicker}</p>
           <h1 className="font-display text-3xl md:text-4xl font-bold text-white mt-1 leading-tight">{trip.title}</h1>
           <p className="text-sm text-white/80 mt-1.5">
             {[cities.join(' · '), dateRange].filter(Boolean).join('  ·  ')}
@@ -108,17 +147,17 @@ export function RecapView({ trip, itinerary }: { trip: TripWithStatus; itinerary
 
         {/* ── Stats ───────────────────────────────────────────────────── */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-          <RecapStat value={String(itinerary.length)} label={itinerary.length === 1 ? 'día' : 'días'} />
-          <RecapStat value={String(allPlaces.length)} label={allPlaces.length === 1 ? 'lugar' : 'lugares'} />
-          <RecapStat value={String(Math.max(cities.length, 1))} label={cities.length === 1 ? 'ciudad' : 'ciudades'} />
-          <RecapStat value={totalKm >= 1 ? `${Math.round(totalKm)} km` : '—'} label="recorridos" />
+          <RecapStat value={String(itinerary.length)} label={itinerary.length === 1 ? t.day1 : t.dayN} />
+          <RecapStat value={String(allPlaces.length)} label={allPlaces.length === 1 ? t.place1 : t.placeN} />
+          <RecapStat value={String(Math.max(cities.length, 1))} label={cities.length === 1 ? t.city1 : t.cityN} />
+          <RecapStat value={totalKm >= 1 ? `${Math.round(totalKm)} km` : '—'} label={t.traveled} />
         </div>
 
         {topCats.length > 0 && (
           <div className="flex flex-wrap gap-2 justify-center">
             {topCats.map(([cat, n]) => (
               <span key={cat} className="inline-flex items-center gap-1.5 text-[12.5px] font-medium text-ink-muted bg-surface border border-ink/[0.06] rounded-full px-3.5 py-1.5">
-                {CATEGORY_EMOJI[cat] ?? '📍'} {n} {CATEGORY_LABEL[cat] ?? cat}
+                {CATEGORY_EMOJI[cat] ?? '📍'} {n} {t.categoryLabel[cat] ?? cat}
               </span>
             ))}
           </div>
@@ -127,8 +166,8 @@ export function RecapView({ trip, itinerary }: { trip: TripWithStatus; itinerary
         {/* ── Croquis de la ruta ──────────────────────────────────────── */}
         {sketch && (
           <div className="bg-surface rounded-3xl border border-ink/[0.06] shadow-card p-5">
-            <p className="text-[11px] font-bold uppercase tracking-widest text-ink-faint mb-3">La ruta</p>
-            <svg viewBox={`0 0 ${sketch.W} ${sketch.H}`} className="w-full h-auto" role="img" aria-label="Croquis de la ruta del viaje">
+            <p className="text-[11px] font-bold uppercase tracking-widest text-ink-faint mb-3">{t.route}</p>
+            <svg viewBox={`0 0 ${sketch.W} ${sketch.H}`} className="w-full h-auto" role="img" aria-label={t.routeAria}>
               {sketch.lines.map((line, i) => (
                 <g key={i}>
                   {line.pts.length > 1 && (
@@ -152,7 +191,7 @@ export function RecapView({ trip, itinerary }: { trip: TripWithStatus; itinerary
               {itinerary.map((d, i) => (
                 <span key={d.id} className="inline-flex items-center gap-1.5 text-[10.5px] text-ink-faint">
                   <span className="w-2 h-2 rounded-full" style={{ background: DAY_COLORS[i % DAY_COLORS.length] }} />
-                  Día {d.day_number}
+                  {t.day} {d.day_number}
                 </span>
               ))}
             </div>
@@ -169,8 +208,8 @@ export function RecapView({ trip, itinerary }: { trip: TripWithStatus; itinerary
                 <div className="h-[3px]" style={{ background: color }} />
                 <div className="p-5">
                   <p className="text-sm font-bold text-ink capitalize">
-                    Día {day.day_number}
-                    {day.date && <span className="font-normal text-ink-faint"> · {fmtDate(day.date, { weekday: 'long', day: 'numeric', month: 'long' })}</span>}
+                    {t.day} {day.day_number}
+                    {day.date && <span className="font-normal text-ink-faint"> · {fmtDate(day.date, dateLocale, { weekday: 'long', day: 'numeric', month: 'long' })}</span>}
                     {day.title && <span className="font-normal italic text-ink-muted"> — {day.title}</span>}
                   </p>
                   <div className="flex flex-wrap gap-1.5 mt-3">
@@ -189,7 +228,7 @@ export function RecapView({ trip, itinerary }: { trip: TripWithStatus; itinerary
         {/* ── Fotos ───────────────────────────────────────────────────── */}
         {photos.length >= 3 && (
           <div>
-            <p className="text-[11px] font-bold uppercase tracking-widest text-ink-faint mb-3">Momentos</p>
+            <p className="text-[11px] font-bold uppercase tracking-widest text-ink-faint mb-3">{t.moments}</p>
             <div className="grid grid-cols-3 gap-2">
               {photos.map(p => (
                 // eslint-disable-next-line @next/next/no-img-element
@@ -207,13 +246,13 @@ export function RecapView({ trip, itinerary }: { trip: TripWithStatus; itinerary
 
         {/* ── CTA ─────────────────────────────────────────────────────── */}
         <div className="text-center py-6 border-t border-ink/[0.06]">
-          <p className="font-display text-lg font-semibold text-ink">¿Tu próxima aventura?</p>
-          <p className="text-sm text-ink-muted mt-1">Este viaje se planeó con Tabi — itinerarios, mapa, presupuesto y grupo en un solo sitio.</p>
+          <p className="font-display text-lg font-semibold text-ink">{t.ctaTitle}</p>
+          <p className="text-sm text-ink-muted mt-1">{t.ctaBody}</p>
           <a
             href="/"
             className="inline-flex items-center justify-center mt-4 px-6 py-3 rounded-full bg-brand-400 text-white text-sm font-semibold hover:bg-brand-500 transition-colors shadow-floating"
           >
-            Planea tu viaje gratis
+            {t.ctaButton}
           </a>
         </div>
       </div>

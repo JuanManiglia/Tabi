@@ -48,7 +48,7 @@ Notas de implementación:
 
 | # | Mejora | Esfuerzo | Notas |
 |---|--------|----------|-------|
-| 12 | **i18n inglés** (next-intl) | 2-3 d | Decidir pronto: cuanto más código, más caro migrar |
+| 12 | **i18n inglés** — v1 pragmática sin dependencias (cookie + Accept-Language, diccionarios `{es,en}` por componente, switcher ES/EN): landing, login, recap y chrome de plantillas. Interior de la app sigue en español hasta demanda real | 2-3 d | ✅ Hecho (superficies públicas) |
 | 13 | **SEO en plantillas públicas** — SSG por plantilla, metadata rica, contador "copiado X veces", likes | 2-3 d | El motor de crecimiento real de Wanderlog |
 | 14 | **Analytics** — cliente propio sobre la API de PostHog (sin posthog-js, ~1KB, sendBeacon): pageviews + 12 eventos de features. No-op sin `NEXT_PUBLIC_POSTHOG_KEY`. Pendiente: Sentry (error tracking) | 0.5 d | ✅ Hecho (falta crear cuenta PostHog + env var) |
 | 15 | **Web push** desde el SW existente ("check-in mañana", "tu vuelo sale en 3h") | 2 d | Hoy solo hay notificaciones locales nativas |
