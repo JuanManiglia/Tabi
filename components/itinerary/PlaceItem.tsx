@@ -2,7 +2,7 @@
 import { useState, useRef, useEffect } from 'react'
 import { useSortable } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
-import { GripVertical, Trash2, Clock, Check } from 'lucide-react'
+import { AlertTriangle, GripVertical, Trash2, Clock, Check } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { type Place } from '@/lib/trips/places'
@@ -20,6 +20,8 @@ interface PlaceItemProps {
   onFocus?: (place: Place) => void
   onDelete?: (placeId: string) => void
   onExpenseChange?: (placeId: string, cost: number | null, isShared: boolean, splitCount: number) => void
+  /** true cuando el sitio suele estar cerrado el día en que está planificado */
+  closedWarning?: boolean
 }
 
 const fmtCost = (n: number) =>
@@ -32,7 +34,7 @@ const fmtDuration = (min: number) =>
 
 export function PlaceItem({
   place, tripId, overlay, orderNumber, dayColor,
-  onFocus, onDelete, onExpenseChange,
+  onFocus, onDelete, onExpenseChange, closedWarning,
 }: PlaceItemProps) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: place.id })
 
@@ -243,6 +245,17 @@ export function PlaceItem({
               </button>
             )}
           </div>
+
+          {/* Aviso de horario: cerrado el día planificado (según Google) */}
+          {!overlay && closedWarning && (
+            <span
+              className="inline-flex w-fit items-center gap-1 text-[10.5px] font-semibold px-2 py-0.5 rounded-full bg-amber-50 dark:bg-amber-500/10 text-amber-600 dark:text-amber-400"
+              title="Según los horarios de Google, este sitio no abre el día en que lo tienes planificado. Verifica antes de ir."
+            >
+              <AlertTriangle size={10} strokeWidth={2.5} />
+              Suele cerrar este día
+            </span>
+          )}
 
           {/* Duration (start time shows as a pill on the photo / header) */}
           {durLabel && (

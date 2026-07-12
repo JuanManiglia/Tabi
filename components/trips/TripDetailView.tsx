@@ -382,6 +382,41 @@ function ItineraryTab({ trip, itinerary, items, setItems, onExpenseChange, accom
     setSegmentTransit(prev => ({ ...prev, ...steps }))
   }, [])
 
+  // Conflictos de horario: lugares que suelen estar CERRADOS el día en que los
+  // tienes planificados. Horarios vía caché compartida (place_hours) — solo se
+  // consulta Google la primera vez que alguien planifica ese sitio.
+  const [closedPlaceIds, setClosedPlaceIds] = useState<Set<string>>(new Set())
+  useEffect(() => {
+    const today = new Date(); today.setHours(0, 0, 0, 0)
+    const targets: Array<{ id: string; gpid: string; weekday: number }> = []
+    for (const day of itinerary) {
+      if (!day.date) continue
+      const d = new Date(day.date + 'T00:00:00')
+      if (d < today) continue
+      for (const p of items[day.id] ?? []) {
+        if (p.google_place_id) targets.push({ id: p.id, gpid: p.google_place_id, weekday: d.getDay() })
+      }
+    }
+    if (targets.length === 0) return
+    let alive = true
+    Promise.all([
+      import('@/app/actions/placeHours'),
+      import('@/lib/trips/conflicts'),
+    ]).then(([{ getOpeningHours }, { isClosedOnWeekday }]) =>
+      getOpeningHours(Array.from(new Set(targets.map(t => t.gpid)))).then(hours => {
+        if (!alive) return
+        const closed = new Set<string>()
+        for (const t of targets) {
+          if (isClosedOnWeekday(hours[t.gpid], t.weekday)) closed.add(t.id)
+        }
+        setClosedPlaceIds(closed)
+      }),
+    ).catch(() => { /* best-effort: sin datos no hay avisos */ })
+    return () => { alive = false }
+  // Snapshot al montar: los horarios no cambian durante la sesión.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [trip.id])
+
   const daysForMap = useMemo<DayWithPlaces[]>(
     () => itinerary.map(d => ({ ...d, places: items[d.id] ?? [] })),
     [itinerary, items],
@@ -446,6 +481,7 @@ function ItineraryTab({ trip, itinerary, items, setItems, onExpenseChange, accom
           accommodations={accommodations}
           wishlistPlaces={wishlistPlaces}
           flights={flights}
+          closedPlaceIds={closedPlaceIds}
         />
       </div>
 

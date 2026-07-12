@@ -1,0 +1,78 @@
+'use server'
+import { createClient } from '@/lib/supabase/server'
+import { createMemo } from '@/lib/cache/serverMemo'
+import { enforceQuota } from '@/lib/subscriptions/server'
+import { type OpeningPeriod } from '@/lib/trips/conflicts'
+
+// Horarios de apertura con caché en 3 niveles: memo en proceso (24h) →
+// tabla compartida place_hours (30 días, global) → Google Places New.
+// Cada consulta real a Google pasa por la cuota del usuario.
+
+const MAPS_KEY  = process.env.GOOGLE_MAPS_SERVER_KEY || process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY!
+const TTL_DAYS  = 30
+const MAX_BATCH = 60
+
+export type PlaceHours = { periods?: OpeningPeriod[]; weekdayDescriptions?: string[] } | null
+
+const hoursMemo = createMemo<PlaceHours>(24 * 60 * 60 * 1000)
+
+export async function getOpeningHours(placeIds: string[]): Promise<Record<string, PlaceHours>> {
+  const ids = Array.from(new Set(placeIds.filter(Boolean))).slice(0, MAX_BATCH)
+  const out: Record<string, PlaceHours> = {}
+  if (ids.length === 0) return out
+
+  const missing: string[] = []
+  for (const id of ids) {
+    const m = hoursMemo.get(id)
+    if (m !== undefined) out[id] = m
+    else missing.push(id)
+  }
+  if (missing.length === 0) return out
+
+  const supabase = await createClient()
+  const sb = supabase as any
+
+  // L2: caché compartida en Postgres (falla suave pre-migración → todo a fetch).
+  const cutoff = Date.now() - TTL_DAYS * 86_400_000
+  const toFetch = new Set(missing)
+  try {
+    const { data: rows } = await sb
+      .from('place_hours')
+      .select('place_id, hours, fetched_at')
+      .in('place_id', missing)
+    for (const r of (rows ?? []) as Array<{ place_id: string; hours: PlaceHours; fetched_at: string }>) {
+      if (new Date(r.fetched_at).getTime() >= cutoff) {
+        out[r.place_id] = r.hours
+        hoursMemo.set(r.place_id, r.hours)
+        toFetch.delete(r.place_id)
+      }
+    }
+  } catch { /* tabla ausente — seguimos con fetch directo, sin persistir */ }
+
+  await Promise.all(Array.from(toFetch).map(async id => {
+    if (!(await enforceQuota('maps', 1))) return
+    try {
+      const res = await fetch(`https://places.googleapis.com/v1/places/${encodeURIComponent(id)}`, {
+        headers: { 'X-Goog-Api-Key': MAPS_KEY, 'X-Goog-FieldMask': 'regularOpeningHours' },
+        cache: 'no-store',
+      })
+      if (!res.ok) return // id inválido o error transitorio — no se cachea
+      const data = await res.json()
+      // Sin regularOpeningHours = el sitio no publica horarios: respuesta
+      // válida que SÍ se cachea (evita re-facturar la misma pregunta).
+      const hours: PlaceHours = data?.regularOpeningHours
+        ? {
+            periods:             data.regularOpeningHours.periods ?? [],
+            weekdayDescriptions: data.regularOpeningHours.weekdayDescriptions ?? [],
+          }
+        : null
+      out[id] = hours
+      hoursMemo.set(id, hours)
+      try {
+        await sb.from('place_hours').upsert({ place_id: id, hours, fetched_at: new Date().toISOString() })
+      } catch { /* caché compartida best-effort */ }
+    } catch { /* best-effort */ }
+  }))
+
+  return out
+}

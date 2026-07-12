@@ -61,9 +61,11 @@ interface Props {
   accommodations?: Accommodation[]
   wishlistPlaces?: Place[]
   flights?: Flight[]
+  /** Lugares que suelen estar cerrados el día en que están planificados. */
+  closedPlaceIds?: Set<string>
 }
 
-export function ItineraryBoard({ days, tripId, tripTitle, destination, items, setItems, segmentModes, segmentDurations, segmentTransit, onSegmentModeChange, onPlaceFocus, onExpenseChange, accommodations, wishlistPlaces, flights }: Props) {
+export function ItineraryBoard({ days, tripId, tripTitle, destination, items, setItems, segmentModes, segmentDurations, segmentTransit, onSegmentModeChange, onPlaceFocus, onExpenseChange, accommodations, wishlistPlaces, flights, closedPlaceIds }: Props) {
   const handlePlaceDeleted = useCallback((dayId: string, placeId: string) => {
     setItems(prev => ({ ...prev, [dayId]: (prev[dayId] ?? []).filter(p => p.id !== placeId) }))
   }, [setItems])
@@ -246,6 +248,7 @@ export function ItineraryBoard({ days, tripId, tripTitle, destination, items, se
             wishlistPlaces={wishlistPlaces}
             flights={flights}
             allTripPlaces={allTripPlaceNames}
+            closedPlaceIds={closedPlaceIds}
           />
           </div>
         ))}

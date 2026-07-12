@@ -2,7 +2,7 @@
 import { Fragment, useState, useRef, useEffect } from 'react'
 import { useDroppable } from '@dnd-kit/core'
 import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable'
-import { BedDouble, ChevronDown, Map as MapIcon, Route, Undo2, Plane, TrainFront, Bus, ArrowRight, Utensils } from 'lucide-react'
+import { AlertTriangle, BedDouble, ChevronDown, Map as MapIcon, Route, Undo2, Plane, TrainFront, Bus, ArrowRight, Utensils } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { type DayWithPlaces, type Place, type PlaceCategory } from '@/lib/trips/places'
@@ -42,13 +42,14 @@ interface Props {
   wishlistPlaces?: import('@/lib/trips/places').Place[]
   flights?: Flight[]
   allTripPlaces?: string[]
+  closedPlaceIds?: Set<string>
 }
 
 export function DayColumn({
   day, dayIndex, places, tripId, tripTitle, destination,
   segmentModes, segmentDurations, segmentTransit,
   onPlaceAdded, onPlaceDeleted, onSegmentModeChange, onOptimizeDay, onUndoOptimize, canUndoOptimize, onPlaceFocus, onExpenseChange,
-  accommodations, wishlistPlaces, flights, allTripPlaces,
+  accommodations, wishlistPlaces, flights, allTripPlaces, closedPlaceIds,
 }: Props) {
   const dayColor   = DAY_COLORS[dayIndex % DAY_COLORS.length]
   const [collapsed, setCollapsed] = useState(false)
@@ -78,6 +79,7 @@ export function DayColumn({
   const hasDuration    = places.some(p => p.duration_min != null)
   const optimizable    = places.filter(p => p.lat != null && p.lng != null).length >= 3
   const gmapsUrl       = gmapsDayUrl(places)
+  const closedCount    = closedPlaceIds ? places.filter(p => closedPlaceIds.has(p.id)).length : 0
 
   const fmtDur = (min: number) =>
     min >= 60
@@ -157,6 +159,18 @@ export function DayColumn({
                 lat={weatherAnchor?.lat ?? null}
                 lng={weatherAnchor?.lng ?? null}
               />
+              {closedCount > 0 && (
+                <>
+                  <span className="text-ink-faint/30">·</span>
+                  <span
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-600 dark:text-amber-400"
+                    title={`${closedCount} ${closedCount === 1 ? 'lugar suele estar cerrado' : 'lugares suelen estar cerrados'} este día`}
+                  >
+                    <AlertTriangle size={11} />
+                    {closedCount === 1 ? '1 cierre' : `${closedCount} cierres`}
+                  </span>
+                </>
+              )}
               <DayTitleEditor dayId={day.id} tripId={tripId} initialTitle={day.title} dayColor={dayColor} />
             </div>
           </div>
@@ -312,6 +326,7 @@ export function DayColumn({
                       onFocus={onPlaceFocus}
                       onDelete={placeId => onPlaceDeleted(day.id, placeId)}
                       onExpenseChange={onExpenseChange}
+                      closedWarning={closedPlaceIds?.has(place.id)}
                     />
                   </Fragment>
                 )

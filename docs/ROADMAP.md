@@ -39,7 +39,7 @@ Notas de implementación:
 
 | # | Mejora | Esfuerzo | Notas |
 |---|--------|----------|-------|
-| 8 | **Detección de conflictos de horario** — "⚠️ este museo cierra los martes" + días sobrecargados | 2-3 d | Usa opening hours ya cacheados de Places |
+| 8 | **Detección de conflictos de horario** — chip "Suele cerrar este día" en el lugar + contador en la cabecera del día. Horarios en caché compartida `place_hours` (30d, migración 027). Pendiente: días sobrecargados | 2-3 d | ✅ Hecho (1 consulta por sitio, global) |
 | 9 | **Modo "Hoy"** — compañero en ruta: siguiente parada, ETA, clima ahora, marcar visitado (+XP) | 4-5 d | Sinergia con gamificación y photo spots |
 | 10 | **Votaciones y comentarios** por lugar (👍/👎 en wishlist + hilos cortos) | 3 d | Tablas `place_votes` + `place_comments`; Wanderlog no tiene polls |
 | 11 | **Recap compartible del viaje** — página pública con ruta, stats, fotos, badges + OG image | 3-4 d | Loop de crecimiento orgánico |
