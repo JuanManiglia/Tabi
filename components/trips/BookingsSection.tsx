@@ -5,6 +5,7 @@ import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { useCurrency, currencySymbol } from '@/lib/context/CurrencyContext'
 import { getTripBookings, createTripBooking, deleteTripBooking, type BookingKind, type TripBooking } from '@/app/actions/bookings'
+import { track } from '@/lib/analytics'
 import { AttachmentList } from './AttachmentList'
 
 // Reservas del viaje sobre la tabla trip_bookings, repartidas en dos sitios:
@@ -71,6 +72,7 @@ export function BookingsSection({ tripId, mode = 'general' }: { tripId: string; 
     setSaving(false)
     if (!created) { toast.error('No se pudo guardar. ¿Está aplicada la migración 026?'); return }
     setBookings(prev => [...prev, created].sort((a, b) => (a.booking_date ?? '9999') < (b.booking_date ?? '9999') ? -1 : 1))
+    track('booking_created', { kind })
     setAdding(false)
     setTitle(''); setDate(''); setTime(''); setEndDate(''); setLocation(''); setConfirmationNo(''); setCost('')
     toast.success('Reserva añadida')

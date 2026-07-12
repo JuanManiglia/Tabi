@@ -10,6 +10,7 @@ import { type PlaceMap } from '@/components/itinerary/ItineraryBoard'
 import { CATEGORY_CONFIG } from '@/components/itinerary/categoryConfig'
 import { DAY_COLORS } from '@/lib/trips/routes'
 import { getDayForecast, weatherMeta, type DayForecast } from '@/lib/weather/forecast'
+import { track } from '@/lib/analytics'
 
 // Modo Hoy — compañero de viaje mientras el viaje está EN CURSO: siguiente
 // parada con distancia a pie desde el GPS, clima de hoy, transporte y hotel
@@ -93,6 +94,7 @@ export function TodaySection({ trip, itinerary, items, accommodations, flights, 
     )
   }
   useEffect(() => { locate() }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { track('today_opened') }, [])
 
   const distanceKm = pos && nextStop && nextStop.lat != null && nextStop.lng != null
     ? haversineKm(pos, { lat: nextStop.lat, lng: nextStop.lng })
@@ -257,6 +259,7 @@ export function TodaySection({ trip, itinerary, items, accommodations, flights, 
                   href={navUrl(nextStop)!}
                   target="_blank"
                   rel="noopener noreferrer"
+                  onClick={() => track('today_navigate')}
                   className="flex-1 flex items-center justify-center gap-2 py-2.5 rounded-xl bg-brand-400 text-white text-sm font-semibold hover:bg-brand-500 transition-colors"
                 >
                   <Navigation size={15} />

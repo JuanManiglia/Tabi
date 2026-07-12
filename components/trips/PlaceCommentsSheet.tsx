@@ -5,6 +5,7 @@ import { AnimatePresence, motion } from 'framer-motion'
 import { Loader2, Send, Trash2, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { getPlaceComments, addPlaceComment, deletePlaceComment, type PlaceComment } from '@/app/actions/social'
+import { track } from '@/lib/analytics'
 
 // Hilo corto de comentarios de un lugar (bottom sheet, patrón de la casa).
 
@@ -53,6 +54,7 @@ export function PlaceCommentsSheet({ open, placeId, tripId, placeTitle, onClose,
     const created = await addPlaceComment(placeId, tripId, value)
     setSending(false)
     if (!created) { toast.error('No se pudo comentar. ¿Está aplicada la migración 028?'); return }
+    track('place_commented')
     setText('')
     setComments(prev => {
       const next = [...prev, created]

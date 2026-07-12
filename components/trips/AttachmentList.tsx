@@ -7,6 +7,7 @@ import {
   listTripAttachments, registerTripAttachment, deleteTripAttachment,
   type AttachmentParent, type TripAttachment,
 } from '@/app/actions/attachments'
+import { track } from '@/lib/analytics'
 
 // Adjuntos de una reserva (billete, PDF de entrada, confirmación). El archivo
 // sube directo del navegador a Storage (bucket privado, RLS por viaje) y se
@@ -72,6 +73,7 @@ export function AttachmentList({ tripId, parentType, parentId }: {
         throw new Error('register-failed')
       }
       setAttachments(prev => [...prev, row])
+      track('attachment_uploaded', { parent: parentType, mime: file.type || 'unknown' })
       toast.success('Adjunto guardado')
     } catch {
       toast.error('No se pudo adjuntar. ¿Está aplicada la migración 025?')

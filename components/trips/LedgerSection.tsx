@@ -9,6 +9,7 @@ import {
   type TripLedger, type LedgerMember,
 } from '@/app/actions/expenses'
 import { computeNets, simplifyDebts, type Transfer } from '@/lib/trips/ledgerMath'
+import { track } from '@/lib/analytics'
 
 // Saldos del grupo (estilo Splitwise): quién pagó qué → neto por persona →
 // transferencias sugeridas → "marcar pagado" (liquidación). Se calcula todo en
@@ -114,6 +115,7 @@ export function LedgerSection({ tripId }: { tripId: string }) {
     setBusy(false)
     if (!ok) { toast.error('No se pudo guardar el gasto'); return }
     setAdding(false)
+    track('ledger_expense_added', { participants: participants.size })
     toast.success('Gasto registrado')
     reload()
   }
@@ -123,6 +125,7 @@ export function LedgerSection({ tripId }: { tripId: string }) {
     const { ok } = await addTripSettlement({ tripId, fromUser: t.from, toUser: t.to, amount: t.amount })
     setBusy(false)
     if (!ok) { toast.error('No se pudo registrar el pago'); return }
+    track('ledger_settled')
     toast.success('Pago registrado')
     reload()
   }

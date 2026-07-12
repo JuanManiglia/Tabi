@@ -1,6 +1,7 @@
 import { DAY_COLORS } from '@/lib/trips/routes'
 import { type DayWithPlaces } from '@/lib/trips/places'
 import { type TripWithStatus } from '@/lib/trips/queries'
+import { RecapTracker } from './RecapTracker'
 
 // Recap público del viaje — página bonita y compartible al terminar: hero,
 // stats, croquis SVG de la ruta (gratis, sin mapa de pago), highlights día a
@@ -84,6 +85,7 @@ export function RecapView({ trip, itinerary }: { trip: TripWithStatus; itinerary
 
   return (
     <div className="min-h-screen bg-canvas">
+      <RecapTracker />
       {/* ── Hero ─────────────────────────────────────────────────────── */}
       <div className="relative h-[300px] md:h-[380px] overflow-hidden">
         {trip.cover_url ? (

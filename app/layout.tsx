@@ -4,6 +4,7 @@ import { Toaster } from 'sonner'
 import { PwaRegister } from '@/components/PwaRegister'
 import { CapacitorBoot } from '@/components/CapacitorBoot'
 import { NativeIntro } from '@/components/NativeIntro'
+import { AnalyticsProvider } from '@/components/AnalyticsProvider'
 import './globals.css'
 
 const inter = Inter({
@@ -60,6 +61,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <CapacitorBoot />
         <NativeIntro />
         <PwaRegister />
+        <AnalyticsProvider />
         {children}
         <Toaster
           position="bottom-right"

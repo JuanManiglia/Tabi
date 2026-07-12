@@ -19,6 +19,7 @@ import { HotelPinnedItem } from './HotelPinnedItem'
 import { DayWeatherBadge } from './DayWeatherBadge'
 import { NearbyFoodSheet } from '@/components/map/NearbyFoodSheet'
 import { useCurrency, currencySymbol } from '@/lib/context/CurrencyContext'
+import { track } from '@/lib/analytics'
 
 interface Props {
   day: DayWithPlaces
@@ -178,7 +179,7 @@ export function DayColumn({
           <div className="flex items-center gap-1 flex-shrink-0">
             {gmapsUrl && (
               <button
-                onClick={e => { e.stopPropagation(); window.open(gmapsUrl, '_blank', 'noopener,noreferrer') }}
+                onClick={e => { e.stopPropagation(); track('gmaps_day_opened'); window.open(gmapsUrl, '_blank', 'noopener,noreferrer') }}
                 title="Abrir la ruta del día en Google Maps"
                 className="p-1.5 rounded-lg text-ink-faint hover:text-ink hover:bg-surface-subtle transition-colors"
               >

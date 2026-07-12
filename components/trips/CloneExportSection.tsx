@@ -4,6 +4,7 @@ import { CalendarPlus, Copy, Download, Layers, Printer } from 'lucide-react'
 import { toast } from 'sonner'
 import { cloneTrip, exportTripData, toggleIsTemplate, updateTemplateDescription } from '@/app/actions/trips'
 import { buildTripIcs } from '@/lib/trips/ics'
+import { track } from '@/lib/analytics'
 
 interface Props {
   tripId: string
@@ -42,6 +43,7 @@ export function CloneExportSection({ tripId, isTemplate, isPublic, templateDescr
         a.download = `tabi-${data.trip.title.toLowerCase().replace(/\s+/g, '-')}.json`
         a.click()
         URL.revokeObjectURL(url)
+        track('trip_exported', { format: 'json' })
         toast.success('Viaje exportado')
       } catch (e: any) {
         toast.error(e?.message ?? 'Error al exportar')
@@ -60,6 +62,7 @@ export function CloneExportSection({ tripId, isTemplate, isPublic, templateDescr
         a.download = `tabi-${data.trip.title.toLowerCase().replace(/\s+/g, '-')}.ics`
         a.click()
         URL.revokeObjectURL(url)
+        track('trip_exported', { format: 'ics' })
         toast.success('Calendario exportado · impórtalo en Google Calendar o Apple Calendar')
       } catch (e: any) {
         toast.error(e?.message ?? 'Error al exportar el calendario')
@@ -163,7 +166,7 @@ export function CloneExportSection({ tripId, isTemplate, isPublic, templateDescr
           <p className="text-xs text-ink-muted mt-0.5">Versión limpia del itinerario para llevar en papel o como PDF.</p>
         </div>
         <button
-          onClick={() => window.open(`/trips/${tripId}/print`, '_blank', 'noopener,noreferrer')}
+          onClick={() => { track('trip_exported', { format: 'print' }); window.open(`/trips/${tripId}/print`, '_blank', 'noopener,noreferrer') }}
           className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl border border-ink/[0.12] text-ink hover:bg-surface-subtle transition-colors shrink-0"
         >
           <Printer size={13} />

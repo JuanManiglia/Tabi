@@ -50,7 +50,7 @@ Notas de implementación:
 |---|--------|----------|-------|
 | 12 | **i18n inglés** (next-intl) | 2-3 d | Decidir pronto: cuanto más código, más caro migrar |
 | 13 | **SEO en plantillas públicas** — SSG por plantilla, metadata rica, contador "copiado X veces", likes | 2-3 d | El motor de crecimiento real de Wanderlog |
-| 14 | **Analytics + error tracking** (PostHog + Sentry, free tiers) | 0.5 d | Hacer antes de decidir prioridades futuras |
+| 14 | **Analytics** — cliente propio sobre la API de PostHog (sin posthog-js, ~1KB, sendBeacon): pageviews + 12 eventos de features. No-op sin `NEXT_PUBLIC_POSTHOG_KEY`. Pendiente: Sentry (error tracking) | 0.5 d | ✅ Hecho (falta crear cuenta PostHog + env var) |
 | 15 | **Web push** desde el SW existente ("check-in mañana", "tu vuelo sale en 3h") | 2 d | Hoy solo hay notificaciones locales nativas |
 | 16 | **Rendimiento del mapa** — `MapPanel.tsx` (1.474 líneas) monta un `DayRouteLayer` por día a la vez → calcular solo el día visible y partir el componente | 1-2 d | Reduce coste y latencia |
 | 17 | **Stripe checkout** | — | Solo cuando ~10+ early adopters pidan Pro (criterio ya fijado) |

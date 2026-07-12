@@ -7,6 +7,7 @@ import {
   getChecklist, addChecklistItem, toggleChecklistItem, deleteChecklistItem, generatePackingList,
   type ChecklistItem,
 } from '@/app/actions/checklist'
+import { track } from '@/lib/analytics'
 
 // Checklist de equipaje dentro de "Antes de viajar". La IA la rellena según
 // destino, fechas y clima típico; el usuario añade/marca/borra a mano.
@@ -57,6 +58,7 @@ export function PackingSection({ tripId, destination, startDate, endDate }: {
       const res = await generatePackingList({ tripId, destination, startDate, endDate })
       if (!res) { toast.error('La lista con IA es una función Pro'); return }
       if (res.added === 0) { toast('Nada nuevo que añadir'); return }
+      track('packing_generated', { added: res.added })
       toast.success(`${res.added} cosas añadidas a tu equipaje`)
       reload()
     } catch {

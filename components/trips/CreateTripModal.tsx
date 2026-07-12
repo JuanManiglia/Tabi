@@ -11,6 +11,7 @@ import { cn } from '@/lib/utils'
 import { searchUnsplashCovers, type UnsplashPhoto } from '@/app/actions/unsplash'
 import { createTripAction } from '@/app/actions/trips'
 import { buildItineraryWithAI } from '@/app/actions/assistant'
+import { track } from '@/lib/analytics'
 import { type ItineraryPace } from '@/app/actions/ai'
 
 interface Props {
@@ -128,6 +129,7 @@ export default function CreateTripModal({ open, onClose }: Props) {
         coverUrl:          selectedPhoto?.url ?? null,
         coverAttribution:  selectedPhoto ? `${selectedPhoto.attribution.name} on Unsplash` : null,
       })
+      track('trip_created', { with_ai: aiEnabled, days: duration, destinations: destinations.length })
 
       if (aiEnabled && destinations.length > 0) {
         setBuildingMsg('Armando tu itinerario con IA…')
@@ -137,6 +139,7 @@ export default function CreateTripModal({ open, onClose }: Props) {
             destination: destinations.join(', '),
             pace, interests, withKids,
           })
+          track('ai_itinerary_built', { added, located })
           if (added > 0 && located === 0) {
             // Geocoding down — places exist but have no pins. Surface it instead
             // of failing silently; the trip view self-heals on next open.
