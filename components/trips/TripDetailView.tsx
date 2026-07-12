@@ -65,6 +65,38 @@ export function TripDetailView({ trip, itinerary, initialStays, initialWishlist,
     if (h && TRIP_SECTIONS.some(s => s.id === h)) setActiveSection(h as TripSection)
   }, [])
 
+  // Self-heal: places saved while geocoding was down have no coords (no pins,
+  // no routes, no weather). Retry once per trip every 2h — short enough that
+  // re-enabling the API repairs old trips on the next open, long enough not to
+  // burn quota hammering a still-broken config.
+  useEffect(() => {
+    const missing = itinerary.some(d => d.places.some(p => p.lat == null))
+    if (!missing) return
+    const guardKey = `tabi:coordfix:${trip.id}`
+    try {
+      const last = Number(window.localStorage.getItem(guardKey) ?? 0)
+      if (Date.now() - last < 2 * 60 * 60 * 1000) return
+      window.localStorage.setItem(guardKey, String(Date.now()))
+    } catch { /* storage unavailable — still attempt the fix */ }
+
+    import('@/app/actions/places').then(({ backfillPlaceCoords }) =>
+      backfillPlaceCoords(trip.id)
+    ).then(({ fixed }) => {
+      if (!fixed.length) return
+      setItems(prev => {
+        const next: PlaceMap = {}
+        for (const [dayId, arr] of Object.entries(prev)) {
+          next[dayId] = arr.map(p => {
+            const f = fixed.find(x => x.id === p.id)
+            return f ? { ...p, lat: f.lat, lng: f.lng, address: f.address ?? p.address, google_place_id: f.google_place_id ?? p.google_place_id } : p
+          })
+        }
+        return next
+      })
+    }).catch(() => { /* best-effort */ })
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [trip.id])
+
   const handlePlaceFocus = useCallback((place: Place) => {
     if (!place.lat || !place.lng) return
     setFocusRequest({ place, key: ++focusKeyRef.current })

@@ -4,7 +4,8 @@ import { createPortal } from 'react-dom'
 import { motion, AnimatePresence } from 'framer-motion'
 import { X, User, Users, ScanLine } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { useCurrency, currencySymbol } from '@/lib/context/CurrencyContext'
+import { useCurrency, currencySymbol, CURRENCIES } from '@/lib/context/CurrencyContext'
+import { getRate, convertAmount } from '@/lib/currency/rates'
 import { scanReceipt } from '@/app/actions/ai'
 import { toast } from 'sonner'
 
@@ -49,6 +50,11 @@ export function ExpenseSheet({
   const [split,     setSplit]     = useState(2)
   const [scanning,  setScanning]  = useState(false)
   const [mounted,   setMounted]   = useState(false)
+  // Expense can be typed in another currency (a ramen in ¥ on a EUR trip);
+  // it converts on save so the budget keeps summing a single currency.
+  const [expCurrency, setExpCurrency] = useState(currency)
+  const [rate,        setRate]        = useState<number | null>(1)
+  const [rateLoading, setRateLoading] = useState(false)
 
   const fileRef  = useRef<HTMLInputElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
@@ -60,11 +66,28 @@ export function ExpenseSheet({
     setAmount(initialCost != null ? String(initialCost) : '')
     setIsShared(initialIsShared)
     setSplit(Math.max(2, initialSplitCount))
+    setExpCurrency(currency)
     setTimeout(() => inputRef.current?.focus(), 120)
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open])
 
-  const cost      = amount.trim() ? parseFloat(amount) : null
+  // Refresh the conversion rate when the expense currency changes. null rate =
+  // no exchange data (offline or unsupported currency) → save unconverted.
+  useEffect(() => {
+    if (!open) return
+    if (expCurrency === currency) { setRate(1); setRateLoading(false); return }
+    let alive = true
+    setRate(null)
+    setRateLoading(true)
+    getRate(expCurrency, currency).then(r => { if (alive) { setRate(r); setRateLoading(false) } })
+    return () => { alive = false }
+  }, [expCurrency, currency, open])
+
+  const raw       = amount.trim() ? parseFloat(amount) : null
+  const foreign   = expCurrency !== currency
+  const converted = raw != null && foreign && rate != null ? convertAmount(raw, rate) : null
+  /** What actually gets saved — always in the trip currency when possible. */
+  const cost      = foreign ? (converted ?? raw) : raw
   const perPerson = cost != null && isShared && split > 1 ? cost / split : null
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -77,7 +100,9 @@ export function ExpenseSheet({
       const result  = await scanReceipt(base64)
       if (result.amount != null) {
         setAmount(String(result.amount))
-        toast.success('Importe detectado')
+        const detected = result.currency?.toUpperCase()
+        if (detected && CURRENCIES.includes(detected)) setExpCurrency(detected)
+        toast.success(detected ? `Importe detectado (${detected})` : 'Importe detectado')
       } else {
         toast.error('No se detectó el importe en el ticket')
       }
@@ -122,8 +147,17 @@ export function ExpenseSheet({
             </div>
 
             {/* Amount input */}
-            <div className="flex items-baseline gap-3 mb-6 px-1">
-              <span className="text-3xl font-bold text-ink-muted">{symbol}</span>
+            <div className="flex items-baseline gap-3 mb-2 px-1">
+              <select
+                value={expCurrency}
+                onChange={e => setExpCurrency(e.target.value)}
+                aria-label="Moneda del gasto"
+                className="text-2xl font-bold text-ink-muted bg-transparent border-none outline-none cursor-pointer appearance-none"
+              >
+                {CURRENCIES.map(c => (
+                  <option key={c} value={c}>{currencySymbol(c)} {c}</option>
+                ))}
+              </select>
               <input
                 ref={inputRef}
                 type="number"
@@ -135,6 +169,24 @@ export function ExpenseSheet({
                 placeholder="0"
                 className="flex-1 text-5xl font-bold text-ink bg-transparent border-none outline-none focus:ring-0 placeholder:text-ink/15 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
               />
+            </div>
+
+            {/* Conversion preview */}
+            <div className="mb-4 px-1 min-h-[18px]">
+              {foreign && raw != null && (
+                converted != null ? (
+                  <p className="text-sm text-ink-muted">
+                    ≈ <span className="font-semibold text-ink">{symbol} {converted.toLocaleString('es-ES')}</span>
+                    <span className="text-ink-faint"> · se guarda en {currency}</span>
+                  </p>
+                ) : rateLoading ? (
+                  <p className="text-sm text-ink-faint">Buscando tipo de cambio…</p>
+                ) : (
+                  <p className="text-sm text-amber-600 dark:text-amber-400">
+                    Sin tipo de cambio {expCurrency}→{currency} — se guardará sin convertir
+                  </p>
+                )
+              )}
             </div>
 
             {/* Personal / Grupal */}

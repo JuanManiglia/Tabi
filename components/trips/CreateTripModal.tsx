@@ -132,12 +132,18 @@ export default function CreateTripModal({ open, onClose }: Props) {
       if (aiEnabled && destinations.length > 0) {
         setBuildingMsg('Armando tu itinerario con IA…')
         try {
-          const { added } = await buildItineraryWithAI({
+          const { added, located } = await buildItineraryWithAI({
             tripId:      id,
             destination: destinations.join(', '),
             pace, interests, withKids,
           })
-          toast.success(added > 0 ? `¡Viaje creado con ${added} lugares! ✈️` : '¡Viaje creado! ✈️')
+          if (added > 0 && located === 0) {
+            // Geocoding down — places exist but have no pins. Surface it instead
+            // of failing silently; the trip view self-heals on next open.
+            toast.warning(`Viaje creado con ${added} lugares, pero no se pudieron ubicar en el mapa. Se reintentará automáticamente al abrir el viaje.`)
+          } else {
+            toast.success(added > 0 ? `¡Viaje creado con ${added} lugares! ✈️` : '¡Viaje creado! ✈️')
+          }
         } catch {
           toast.success('¡Viaje creado! ✈️')
         }

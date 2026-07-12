@@ -22,7 +22,7 @@ con docs de entrada (ESTA/Visit Japan Web).
 |---|--------|----------|-----------|--------|
 | 1 | **Clima por día** en el itinerario (Open-Meteo, sin key). Pronóstico real ≤16 días + clima típico histórico (≈, media 3 años) más allá | 1-2 d | Gratis | ✅ Hecho |
 | 2 | **Export PDF + .ics + "abrir día en Google Maps"**: vista imprimible `/trips/[id]/print`, calendario .ics (días, vuelos, check-ins) y deep link por día | 2-3 d | Gratis | ✅ Hecho |
-| 3 | **Conversión de divisas** (frankfurter.dev — BCE, sin key) | 1 d | Gratis | ⏳ |
+| 3 | **Conversión de divisas** (frankfurter.dev — BCE, sin key): selector de moneda en ExpenseSheet, conversión al guardar, moneda auto-detectada del ticket | 1 d | Gratis | ✅ Hecho |
 | 4 | **Ledger de gastos con saldos** (quién pagó → "Ana debe 34€ a Juan", liquidar) | 3-4 d | Gratis | ⏳ |
 | 5 | **Checklist de equipaje + checklists genéricas** (generación por IA según destino/clima/duración) | 2-3 d | IA ya pagada | ⏳ |
 | 6 | **Adjuntar archivos a reservas** (tickets/PDFs → bucket privado `trip-docs`; feature Pro) | 2 d | Storage Supabase | ⏳ |

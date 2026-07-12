@@ -5,6 +5,7 @@ import { type PlaceCategory } from '@/lib/trips/places'
 import { awardXp, reevaluateBadges } from '@/lib/gamification/server'
 import { getEffectiveSubscription } from '@/lib/subscriptions/server'
 import { placesPerTripFor } from '@/lib/subscriptions/tiers'
+import { geocodePlace } from '@/lib/maps/geocode'
 import { maybePublishTemplate } from './templates'
 
 export async function createPlace(payload: {
@@ -108,6 +109,52 @@ export async function deletePlace(placeId: string, tripId: string): Promise<void
   const { error } = await supabase.from('places').delete().eq('id', placeId)
   if (error) throw error
   revalidatePath(`/trips/${tripId}`)
+}
+
+export type BackfilledPlace = {
+  id: string
+  lat: number
+  lng: number
+  address: string | null
+  google_place_id: string | null
+}
+
+/**
+ * Self-heal for places saved without coordinates (e.g. the AI assistant ran
+ * while geocoding was down). Geocodes up to 30 coord-less places of the trip
+ * (quota'd + memoized) and returns the fixed rows so the client can patch its
+ * state in place. Best-effort: failures just leave the place as it was.
+ */
+export async function backfillPlaceCoords(tripId: string): Promise<{ fixed: BackfilledPlace[] }> {
+  const supabase = await createClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) return { fixed: [] }
+
+  const [{ data: trip }, { data: places }] = await Promise.all([
+    supabase.from('trips').select('title, destinations:trip_destinations(city)').eq('id', tripId).maybeSingle(),
+    supabase.from('places').select('id, title, address, google_place_id').eq('trip_id', tripId).is('lat', null).limit(30),
+  ])
+  if (!places?.length) return { fixed: [] }
+
+  const cities  = ((trip as any)?.destinations ?? []).map((d: any) => d.city).filter(Boolean).join(', ')
+  const context = cities || (trip as any)?.title || ''
+
+  const fixed: BackfilledPlace[] = []
+  await Promise.all(places.map(async p => {
+    const geo = await geocodePlace(context ? `${p.title}, ${context}` : p.title)
+    if (!geo) return
+    const patch = {
+      lat: geo.lat,
+      lng: geo.lng,
+      address:         p.address ?? geo.address,
+      google_place_id: p.google_place_id ?? geo.placeId,
+    }
+    const { error } = await supabase.from('places').update(patch).eq('id', p.id)
+    if (!error) fixed.push({ id: p.id, ...patch })
+  }))
+
+  if (fixed.length > 0) revalidatePath(`/trips/${tripId}`)
+  return { fixed }
 }
 
 // Called after a drag ends. Receives the new ordered list of place IDs for
