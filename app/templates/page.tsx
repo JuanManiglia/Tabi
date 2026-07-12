@@ -25,7 +25,8 @@ function getDayCount(start: string | null, end: string | null): number | null {
 
 export default async function TemplatesPage() {
   const locale = resolveLocale()
-  const templates = await getPublicTemplates()
+  // Un fallo de red/DB muestra el catálogo vacío, nunca un 500 en página pública
+  const templates = await getPublicTemplates().catch(() => [])
 
   // Likes por plantilla (best-effort; pre-migración queda todo a 0)
   const likesById = new Map<string, number>()
