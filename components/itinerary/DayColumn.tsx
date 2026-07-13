@@ -86,8 +86,40 @@ export function DayColumn({
   const gmapsUrl       = gmapsDayUrl(places)
   const closedCount    = closedPlaceIds ? places.filter(p => closedPlaceIds.has(p.id)).length : 0
   const permClosedCount = permanentlyClosedIds ? places.filter(p => permanentlyClosedIds.has(p.id)).length : 0
-  // Hora aproximada de llegada por parada (encadena desde la 1ª con hora fija).
-  const arrivals       = useMemo(() => estimateArrivals(places, segmentDurations), [places, segmentDurations])
+  // ── Cronograma EN VIVO: si el día es HOY, ancla las horas en la hora actual
+  //    desde la primera parada sin visitar y recalcula al marcar visitado. ──
+  const isToday = useMemo(() => {
+    if (!day.date) return false
+    const n = new Date()
+    const local = `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, '0')}-${String(n.getDate()).padStart(2, '0')}`
+    return day.date === local
+  }, [day.date])
+  const [nowMin, setNowMin] = useState(() => { const d = new Date(); return d.getHours() * 60 + d.getMinutes() })
+  useEffect(() => {
+    if (!isToday) return
+    const tick = () => { const d = new Date(); setNowMin(d.getHours() * 60 + d.getMinutes()) }
+    tick()
+    const id = setInterval(tick, 60_000) // se refresca cada minuto
+    return () => clearInterval(id)
+  }, [isToday])
+  const [visitedIds, setVisitedIds] = useState<Set<string>>(new Set())
+  useEffect(() => {
+    if (!isToday || typeof window === 'undefined') { setVisitedIds(new Set()); return }
+    const read = () => {
+      const s = new Set<string>()
+      for (const p of places) if (window.localStorage.getItem(`tabi:visited:${p.id}`) === '1') s.add(p.id)
+      setVisitedIds(s)
+    }
+    read()
+    window.addEventListener('tabi:visited-change', read)
+    window.addEventListener('storage', read)
+    return () => { window.removeEventListener('tabi:visited-change', read); window.removeEventListener('storage', read) }
+  }, [isToday, places])
+
+  const arrivals = useMemo(
+    () => estimateArrivals(places, segmentDurations, isToday ? { nowMin, visitedIds } : {}),
+    [places, segmentDurations, isToday, nowMin, visitedIds],
+  )
 
   const fmtDur = (min: number) =>
     min >= 60

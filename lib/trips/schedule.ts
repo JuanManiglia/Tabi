@@ -37,36 +37,54 @@ export function fmtHM(minutes: number): string {
   return `${String(h).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`
 }
 
+export type EstimateOpts = {
+  /** Inicio por defecto si el día no tiene ninguna hora fija (def. 09:00). */
+  defaultStartMin?: number
+  /** Modo EN VIVO (solo para hoy): ancla en la hora actual (min desde
+   *  medianoche) la primera parada sin visitar y encadena desde ahí. */
+  nowMin?: number
+  /** Paradas ya visitadas (modo en vivo): se saltan, no se estiman. */
+  visitedIds?: Set<string>
+}
+
 /**
  * Devuelve, por id de parada, la hora ESTIMADA de llegada (minutos) para las
  * paradas SIN hora fija, encadenando (duración de visita + trayecto). Las que ya
  * tienen hora fija no se incluyen (su hora real se muestra tal cual).
  *
- * Ancla: la primera parada con hora fija. Si NINGUNA parada del día tiene hora
- * fija, se ancla la primera a las 09:00 por defecto para que igualmente se
- * muestren horas aproximadas (todas marcadas con "~").
+ * Ancla normal: la primera parada con hora fija; si no hay ninguna, la primera
+ * a las 09:00 por defecto. En modo EN VIVO (nowMin) se saltan las visitadas y se
+ * ancla la primera sin visitar en la hora actual (las horas fijas ya pasadas se
+ * ignoran), así el cronograma refleja "si sigo ahora".
  */
 export function estimateArrivals(
   places: SchedulePlace[],
   segmentDurations: Record<string, number | null>,
-  defaultStartMin: number = DEFAULT_START_MIN,
+  opts: EstimateOpts = {},
 ): Record<string, number> {
+  const { defaultStartMin = DEFAULT_START_MIN, nowMin, visitedIds } = opts
+  const live = nowMin != null
   const out: Record<string, number> = {}
   const anyExplicit = places.some(p => parseHM(p.start_time) != null)
   let clock: number | null = null // hora de SALIDA de la parada anterior, una vez anclado
   for (let i = 0; i < places.length; i++) {
     const p = places[i]
+    if (live && visitedIds?.has(p.id)) continue // ya visitada: no se estima
     const explicit = parseHM(p.start_time)
-    if (explicit != null) {
+    // En vivo, ignoramos horas fijas ya pasadas (usamos "ahora"); las futuras sí anclan.
+    if (explicit != null && (!live || explicit >= nowMin!)) {
       clock = explicit + (p.duration_min ?? DEFAULT_VISIT_MIN)
       continue // hora fija: no es estimación
     }
     let arrival: number
     if (clock == null) {
-      // Aún no hay ancla. Si hay horas fijas más adelante, no estimamos hacia
-      // atrás; si no hay ninguna en todo el día, arrancamos por defecto.
-      if (anyExplicit) continue
-      arrival = defaultStartMin
+      if (live) {
+        arrival = nowMin!
+      } else if (anyExplicit) {
+        continue // hay horas fijas más adelante: no estimamos hacia atrás
+      } else {
+        arrival = defaultStartMin
+      }
     } else {
       const prev = places[i - 1]
       const travel = segmentDurations[`${prev.id}-${p.id}`] ?? DEFAULT_TRAVEL_MIN

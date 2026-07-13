@@ -67,7 +67,11 @@ export function PlaceItem({
     tapLight()
     setVisited(prev => {
       const next = !prev
-      try { window.localStorage.setItem(visitedKey, next ? '1' : '0') } catch { /* ignore */ }
+      try {
+        window.localStorage.setItem(visitedKey, next ? '1' : '0')
+        // Avisa al cronograma en vivo (DayColumn) para recalcular las horas.
+        window.dispatchEvent(new Event('tabi:visited-change'))
+      } catch { /* ignore */ }
       return next
     })
   }
