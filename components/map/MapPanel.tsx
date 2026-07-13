@@ -870,7 +870,7 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
             <div className="relative flex-shrink-0">
               {selected.photoUrl ? (
                 <>
-                  <div className="relative h-36 md:h-48">
+                  <div className="relative h-28 md:h-44">
                     <img
                       src={selected.photoUrls[galleryIdx] ?? selected.photoUrl}
                       alt={selected.name}
