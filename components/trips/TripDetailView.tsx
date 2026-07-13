@@ -504,7 +504,9 @@ function ItineraryTab({ trip, itinerary, items, setItems, onExpenseChange, accom
             it here too would leave portaled overlays (PlaceInfoCard, DirectionsPanel)
             stuck on screen even when this column is CSS-hidden. */}
       {isDesktop && (
-        <div className="hidden md:block flex-1 min-w-0 sticky top-0 h-screen -mt-[var(--hero-h,0px)]">
+        // -mr-6 rompe el padding del contenedor para que el mapa vaya a sangre
+        // hasta el borde derecho (estilo Wanderlog), no como tarjeta flotante.
+        <div className="hidden md:block flex-1 min-w-0 sticky top-0 h-screen -mt-[var(--hero-h,0px)] -mr-6">
           <MapPanel
             tripId={trip.id}
             days={daysForMap}

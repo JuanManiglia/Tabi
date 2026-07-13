@@ -611,7 +611,7 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
   const goNext  = navIdx >= 0 && navIdx < navList.length - 1 ? () => openSavedPlace(navList[navIdx + 1]) : undefined
 
   return (
-    <div className="relative flex flex-col h-full rounded-2xl overflow-hidden border border-ink/[0.06] shadow-card">
+    <div className="relative flex flex-col h-full overflow-hidden border-l border-ink/[0.08] md:rounded-none rounded-2xl">
       {/* Search bar — sits below the device status bar (safe-area), narrows on
             desktop when the side panel is open. */}
       <div
