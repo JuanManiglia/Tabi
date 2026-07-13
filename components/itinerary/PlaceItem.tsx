@@ -197,14 +197,16 @@ export function PlaceItem({
                   onClick={toggleVisited}
                   aria-label={visited ? 'Marcar como no visitado' : 'Marcar como visitado'}
                   title={visited ? 'Visitado' : 'Marcar como visitado'}
-                  className={cn(
-                    'flex-shrink-0 mt-[3px] w-[18px] h-[18px] rounded-full border-2 flex items-center justify-center transition-colors',
+                  className="flex-shrink-0 -ml-1 -mt-0.5 p-1.5 flex items-center justify-center"
+                >
+                  <span className={cn(
+                    'w-[20px] h-[20px] rounded-full border-2 flex items-center justify-center transition-colors',
                     visited
                       ? 'bg-brand-400 border-brand-400 text-white'
                       : 'border-ink/25 text-transparent hover:border-brand-400',
-                  )}
-                >
-                  <Check size={11} strokeWidth={3.5} />
+                  )}>
+                    <Check size={12} strokeWidth={3.5} />
+                  </span>
                 </button>
               )}
               <p
@@ -220,20 +222,22 @@ export function PlaceItem({
             </div>
 
             {!overlay && (
-              <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity flex-shrink-0">
+              /* En móvil siempre visibles (no hay hover) y con área táctil ≥40px;
+                 en escritorio se revelan al pasar el ratón. */
+              <div className="flex items-center gap-0.5 opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity flex-shrink-0 -mr-1">
                 <button
                   {...attributes} {...listeners}
-                  className="p-1 rounded-md text-ink-faint hover:text-ink hover:bg-surface-subtle cursor-grab active:cursor-grabbing touch-none"
+                  className="p-2 rounded-lg text-ink-faint hover:text-ink hover:bg-surface-subtle cursor-grab active:cursor-grabbing touch-none"
                   aria-label="Reordenar"
                 >
-                  <GripVertical size={13} />
+                  <GripVertical size={15} />
                 </button>
                 <button
                   onClick={handleDelete}
-                  className="p-1 rounded-md text-ink-faint hover:text-red-500 hover:bg-red-500/10 transition-[color,background-color]"
+                  className="p-2 rounded-lg text-ink-faint hover:text-red-500 hover:bg-red-500/10 transition-[color,background-color]"
                   aria-label="Eliminar"
                 >
-                  <Trash2 size={13} />
+                  <Trash2 size={15} />
                 </button>
               </div>
             )}

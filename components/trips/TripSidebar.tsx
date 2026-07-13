@@ -1,6 +1,6 @@
 'use client'
 import Link from 'next/link'
-import { ArrowLeft, Calendar, BookOpen, BedDouble, Plane, Heart, Wallet, Users, MapPin, ChevronDown, Map, ClipboardCheck, Ticket, Navigation } from 'lucide-react'
+import { ArrowLeft, Calendar, BookOpen, BedDouble, Plane, Heart, Wallet, Users, MapPin, ChevronDown, Map, ClipboardCheck, Ticket, Navigation, MoreHorizontal } from 'lucide-react'
 import { useState } from 'react'
 import { cn } from '@/lib/utils'
 import { type TripWithStatus } from '@/lib/trips/queries'
@@ -184,24 +184,77 @@ function DayTreeItem({ day, color, onSelect }: { day: DayWithPlaces; color: stri
 }
 
 export function TripBottomNav({ activeSection, onSectionChange, showToday }: Omit<Props, 'trip' | 'itinerary'> & { showToday?: boolean }) {
+  const [moreOpen, setMoreOpen] = useState(false)
+
+  const all = TRIP_SECTIONS.filter(s => !s.todayOnly || showToday)
+  // 4 secciones fijas + "Más" (evita la barra con scroll horizontal en móvil).
+  const primaryIds: TripSection[] = showToday
+    ? ['today', 'itinerary', 'map', 'budget']
+    : ['itinerary', 'map', 'stays', 'budget']
+  const primary = primaryIds.map(id => all.find(s => s.id === id)).filter(Boolean) as typeof all
+  const more    = all.filter(s => !primaryIds.includes(s.id))
+  const moreActive = more.some(s => s.id === activeSection)
+
+  const pick = (id: TripSection) => { onSectionChange(id); setMoreOpen(false) }
+
   return (
-    <div
-      className="md:hidden fixed bottom-0 inset-x-0 z-20 bg-surface border-t border-ink/[0.06] flex overflow-x-auto scrollbar-hide"
-      style={{ paddingBottom: 'var(--tabi-safe-bottom)' }}
-    >
-      {TRIP_SECTIONS.filter(s => !s.todayOnly || showToday).map(({ id, label, icon: Icon }) => (
+    <>
+      {/* Panel "Más" — rejilla con el resto de secciones */}
+      {moreOpen && (
+        <>
+          <div className="md:hidden fixed inset-0 z-30 bg-ink/40" onClick={() => setMoreOpen(false)} />
+          <div
+            className="md:hidden fixed inset-x-0 z-40 bg-surface rounded-t-3xl border-t border-ink/[0.06] shadow-hero px-4 pt-3"
+            style={{ bottom: 0, paddingBottom: 'calc(16px + var(--tabi-safe-bottom))' }}
+          >
+            <div className="w-10 h-1 bg-ink/10 rounded-full mx-auto mb-4" />
+            <div className="grid grid-cols-4 gap-2">
+              {more.map(({ id, label, icon: Icon }) => (
+                <button
+                  key={id}
+                  onClick={() => pick(id)}
+                  className={cn(
+                    'flex flex-col items-center gap-1.5 py-3 rounded-2xl transition-colors',
+                    activeSection === id ? 'bg-brand-50 text-brand-500' : 'text-ink-muted hover:bg-surface-subtle',
+                  )}
+                >
+                  <Icon size={20} strokeWidth={activeSection === id ? 2.25 : 1.75} />
+                  <span className="text-[10.5px] font-medium leading-tight text-center">{label.split(' ')[0]}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        </>
+      )}
+
+      <div
+        className="md:hidden fixed bottom-0 inset-x-0 z-20 bg-surface border-t border-ink/[0.06] grid"
+        style={{ gridTemplateColumns: `repeat(${primary.length + 1}, 1fr)`, paddingBottom: 'var(--tabi-safe-bottom)' }}
+      >
+        {primary.map(({ id, label, icon: Icon }) => (
+          <button
+            key={id}
+            onClick={() => pick(id)}
+            className={cn(
+              'flex flex-col items-center justify-center gap-1 min-h-[52px] py-2 transition-colors',
+              activeSection === id ? 'text-brand-400' : 'text-ink-muted',
+            )}
+          >
+            <Icon size={20} strokeWidth={activeSection === id ? 2.25 : 1.75} />
+            <span className={cn('text-[10px]', activeSection === id ? 'font-semibold' : 'font-medium')}>{label.split(' ')[0]}</span>
+          </button>
+        ))}
         <button
-          key={id}
-          onClick={() => onSectionChange(id)}
+          onClick={() => setMoreOpen(v => !v)}
           className={cn(
-            'flex flex-col items-center gap-1 px-3.5 py-2.5 flex-shrink-0 transition-colors',
-            activeSection === id ? 'text-brand-400' : 'text-ink-muted'
+            'flex flex-col items-center justify-center gap-1 min-h-[52px] py-2 transition-colors',
+            moreOpen || moreActive ? 'text-brand-400' : 'text-ink-muted',
           )}
         >
-          <Icon size={18} strokeWidth={activeSection === id ? 2.25 : 1.75} />
-          <span className={cn('text-[9px]', activeSection === id ? 'font-semibold' : 'font-medium')}>{label.split(' ')[0]}</span>
+          <MoreHorizontal size={20} strokeWidth={moreOpen || moreActive ? 2.25 : 1.75} />
+          <span className={cn('text-[10px]', moreOpen || moreActive ? 'font-semibold' : 'font-medium')}>Más</span>
         </button>
-      ))}
-    </div>
+      </div>
+    </>
   )
 }
