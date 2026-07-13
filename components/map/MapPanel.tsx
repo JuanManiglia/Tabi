@@ -2,7 +2,7 @@
 import { useState, useRef, useEffect, useCallback, useMemo } from 'react'
 import { APIProvider, Map, useMap, useMapsLibrary, type MapMouseEvent } from '@vis.gl/react-google-maps'
 import { motion, AnimatePresence } from 'framer-motion'
-import { Search, X, Plus, ChevronDown, ChevronLeft, ChevronRight, Star, Phone, Globe, MapPin, Heart, Bus, Crosshair, Camera, Clock, Navigation, Check, StickyNote, Wallet, Utensils, Sparkles, AlertTriangle } from 'lucide-react'
+import { Search, X, Plus, ChevronDown, ChevronLeft, ChevronRight, Star, Phone, Globe, MapPin, Heart, Bus, Crosshair, Camera, Clock, Navigation, Check, StickyNote, Wallet, Utensils, Sparkles, AlertTriangle, ZoomIn } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { type DayWithPlaces, type Place, type PlaceCategory } from '@/lib/trips/places'
@@ -847,16 +847,26 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
                 )}
               </button>
 
-              {hasNav ? (
+              <div className="flex items-center gap-0.5">
                 <button
-                  onClick={goNext}
-                  disabled={!goNext}
-                  className="w-9 h-9 flex items-center justify-center rounded-full text-ink-muted disabled:opacity-25 active:bg-ink/[0.05] transition-colors"
-                  aria-label="Siguiente lugar"
+                  onClick={() => { if (map && selected) { map.panTo({ lat: selected.lat, lng: selected.lng }); map.setZoom(Math.max(map.getZoom() ?? 15, 17)) } }}
+                  className="w-9 h-9 flex items-center justify-center rounded-full text-ink-muted active:bg-ink/[0.05] transition-colors"
+                  aria-label="Acercar a este lugar en el mapa"
+                  title="Acercar en el mapa"
                 >
-                  <ChevronRight size={20} />
+                  <ZoomIn size={18} />
                 </button>
-              ) : <span className="w-9" />}
+                {hasNav ? (
+                  <button
+                    onClick={goNext}
+                    disabled={!goNext}
+                    className="w-9 h-9 flex items-center justify-center rounded-full text-ink-muted disabled:opacity-25 active:bg-ink/[0.05] transition-colors"
+                    aria-label="Siguiente lugar"
+                  >
+                    <ChevronRight size={20} />
+                  </button>
+                ) : <span className="w-9" />}
+              </div>
             </div>
 
             {/* Photo header + gallery — horizontal swipe navigates the day */}
