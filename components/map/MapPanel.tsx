@@ -151,6 +151,7 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
   const [guide, setGuide]             = useState('')
   const [guideLoading, setGuideLoading] = useState(false)
   const [guideTopic, setGuideTopic]   = useState<string | null>(null)
+  const [detailTab, setDetailTab]     = useState<'about' | 'photos'>('about')
 
   // Streamed AI guide: text appears as it's generated (feels instant) + cached server-side.
   const loadGuide = async (topic: string) => {
@@ -276,7 +277,7 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
     : false
 
   useEffect(() => { setWishing(false) }, [selected])
-  useEffect(() => { setGalleryIdx(0); setGuide(''); setGuideLoading(false) }, [selected?.googlePlaceId])
+  useEffect(() => { setGalleryIdx(0); setGuide(''); setGuideLoading(false); setDetailTab('about') }, [selected?.googlePlaceId])
   useEffect(() => { onPlacePanelOpenChange?.(!!selected) }, [selected, onPlacePanelOpenChange])
   const map            = useMap()
   const placesLib      = useMapsLibrary('places')
@@ -869,7 +870,45 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
               </div>
             </div>
 
-            {/* Photo header + gallery — horizontal swipe navigates the day */}
+            {/* Pestañas: Acerca de / Fotos + acciones (guardar / cerrar) */}
+            <div className="flex-shrink-0 flex items-center gap-4 px-4 border-b border-ink/[0.07]">
+              {(['about', 'photos'] as const).map(t => (
+                <button
+                  key={t}
+                  onClick={() => setDetailTab(t)}
+                  className={cn(
+                    'relative py-2.5 text-[13px] font-semibold transition-colors',
+                    detailTab === t ? 'text-ink' : 'text-ink-faint hover:text-ink-muted',
+                  )}
+                >
+                  {t === 'about' ? 'Acerca de' : 'Fotos'}
+                  {detailTab === t && <span className="absolute inset-x-0 -bottom-px h-0.5 rounded-full bg-brand-400" />}
+                </button>
+              ))}
+              <div className="ml-auto flex items-center gap-1">
+                {!selected.saved && (
+                  <button
+                    onClick={handleWishlist}
+                    disabled={wishing}
+                    title={wished ? 'Guardado en lista de deseos' : 'Guardar en lista de deseos'}
+                    className={cn(
+                      'w-8 h-8 rounded-full flex items-center justify-center transition-colors',
+                      wished ? 'text-brand-400 bg-brand-50' : 'text-ink-faint hover:text-brand-400 hover:bg-brand-50',
+                    )}
+                  >
+                    {wishing
+                      ? <span className="w-3 h-3 rounded-full border-2 border-brand-400/30 border-t-brand-400 animate-spin" />
+                      : <Heart size={15} className={cn(wished && 'fill-brand-400')} />}
+                  </button>
+                )}
+                <button onClick={closePanel} className="w-8 h-8 flex items-center justify-center text-ink-faint hover:text-ink rounded-full transition-colors" aria-label="Cerrar">
+                  <X size={17} />
+                </button>
+              </div>
+            </div>
+
+            {/* Fotos: la galería solo se muestra en la pestaña Fotos */}
+            {detailTab === 'photos' && (
             <motion.div
               className="relative flex-shrink-0"
               drag={hasNav ? 'x' : false}
@@ -897,31 +936,6 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
                         {galleryIdx + 1} / {selected.photoUrls.length}
                       </span>
                     )}
-                    {/* Actions row over photo */}
-                    <div className="absolute top-3 right-3 flex items-center gap-1.5">
-                      {!selected.saved && (
-                        <button
-                          onClick={handleWishlist}
-                          disabled={wishing}
-                          title={wished ? 'Guardado en lista de deseos' : 'Guardar en lista de deseos'}
-                          className={cn(
-                            'w-7 h-7 bg-ink/40 backdrop-blur-sm rounded-full flex items-center justify-center transition-colors',
-                            wished ? 'text-brand-400 bg-white/80' : 'text-white hover:bg-ink/60',
-                          )}
-                        >
-                          {wishing
-                            ? <span className="w-3 h-3 rounded-full border-2 border-white/30 border-t-white animate-spin" />
-                            : <Heart size={13} className={cn(wished && 'fill-brand-400')} />
-                          }
-                        </button>
-                      )}
-                      <button
-                        onClick={closePanel}
-                        className="w-7 h-7 bg-ink/40 backdrop-blur-sm rounded-full flex items-center justify-center text-white hover:bg-ink/60 transition-colors"
-                      >
-                        <X size={14} />
-                      </button>
-                    </div>
                   </div>
                   {/* Thumbnail strip */}
                   {selected.photoUrls.length > 1 && (
@@ -974,9 +988,24 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
               )}
             </div>
             </motion.div>
+            )}
 
-            {/* Scrollable content */}
+            {/* Contenido — pestaña "Acerca de" */}
+            {detailTab === 'about' && (
             <div className="flex-1 overflow-y-auto px-4 pb-4">
+              {/* Header: nombre + miniatura (abre la pestaña Fotos) */}
+              <div className="flex items-start gap-2.5 mt-3 mb-2">
+                <h3 className="flex-1 min-w-0 font-display font-semibold text-ink text-base leading-snug">{selected.name}</h3>
+                {selected.photoUrl ? (
+                  <button onClick={() => setDetailTab('photos')} className="flex-shrink-0 w-14 h-14 rounded-xl overflow-hidden ring-1 ring-ink/[0.06]" aria-label="Ver fotos">
+                    <img src={selected.photoUrl} alt="" className="w-full h-full object-cover" />
+                  </button>
+                ) : (
+                  <div className={cn('flex-shrink-0 w-14 h-14 rounded-xl flex items-center justify-center', CATEGORY_CONFIG[selected.category].bg)}>
+                    {(() => { const Icon = CATEGORY_CONFIG[selected.category].icon; return <Icon size={20} className={CATEGORY_CONFIG[selected.category].text} /> })()}
+                  </div>
+                )}
+              </div>
               {/* Category + rating */}
               <div className="flex items-center gap-2 mt-3 mb-1.5 flex-wrap">
                 {(() => {
@@ -1010,10 +1039,12 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
                 </span>
               ) : null}
 
-              {/* Name + address */}
-              <h3 className="font-display font-semibold text-ink text-base leading-snug">{selected.name}</h3>
+              {/* Address */}
               {selected.address && (
-                <p className="text-xs text-ink-faint mt-0.5 mb-1.5 line-clamp-2">{selected.address}</p>
+                <p className="flex items-start gap-2 text-xs text-ink-muted mt-1 mb-1.5">
+                  <MapPin size={12} className="text-ink-faint flex-shrink-0 mt-0.5" />
+                  <span className="line-clamp-2">{selected.address}</span>
+                </p>
               )}
 
               {/* Today's hours */}
@@ -1231,6 +1262,7 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
                 </div>
               )}
             </div>
+            )}
           </motion.div>
         )}
       </AnimatePresence>
