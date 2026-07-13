@@ -44,6 +44,7 @@ interface Props {
   flights?: Flight[]
   allTripPlaces?: string[]
   closedPlaceIds?: Set<string>
+  permanentlyClosedIds?: Set<string>
   highlightedPlaceId?: string | null
 }
 
@@ -51,7 +52,7 @@ export function DayColumn({
   day, dayIndex, places, tripId, tripTitle, destination,
   segmentModes, segmentDurations, segmentTransit,
   onPlaceAdded, onPlaceDeleted, onSegmentModeChange, onOptimizeDay, onUndoOptimize, canUndoOptimize, onPlaceFocus, onExpenseChange,
-  accommodations, wishlistPlaces, flights, allTripPlaces, closedPlaceIds, highlightedPlaceId,
+  accommodations, wishlistPlaces, flights, allTripPlaces, closedPlaceIds, permanentlyClosedIds, highlightedPlaceId,
 }: Props) {
   const dayColor   = DAY_COLORS[dayIndex % DAY_COLORS.length]
   const [collapsed, setCollapsed] = useState(false)
@@ -82,6 +83,7 @@ export function DayColumn({
   const optimizable    = places.filter(p => p.lat != null && p.lng != null).length >= 3
   const gmapsUrl       = gmapsDayUrl(places)
   const closedCount    = closedPlaceIds ? places.filter(p => closedPlaceIds.has(p.id)).length : 0
+  const permClosedCount = permanentlyClosedIds ? places.filter(p => permanentlyClosedIds.has(p.id)).length : 0
 
   const fmtDur = (min: number) =>
     min >= 60
@@ -161,6 +163,18 @@ export function DayColumn({
                 lat={weatherAnchor?.lat ?? null}
                 lng={weatherAnchor?.lng ?? null}
               />
+              {permClosedCount > 0 && (
+                <>
+                  <span className="text-ink-faint/30">·</span>
+                  <span
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-red-600 dark:text-red-400"
+                    title={`${permClosedCount} ${permClosedCount === 1 ? 'lugar está cerrado permanentemente' : 'lugares están cerrados permanentemente'}`}
+                  >
+                    <AlertTriangle size={11} />
+                    {permClosedCount === 1 ? '1 cerrado' : `${permClosedCount} cerrados`}
+                  </span>
+                </>
+              )}
               {closedCount > 0 && (
                 <>
                   <span className="text-ink-faint/30">·</span>
@@ -329,6 +343,7 @@ export function DayColumn({
                       onDelete={placeId => onPlaceDeleted(day.id, placeId)}
                       onExpenseChange={onExpenseChange}
                       closedWarning={closedPlaceIds?.has(place.id)}
+                      permanentlyClosed={permanentlyClosedIds?.has(place.id)}
                       highlighted={highlightedPlaceId === place.id}
                     />
                   </Fragment>

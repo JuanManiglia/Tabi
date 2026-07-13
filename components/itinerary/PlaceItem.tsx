@@ -23,6 +23,8 @@ interface PlaceItemProps {
   onExpenseChange?: (placeId: string, cost: number | null, isShared: boolean, splitCount: number) => void
   /** true cuando el sitio suele estar cerrado el día en que está planificado */
   closedWarning?: boolean
+  /** true cuando Google lo marca como cerrado permanentemente */
+  permanentlyClosed?: boolean
   /** true cuando su pin está seleccionado en el mapa (sincronización) */
   highlighted?: boolean
 }
@@ -37,7 +39,7 @@ const fmtDuration = (min: number) =>
 
 export function PlaceItem({
   place, tripId, overlay, orderNumber, dayColor,
-  onFocus, onDelete, onExpenseChange, closedWarning, highlighted,
+  onFocus, onDelete, onExpenseChange, closedWarning, permanentlyClosed, highlighted,
 }: PlaceItemProps) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: place.id })
 
@@ -266,8 +268,16 @@ export function PlaceItem({
             )}
           </div>
 
-          {/* Aviso de horario: cerrado el día planificado (según Google) */}
-          {!overlay && closedWarning && (
+          {/* Aviso de horario: cerrado permanente (rojo) o cierra ese día (ámbar) */}
+          {!overlay && permanentlyClosed ? (
+            <span
+              className="inline-flex w-fit items-center gap-1 text-[10.5px] font-semibold px-2 py-0.5 rounded-full bg-red-50 dark:bg-red-500/10 text-red-600 dark:text-red-400"
+              title="Google marca este sitio como cerrado permanentemente. Puede que ya no exista."
+            >
+              <AlertTriangle size={10} strokeWidth={2.5} />
+              Cerrado permanentemente
+            </span>
+          ) : !overlay && closedWarning && (
             <span
               className="inline-flex w-fit items-center gap-1 text-[10.5px] font-semibold px-2 py-0.5 rounded-full bg-amber-50 dark:bg-amber-500/10 text-amber-600 dark:text-amber-400"
               title="Según los horarios de Google, este sitio no abre el día en que lo tienes planificado. Verifica antes de ir."

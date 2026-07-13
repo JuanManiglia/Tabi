@@ -12,7 +12,7 @@ const MAPS_KEY  = process.env.GOOGLE_MAPS_SERVER_KEY || process.env.NEXT_PUBLIC_
 const TTL_DAYS  = 30
 const MAX_BATCH = 60
 
-export type PlaceHours = { periods?: OpeningPeriod[]; weekdayDescriptions?: string[] } | null
+export type PlaceHours = { periods?: OpeningPeriod[]; weekdayDescriptions?: string[]; businessStatus?: string } | null
 
 const hoursMemo = createMemo<PlaceHours>(24 * 60 * 60 * 1000)
 
@@ -53,17 +53,21 @@ export async function getOpeningHours(placeIds: string[]): Promise<Record<string
     if (!(await enforceQuota('maps', 1))) return
     try {
       const res = await fetch(`https://places.googleapis.com/v1/places/${encodeURIComponent(id)}`, {
-        headers: { 'X-Goog-Api-Key': MAPS_KEY, 'X-Goog-FieldMask': 'regularOpeningHours' },
+        headers: { 'X-Goog-Api-Key': MAPS_KEY, 'X-Goog-FieldMask': 'regularOpeningHours,businessStatus' },
         cache: 'no-store',
       })
       if (!res.ok) return // id inválido o error transitorio — no se cachea
       const data = await res.json()
-      // Sin regularOpeningHours = el sitio no publica horarios: respuesta
-      // válida que SÍ se cachea (evita re-facturar la misma pregunta).
-      const hours: PlaceHours = data?.regularOpeningHours
+      const roh = data?.regularOpeningHours
+      const businessStatus: string | undefined = data?.businessStatus
+      // Guardamos si hay horarios O un estado de negocio (p. ej. CLOSED_PERMANENTLY,
+      // que a menudo viene sin horarios). Respuesta vacía también se cachea para
+      // no re-facturar la misma pregunta.
+      const hours: PlaceHours = (roh || businessStatus)
         ? {
-            periods:             data.regularOpeningHours.periods ?? [],
-            weekdayDescriptions: data.regularOpeningHours.weekdayDescriptions ?? [],
+            periods:             roh?.periods ?? [],
+            weekdayDescriptions: roh?.weekdayDescriptions ?? [],
+            ...(businessStatus ? { businessStatus } : {}),
           }
         : null
       out[id] = hours

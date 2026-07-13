@@ -411,6 +411,7 @@ function ItineraryTab({ trip, itinerary, items, setItems, onExpenseChange, accom
   // tienes planificados. Horarios vía caché compartida (place_hours) — solo se
   // consulta Google la primera vez que alguien planifica ese sitio.
   const [closedPlaceIds, setClosedPlaceIds] = useState<Set<string>>(new Set())
+  const [permanentlyClosedIds, setPermanentlyClosedIds] = useState<Set<string>>(new Set())
   useEffect(() => {
     const today = new Date(); today.setHours(0, 0, 0, 0)
     const targets: Array<{ id: string; gpid: string; weekday: number }> = []
@@ -427,14 +428,17 @@ function ItineraryTab({ trip, itinerary, items, setItems, onExpenseChange, accom
     Promise.all([
       import('@/app/actions/placeHours'),
       import('@/lib/trips/conflicts'),
-    ]).then(([{ getOpeningHours }, { isClosedOnWeekday }]) =>
+    ]).then(([{ getOpeningHours }, { isClosedOnWeekday, isPermanentlyClosed }]) =>
       getOpeningHours(Array.from(new Set(targets.map(t => t.gpid)))).then(hours => {
         if (!alive) return
         const closed = new Set<string>()
+        const perm   = new Set<string>()
         for (const t of targets) {
-          if (isClosedOnWeekday(hours[t.gpid], t.weekday)) closed.add(t.id)
+          if (isPermanentlyClosed(hours[t.gpid]))        perm.add(t.id)
+          else if (isClosedOnWeekday(hours[t.gpid], t.weekday)) closed.add(t.id)
         }
         setClosedPlaceIds(closed)
+        setPermanentlyClosedIds(perm)
       }),
     ).catch(() => { /* best-effort: sin datos no hay avisos */ })
     return () => { alive = false }
@@ -512,6 +516,7 @@ function ItineraryTab({ trip, itinerary, items, setItems, onExpenseChange, accom
           wishlistPlaces={wishlistPlaces}
           flights={flights}
           closedPlaceIds={closedPlaceIds}
+          permanentlyClosedIds={permanentlyClosedIds}
           suggestionsByDay={daySuggestions}
           onNavigateSection={onNavigate}
           highlightedPlaceId={mapSelectedId}
