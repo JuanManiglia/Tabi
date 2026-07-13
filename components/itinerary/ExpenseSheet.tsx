@@ -4,6 +4,7 @@ import { createPortal } from 'react-dom'
 import { motion, AnimatePresence } from 'framer-motion'
 import { X, User, Users, ScanLine } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { Button } from '@/components/ui/Button'
 import { useCurrency, currencySymbol, CURRENCIES } from '@/lib/context/CurrencyContext'
 import { getRate, convertAmount } from '@/lib/currency/rates'
 import { scanReceipt } from '@/app/actions/ai'
@@ -250,13 +251,9 @@ export function ExpenseSheet({
             </button>
 
             {/* Save */}
-            <button
-              onClick={() => onSave(cost, isShared, isShared ? split : 1)}
-              disabled={saving}
-              className="w-full py-4 bg-brand-400 text-white font-semibold rounded-2xl hover:bg-brand-500 disabled:opacity-60 transition-colors text-base"
-            >
-              {saving ? 'Guardando…' : 'Guardar gasto'}
-            </button>
+            <Button variant="primary" size="lg" fullWidth loading={saving} onClick={() => onSave(cost, isShared, isShared ? split : 1)}>
+              Guardar gasto
+            </Button>
 
             {/* Delete — only when there's an existing expense */}
             {initialCost != null && (

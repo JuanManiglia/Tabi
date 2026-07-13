@@ -5,6 +5,7 @@ import { AnimatePresence, motion } from 'framer-motion'
 import { BedDouble, Plus, X, Trash2, Loader2, Sparkles, MapPin } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
+import { Button } from '@/components/ui/Button'
 import { type Accommodation } from '@/lib/trips/accommodations'
 import { createAccommodation, deleteAccommodation, type AccommodationInput } from '@/app/actions/accommodations'
 import { parseAccommodationEmail, searchHotelSuggestions, type HotelSuggestion } from '@/app/actions/ai'
@@ -329,13 +330,9 @@ function AddStaySheet({ open, tripId, onClose, onCreated }: {
             {/* Footer */}
             {mode === 'manual' && (
               <div className="flex-shrink-0 px-5 pb-8 pt-3 border-t border-ink/[0.06]">
-                <button
-                  onClick={handleSave}
-                  disabled={saving}
-                  className="w-full py-4 bg-brand-400 text-white font-semibold rounded-2xl hover:bg-brand-500 disabled:opacity-60 transition-colors"
-                >
-                  {saving ? 'Guardando…' : 'Guardar alojamiento'}
-                </button>
+                <Button variant="primary" size="lg" fullWidth loading={saving} onClick={handleSave}>
+                  Guardar alojamiento
+                </Button>
               </div>
             )}
           </motion.div>

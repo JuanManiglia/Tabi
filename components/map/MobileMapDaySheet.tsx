@@ -14,6 +14,9 @@ interface Props {
   flights?: Flight[]
   onPlaceFocus: (place: Place) => void
   bottomOffset?: number
+  /** Duraciones de trayecto por tramo (`${fromId}-${toId}` → min) para estimar
+   *  mejor la hora de llegada. Si falta, se usa un salto por defecto. */
+  segmentDurations?: Record<string, number | null>
 }
 
 const PEEK_RATIO     = 0.46
@@ -28,16 +31,16 @@ const TRANSPORT: Record<TransportType, { label: string; icon: React.ElementType;
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 
-export function MobileMapDaySheet({ days, flights = [], onPlaceFocus, bottomOffset = 80 }: Props) {
+export function MobileMapDaySheet({ days, flights = [], onPlaceFocus, bottomOffset = 80, segmentDurations = {} }: Props) {
   const firstId = useMemo(() => days.find(d => d.places.length > 0)?.id ?? days[0]?.id ?? '', [days])
   const [activeId, setActiveId] = useState(firstId)
   const [mode, setMode] = useState<'collapsed' | 'peek' | 'expanded'>('peek')
 
   const active        = days.find(d => d.id === activeId) ?? days[0]
   const places        = active?.places ?? []
-  // Hora aproximada de llegada (sin tiempos de trayecto reales aquí → salto por
-  // defecto). Encadena desde la 1ª parada con hora fija.
-  const arrivals      = useMemo(() => estimateArrivals(places, {}), [places])
+  // Hora aproximada de llegada usando las duraciones de trayecto reales del mapa
+  // (si aún no llegaron, estimateArrivals usa un salto por defecto).
+  const arrivals      = useMemo(() => estimateArrivals(places, segmentDurations), [places, segmentDurations])
   const dayIndex      = Math.max(0, days.findIndex(d => d.id === active?.id))
   const dayColor      = DAY_COLORS[dayIndex % DAY_COLORS.length]
   const transportToday = getTransportForDay(flights, active?.date ?? null)

@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Bookmark, Car, Check, Compass, MapPin, Plus, Ticket, Trash2, Utensils } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
+import { Button } from '@/components/ui/Button'
 import { useCurrency, currencySymbol } from '@/lib/context/CurrencyContext'
 import { getTripBookings, createTripBooking, deleteTripBooking, type BookingKind, type TripBooking } from '@/app/actions/bookings'
 import { track } from '@/lib/analytics'
@@ -261,19 +262,12 @@ export function BookingsSection({ tripId, mode = 'general' }: { tripId: string; 
               />
 
               <div className="flex gap-2">
-                <button
-                  onClick={submit}
-                  disabled={saving}
-                  className="flex items-center gap-1.5 px-4 py-2 bg-brand-400 text-white text-xs font-semibold rounded-xl hover:bg-brand-500 transition-colors disabled:opacity-50"
-                >
-                  <Check size={13} />{saving ? 'Guardando…' : 'Guardar reserva'}
-                </button>
-                <button
-                  onClick={() => setAdding(false)}
-                  className="px-3 py-2 text-xs text-ink-muted hover:text-ink rounded-xl hover:bg-surface-subtle transition-colors"
-                >
+                <Button variant="primary" size="sm" loading={saving} leadingIcon={<Check size={13} />} onClick={submit}>
+                  Guardar reserva
+                </Button>
+                <Button variant="ghost" size="sm" onClick={() => setAdding(false)}>
                   Cancelar
-                </button>
+                </Button>
               </div>
             </div>
           ) : (

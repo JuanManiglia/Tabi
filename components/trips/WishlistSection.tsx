@@ -5,6 +5,7 @@ import { AnimatePresence, motion } from 'framer-motion'
 import { Heart, Plus, X, Trash2, CalendarDays, ChevronDown, Loader2, MessageCircle, ThumbsDown, ThumbsUp } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
+import { Button } from '@/components/ui/Button'
 import { type Place, type PlaceCategory, type DayWithPlaces } from '@/lib/trips/places'
 import { addToWishlist, assignWishlistToDay, deleteWishlistPlace } from '@/app/actions/wishlist'
 import { getTripSocial, setPlaceVote, type VoteSummary } from '@/app/actions/social'
@@ -425,13 +426,9 @@ function AddWishSheet({ open, tripId, onClose, onCreated }: {
 
             {/* Footer */}
             <div className="flex-shrink-0 px-5 pb-8 pt-3 border-t border-ink/[0.06]">
-              <button
-                onClick={handleSave}
-                disabled={saving || !name.trim()}
-                className="w-full py-4 bg-brand-400 text-white font-semibold rounded-2xl hover:bg-brand-500 disabled:opacity-60 transition-colors"
-              >
-                {saving ? 'Guardando…' : 'Guardar en lista de deseos'}
-              </button>
+              <Button variant="primary" size="lg" fullWidth loading={saving} disabled={!name.trim()} onClick={handleSave}>
+                Guardar en lista de deseos
+              </Button>
             </div>
           </motion.div>
         </>

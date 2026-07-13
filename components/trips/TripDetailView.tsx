@@ -591,6 +591,9 @@ function MobileMapSection({ trip, itinerary, items, wishlistPlaces, onWishlistAd
 
   // Hide the day sheet while a place card is open so it doesn't cover the card's actions.
   const [placeCardOpen, setPlaceCardOpen] = useState(false)
+  // Duraciones de trayecto que calcula el mapa → alimentan la hora estimada de
+  // llegada en la lista del día (antes usaba un salto por defecto).
+  const [durations, setDurations] = useState<Record<string, number>>({})
 
   return (
     <div className="md:hidden fixed inset-0 z-10 top-0">
@@ -602,14 +605,14 @@ function MobileMapSection({ trip, itinerary, items, wishlistPlaces, onWishlistAd
         onPlaceAdded={onPlaceAdded}
         focusRequest={focusRequest}
         segmentModes={{}}
-        onDurationsComputed={() => {}}
+        onDurationsComputed={d => setDurations(prev => ({ ...prev, ...d }))}
         wishlistPlaces={wishlistPlaces}
         onWishlistAdd={onWishlistAdd}
         onPlacePanelOpenChange={setPlaceCardOpen}
         closedPlaceIds={closedPlaceIds}
         permanentlyClosedIds={permanentlyClosedIds}
       />
-      {!placeCardOpen && <MobileMapDaySheet days={daysForMap} flights={flights} onPlaceFocus={onPlaceFocus} />}
+      {!placeCardOpen && <MobileMapDaySheet days={daysForMap} flights={flights} onPlaceFocus={onPlaceFocus} segmentDurations={durations} />}
     </div>
   )
 }
