@@ -18,6 +18,7 @@ import { CATEGORY_CONFIG } from '@/components/itinerary/categoryConfig'
 import { useIsDark } from '@/lib/hooks/useIsDark'
 import { createPlacePinElement, ensurePinStyles } from '@/lib/maps/placePin'
 import { TabiLoader } from '@/components/brand/TabiLoader'
+import { type PlaceReview } from '@/app/actions/placeReviews'
 import { DirectionsPanel } from './DirectionsPanel'
 import { PhotoSpotLayer } from './PhotoSpotLayer'
 import { PhotoSpotCard } from './PhotoSpotCard'
@@ -151,7 +152,9 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
   const [guide, setGuide]             = useState('')
   const [guideLoading, setGuideLoading] = useState(false)
   const [guideTopic, setGuideTopic]   = useState<string | null>(null)
-  const [detailTab, setDetailTab]     = useState<'about' | 'photos'>('about')
+  const [detailTab, setDetailTab]     = useState<'about' | 'photos' | 'reviews'>('about')
+  const [reviews, setReviews]         = useState<PlaceReview[] | null>(null)
+  const [reviewsLoading, setReviewsLoading] = useState(false)
 
   // Streamed AI guide: text appears as it's generated (feels instant) + cached server-side.
   const loadGuide = async (topic: string) => {
@@ -277,7 +280,18 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
     : false
 
   useEffect(() => { setWishing(false) }, [selected])
-  useEffect(() => { setGalleryIdx(0); setGuide(''); setGuideLoading(false); setDetailTab('about') }, [selected?.googlePlaceId])
+  useEffect(() => { setGalleryIdx(0); setGuide(''); setGuideLoading(false); setDetailTab('about'); setReviews(null) }, [selected?.googlePlaceId])
+
+  // Reseñas de Google: se piden solo al abrir la pestaña (lazy + cuota).
+  useEffect(() => {
+    if (detailTab !== 'reviews' || reviews !== null || !selected?.googlePlaceId) return
+    setReviewsLoading(true)
+    import('@/app/actions/placeReviews')
+      .then(({ getPlaceReviews }) => getPlaceReviews(selected.googlePlaceId))
+      .then(rv => setReviews(rv))
+      .catch(() => setReviews([]))
+      .finally(() => setReviewsLoading(false))
+  }, [detailTab, reviews, selected?.googlePlaceId])
   useEffect(() => { onPlacePanelOpenChange?.(!!selected) }, [selected, onPlacePanelOpenChange])
   const map            = useMap()
   const placesLib      = useMapsLibrary('places')
@@ -882,17 +896,17 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
 
             {/* Pestañas: Acerca de / Fotos + acciones (guardar / cerrar) */}
             <div className="flex-shrink-0 flex items-center gap-4 px-4 border-b border-ink/[0.07]">
-              {(['about', 'photos'] as const).map(t => (
+              {([['about', 'Acerca de'], ['photos', 'Fotos'], ['reviews', 'Reseñas']] as const).map(([id, label]) => (
                 <button
-                  key={t}
-                  onClick={() => setDetailTab(t)}
+                  key={id}
+                  onClick={() => setDetailTab(id)}
                   className={cn(
                     'relative py-2.5 text-[13px] font-semibold transition-colors',
-                    detailTab === t ? 'text-ink' : 'text-ink-faint hover:text-ink-muted',
+                    detailTab === id ? 'text-ink' : 'text-ink-faint hover:text-ink-muted',
                   )}
                 >
-                  {t === 'about' ? 'Acerca de' : 'Fotos'}
-                  {detailTab === t && <span className="absolute inset-x-0 -bottom-px h-0.5 rounded-full bg-brand-400" />}
+                  {label}
+                  {detailTab === id && <span className="absolute inset-x-0 -bottom-px h-0.5 rounded-full bg-brand-400" />}
                 </button>
               ))}
               <div className="ml-auto flex items-center gap-1">
@@ -1270,6 +1284,39 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
                     </button>
                   </div>
                 </div>
+              )}
+            </div>
+            )}
+
+            {/* Reseñas de Google */}
+            {detailTab === 'reviews' && (
+            <div className="flex-1 overflow-y-auto px-4 py-3">
+              {reviewsLoading ? (
+                <div className="flex flex-col items-center justify-center py-12 gap-3">
+                  <TabiLoader size={40} />
+                  <p className="text-xs text-ink-faint">Cargando reseñas…</p>
+                </div>
+              ) : reviews && reviews.length > 0 ? (
+                <div className="space-y-3">
+                  {reviews.map((r, i) => (
+                    <div key={i} className="border-b border-ink/[0.06] last:border-0 pb-3 last:pb-0">
+                      <div className="flex items-center gap-2 mb-1">
+                        {r.photo
+                          ? <img src={r.photo} alt="" className="w-6 h-6 rounded-full object-cover flex-shrink-0" referrerPolicy="no-referrer" />
+                          : <div className="w-6 h-6 rounded-full bg-surface-subtle flex-shrink-0" />}
+                        <span className="text-[12.5px] font-semibold text-ink truncate">{r.author}</span>
+                        <span className="ml-auto flex items-center gap-0.5 text-[11px] text-amber-500 font-semibold flex-shrink-0">
+                          <Star size={10} fill="currentColor" />{r.rating}
+                        </span>
+                      </div>
+                      <p className="text-[12.5px] text-ink-muted leading-relaxed">{r.text}</p>
+                      {r.when && <p className="text-[10.5px] text-ink-faint mt-1">{r.when}</p>}
+                    </div>
+                  ))}
+                  <p className="text-[10px] text-ink-faint/70 text-center pt-1">Reseñas de Google</p>
+                </div>
+              ) : (
+                <p className="py-12 text-center text-xs text-ink-faint">Sin reseñas para este lugar.</p>
               )}
             </div>
             )}
