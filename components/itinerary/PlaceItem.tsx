@@ -25,6 +25,8 @@ interface PlaceItemProps {
   closedWarning?: boolean
   /** true cuando Google lo marca como cerrado permanentemente */
   permanentlyClosed?: boolean
+  /** Hora aproximada de llegada "HH:MM" (estimada) si la parada no tiene hora fija. */
+  estimatedArrival?: string
   /** true cuando su pin está seleccionado en el mapa (sincronización) */
   highlighted?: boolean
 }
@@ -39,7 +41,7 @@ const fmtDuration = (min: number) =>
 
 export function PlaceItem({
   place, tripId, overlay, orderNumber, dayColor,
-  onFocus, onDelete, onExpenseChange, closedWarning, permanentlyClosed, highlighted,
+  onFocus, onDelete, onExpenseChange, closedWarning, permanentlyClosed, estimatedArrival, highlighted,
 }: PlaceItemProps) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: place.id })
 
@@ -288,10 +290,18 @@ export function PlaceItem({
           )}
 
           {/* Duration (start time shows as a pill on the photo / header) */}
-          {durLabel && (
+          {(durLabel || estimatedArrival) && (
             <p className="flex items-center gap-1.5 text-[11.5px] text-ink-muted leading-tight">
               <Clock size={11} className="text-ink-faint flex-shrink-0" />
-              <span>{durLabel}</span>
+              <span>
+                {estimatedArrival && (
+                  <span className="text-ink-faint" title="Hora aproximada de llegada (estimada con los tiempos de trayecto)">
+                    ~{estimatedArrival}
+                  </span>
+                )}
+                {estimatedArrival && durLabel && ' · '}
+                {durLabel}
+              </span>
             </p>
           )}
 

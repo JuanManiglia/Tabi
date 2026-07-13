@@ -1,5 +1,5 @@
 'use client'
-import { Fragment, useState, useRef, useEffect } from 'react'
+import { Fragment, useState, useRef, useEffect, useMemo } from 'react'
 import { useDroppable } from '@dnd-kit/core'
 import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { AlertTriangle, BedDouble, ChevronDown, Map as MapIcon, Route, Undo2, Plane, TrainFront, Bus, ArrowRight, Utensils } from 'lucide-react'
@@ -11,6 +11,7 @@ import { type Flight, type TransportType, getTransportForDay } from '@/lib/trips
 import { type TravelMode, DAY_COLORS, gmapsDayUrl } from '@/lib/trips/routes'
 import { createPlace } from '@/app/actions/places'
 import { updateDayTitle } from '@/app/actions/trips'
+import { estimateArrivals, fmtHM } from '@/lib/trips/schedule'
 import { PlaceItem } from './PlaceItem'
 import { AddPlaceInline } from './AddPlaceInline'
 import { SuggestPlacesButton } from './SuggestPlacesButton'
@@ -84,6 +85,8 @@ export function DayColumn({
   const gmapsUrl       = gmapsDayUrl(places)
   const closedCount    = closedPlaceIds ? places.filter(p => closedPlaceIds.has(p.id)).length : 0
   const permClosedCount = permanentlyClosedIds ? places.filter(p => permanentlyClosedIds.has(p.id)).length : 0
+  // Hora aproximada de llegada por parada (encadena desde la 1ª con hora fija).
+  const arrivals       = useMemo(() => estimateArrivals(places, segmentDurations), [places, segmentDurations])
 
   const fmtDur = (min: number) =>
     min >= 60
@@ -344,6 +347,7 @@ export function DayColumn({
                       onExpenseChange={onExpenseChange}
                       closedWarning={closedPlaceIds?.has(place.id)}
                       permanentlyClosed={permanentlyClosedIds?.has(place.id)}
+                      estimatedArrival={arrivals[place.id] != null ? fmtHM(arrivals[place.id]) : undefined}
                       highlighted={highlightedPlaceId === place.id}
                     />
                   </Fragment>
