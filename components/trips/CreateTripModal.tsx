@@ -13,6 +13,7 @@ import { createTripAction } from '@/app/actions/trips'
 import { buildItineraryWithAI } from '@/app/actions/assistant'
 import { track } from '@/lib/analytics'
 import { type ItineraryPace } from '@/app/actions/ai'
+import { TabiLoader } from '@/components/brand/TabiLoader'
 
 interface Props {
   open: boolean
@@ -298,7 +299,7 @@ export default function CreateTripModal({ open, onClose }: Props) {
               {/* Building overlay (creating + AI itinerary) */}
               {submitting && buildingMsg && (
                 <div className="absolute inset-0 bg-surface/95 backdrop-blur-sm flex flex-col items-center justify-center gap-4 px-6 text-center z-10">
-                  <div className="w-12 h-12 rounded-full border-[3px] border-brand-400/25 border-t-brand-400 animate-spin" />
+                  <TabiLoader size={76} />
                   <div>
                     <p className="font-display text-base font-semibold text-ink">{buildingMsg}</p>
                     {aiEnabled && (

@@ -4,6 +4,7 @@ import { motion } from 'framer-motion'
 import { createClient } from '@/lib/supabase/client'
 import { TabiLogo } from '@/components/brand/TabiLogo'
 import { TabiLoader } from '@/components/brand/TabiLoader'
+import { Button } from '@/components/ui/Button'
 import { isNativeApp, openOAuthNative } from '@/lib/capacitor'
 import { type Locale, LOCALE_COOKIE } from '@/lib/i18n'
 
@@ -150,18 +151,16 @@ export default function LoginPage() {
 
           {/* Auth */}
           <div className="space-y-3">
-            <button
+            <Button
+              variant="secondary"
+              size="md"
+              fullWidth
               onClick={handleGoogleLogin}
               disabled={loading}
-              className="w-full flex items-center justify-center gap-2.5 px-4 py-3 bg-surface border border-ink/[0.06] rounded-xl text-sm font-medium text-ink shadow-[0_1px_2px_rgba(26,23,20,0.04)] hover:border-ink/[0.12] hover:bg-surface-subtle active:scale-[0.98] transition-[background-color,box-shadow,border-color,transform] duration-150 disabled:opacity-60 disabled:cursor-not-allowed"
+              leadingIcon={<GoogleIcon />}
             >
-              {loading ? (
-                <span className="w-5 h-5 rounded-full border-2 border-ink/20 border-t-ink animate-spin" />
-              ) : (
-                <GoogleIcon />
-              )}
-              <span>{loading ? t.redirecting : t.google}</span>
-            </button>
+              {loading ? t.redirecting : t.google}
+            </Button>
 
             {error && (
               <motion.p

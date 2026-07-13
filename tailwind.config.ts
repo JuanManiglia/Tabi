@@ -39,6 +39,9 @@ const config: Config = {
         display: ['var(--font-playfair)', 'Georgia', 'serif'],
       },
       fontSize: {
+        // Token de cuerpo pequeño (11px) — reemplaza los text-[11px]/[11.5px]
+        // arbitrarios que estaban por toda la app.
+        '2xs': ['0.6875rem', { lineHeight: '1rem' }],
         'display-2xl': ['4.5rem',  { lineHeight: '1.1', letterSpacing: '-0.02em' }],
         'display-xl':  ['3.75rem', { lineHeight: '1.1', letterSpacing: '-0.02em' }],
         'display-lg':  ['3rem',    { lineHeight: '1.15', letterSpacing: '-0.015em' }],
