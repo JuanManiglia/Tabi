@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { motion } from 'framer-motion'
 import { createClient } from '@/lib/supabase/client'
 import { TabiLogo } from '@/components/brand/TabiLogo'
+import { TabiLoader } from '@/components/brand/TabiLoader'
 import { isNativeApp, openOAuthNative } from '@/lib/capacitor'
 import { type Locale, LOCALE_COOKIE } from '@/lib/i18n'
 
@@ -99,6 +100,13 @@ export default function LoginPage() {
 
   return (
     <main className="min-h-screen flex">
+      {/* Overlay de maleta mientras conecta con Google */}
+      {loading && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-surface/95 backdrop-blur-sm">
+          <TabiLoader size={120} label={t.redirecting} />
+        </div>
+      )}
+
       {/* Left — hero image (hidden on mobile) */}
       <div className="hidden md:block relative flex-1">
         <img

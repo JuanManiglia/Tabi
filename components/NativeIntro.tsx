@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
-import { TabiLogo } from '@/components/brand/TabiLogo'
+import { TabiLoader } from '@/components/brand/TabiLoader'
 import { isNativeApp } from '@/lib/capacitor'
 
 /**
@@ -50,7 +50,7 @@ export function NativeIntro() {
             transition={{ duration: 0.7, ease: [0.16, 1, 0.3, 1] }}
             className="flex flex-col items-center gap-5"
           >
-            <TabiLogo variant="icon" size={120} />
+            <TabiLoader size={128} />
             <motion.span
               initial={{ opacity: 0, y: 6 }}
               animate={{ opacity: 1, y: 0 }}

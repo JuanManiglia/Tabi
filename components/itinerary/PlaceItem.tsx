@@ -141,17 +141,22 @@ export function PlaceItem({
       </div>
 
       {/* Card — photo-forward (map-led cards) */}
-      <div className={cn(
-        'flex-1 min-w-0 my-1.5 rounded-2xl overflow-hidden',
-        'bg-surface border transition-[box-shadow,opacity,border-color] duration-200',
-        highlighted && !overlay
-          ? 'border-brand-400 ring-2 ring-brand-400/40 shadow-card-hover'
-          : 'border-ink/[0.06]',
-        overlay
-          ? 'shadow-modal rotate-1 cursor-grabbing'
-          : !highlighted && 'shadow-card-rest group-hover:shadow-card-hover',
-        visited && !overlay && 'opacity-55',
-      )}>
+      <div
+        className={cn(
+          'flex-1 min-w-0 my-1.5 rounded-2xl overflow-hidden',
+          'bg-surface border transition-[box-shadow,opacity,border-color] duration-200',
+          !overlay && 'tabi-enter',
+          highlighted && !overlay
+            ? 'border-brand-400 ring-2 ring-brand-400/40 shadow-card-hover'
+            : 'border-ink/[0.06]',
+          overlay
+            ? 'shadow-modal rotate-1 cursor-grabbing'
+            : !highlighted && 'shadow-card-rest group-hover:shadow-card-hover',
+          visited && !overlay && 'opacity-55',
+        )}
+        // Cascada: cada parada entra ~50 ms después de la anterior (tope 8).
+        style={orderNumber != null ? { animationDelay: `${Math.min(orderNumber - 1, 8) * 50}ms` } : undefined}
+      >
 
         {/* Hero photo on top, or a slim category header when there's no photo */}
         {place.photo_url ? (

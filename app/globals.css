@@ -188,6 +188,57 @@
     animation: shimmer 1.8s ease-in-out infinite;
   }
 
+  /* Entrada en cascada (stagger): las tarjetas aparecen una tras otra al abrir
+     un día. Solo opacity + un pelín de translateY — sin coste. El delay lo pone
+     el componente por posición. */
+  .tabi-enter {
+    animation: tabi-enter 0.42s cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+  @keyframes tabi-enter {
+    from { opacity: 0; transform: translateY(9px); }
+    to   { opacity: 1; transform: translateY(0); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .tabi-enter { animation: none; }
+  }
+
+  /* Maleta de carga (TabiLoader): la maleta rebota con squash & stretch y la
+     etiqueta 旅 se balancea colgando. Solo transform/opacity → sin coste. */
+  .tabi-loader-bag {
+    transform-box: fill-box;
+    transform-origin: 50% 100%;
+    animation: tabi-hop 1.5s cubic-bezier(0.33, 0, 0.28, 1) infinite;
+  }
+  .tabi-loader-tag {
+    transform-box: fill-box;
+    transform-origin: 50% 4%;
+    animation: tabi-tag-swing 1.5s ease-in-out infinite;
+  }
+  .tabi-loader-shadow {
+    transform-box: fill-box;
+    transform-origin: 50% 50%;
+    animation: tabi-loader-shadow 1.5s cubic-bezier(0.33, 0, 0.28, 1) infinite;
+  }
+  @keyframes tabi-hop {
+    0%, 100% { transform: translateY(0) scale(1, 1); }
+    24%      { transform: translateY(-24px) scale(0.98, 1.03); }
+    44%      { transform: translateY(0) scale(1.07, 0.9); }
+    60%      { transform: translateY(-9px) scale(0.99, 1.01); }
+    76%      { transform: translateY(0) scale(1.04, 0.96); }
+  }
+  @keyframes tabi-tag-swing {
+    0%, 100% { transform: rotate(-10deg); }
+    50%      { transform: rotate(10deg); }
+  }
+  @keyframes tabi-loader-shadow {
+    0%, 100% { transform: scale(1); opacity: 0.18; }
+    24%      { transform: scale(0.66); opacity: 0.09; }
+    44%      { transform: scale(1.12); opacity: 0.22; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .tabi-loader-bag, .tabi-loader-tag, .tabi-loader-shadow { animation: none; }
+  }
+
   .glass {
     backdrop-filter: blur(12px) saturate(1.5);
     background: rgba(255, 255, 255, 0.85);
