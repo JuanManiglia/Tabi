@@ -807,7 +807,7 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
             exit={{ opacity: 0, y: -8, x: 0 }}
             transition={{ duration: 0.24, ease: [0.23, 1, 0.32, 1] }}
             data-tabi-version="rich-panel-v4"
-            className="tabi-rich-panel absolute z-20 bg-surface/97 backdrop-blur-xl shadow-modal flex flex-col overflow-hidden rounded-t-3xl border-t border-ink/10 md:rounded-none md:border-t-0 md:border-l md:border-l-ink/[0.06]"
+            className="tabi-rich-panel absolute z-20 bg-surface shadow-modal flex flex-col overflow-hidden rounded-t-3xl border-t border-ink/10 md:rounded-none md:border-t-0 md:border-l md:border-l-ink/[0.06]"
             style={{
               top: 'var(--tabi-panel-top, auto)',
               left: 'var(--tabi-panel-left, 0px)',

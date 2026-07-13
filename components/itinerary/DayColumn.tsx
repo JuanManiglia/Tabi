@@ -200,7 +200,7 @@ export function DayColumn({
               <button
                 onClick={e => { e.stopPropagation(); onOptimizeDay(day.id) }}
                 title="Reordenar las paradas por cercanía"
-                className="inline-flex items-center gap-1 text-[11px] font-semibold text-brand-400 hover:text-brand-500 px-2 py-1 rounded-lg hover:bg-brand-50 transition-colors"
+                className="inline-flex items-center gap-1 text-[11px] font-semibold text-ink-muted hover:text-ink px-2 py-1 rounded-lg hover:bg-surface-subtle transition-colors"
               >
                 <Route size={12} />
                 <span className="hidden sm:inline">Optimizar ruta</span>
