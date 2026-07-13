@@ -236,7 +236,7 @@ export function TripBottomNav({ activeSection, onSectionChange, showToday }: Omi
             key={id}
             onClick={() => pick(id)}
             className={cn(
-              'flex flex-col items-center justify-center gap-1 min-h-[52px] py-2 transition-colors',
+              'tap flex flex-col items-center justify-center gap-1 min-h-[52px] py-2 transition-colors',
               activeSection === id ? 'text-brand-400' : 'text-ink-muted',
             )}
           >

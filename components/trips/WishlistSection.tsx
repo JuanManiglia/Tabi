@@ -9,6 +9,7 @@ import { type Place, type PlaceCategory, type DayWithPlaces } from '@/lib/trips/
 import { addToWishlist, assignWishlistToDay, deleteWishlistPlace } from '@/app/actions/wishlist'
 import { getTripSocial, setPlaceVote, type VoteSummary } from '@/app/actions/social'
 import { track } from '@/lib/analytics'
+import { tapLight } from '@/lib/haptics'
 import { PlaceCommentsSheet } from './PlaceCommentsSheet'
 import { CATEGORY_CONFIG, CATEGORIES } from '@/components/itinerary/categoryConfig'
 
@@ -47,6 +48,7 @@ export function WishlistSection({ tripId, initialWishlist, itinerary, onAssigned
       mine: next,
     }
     setVotes(prev => ({ ...prev, [placeId]: updated }))
+    tapLight()
     if (next !== 0) track('place_voted', { dir: next })
     const ok = await setPlaceVote(placeId, tripId, next)
     if (!ok) {

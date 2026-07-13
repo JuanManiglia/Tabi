@@ -343,7 +343,7 @@ function DaySelector({ days, items }: { days: DayWithPlaces[]; items: PlaceMap }
               ref={el => { chipsRef.current[d.id] = el }}
               onClick={() => go(d.id)}
               className={cn(
-                'flex-shrink-0 flex flex-col items-center justify-center min-w-[46px] px-2.5 py-1.5 rounded-xl border transition-colors',
+                'tap flex-shrink-0 flex flex-col items-center justify-center min-w-[46px] px-2.5 py-1.5 rounded-xl border transition-colors',
                 active ? 'bg-brand-50 border-brand-400/40' : 'bg-surface border-ink/[0.06] hover:border-ink/[0.12]',
               )}
             >

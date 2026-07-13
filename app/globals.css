@@ -162,6 +162,20 @@
 }
 
 @layer utilities {
+  /* Press state: el elemento se hunde un pelín al tocarlo. La firma táctil de
+     una app cuidada. Solo transform/opacity → gratis para la GPU, sin coste. */
+  .tap {
+    transition: transform 0.13s cubic-bezier(0.4, 0, 0.2, 1);
+    -webkit-tap-highlight-color: transparent;
+  }
+  .tap:active {
+    transform: scale(0.97);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .tap { transition: none; }
+    .tap:active { transform: none; }
+  }
+
   .skeleton {
     background: linear-gradient(
       90deg,

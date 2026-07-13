@@ -10,6 +10,7 @@ import { deletePlace, updatePlaceNotes, updatePlaceExpense } from '@/app/actions
 import { CATEGORY_CONFIG } from './categoryConfig'
 import { useCurrency, currencySymbol } from '@/lib/context/CurrencyContext'
 import { ExpenseSheet } from './ExpenseSheet'
+import { tapLight } from '@/lib/haptics'
 
 interface PlaceItemProps {
   place: Place
@@ -57,6 +58,7 @@ export function PlaceItem({
     if (typeof window !== 'undefined') setVisited(window.localStorage.getItem(visitedKey) === '1')
   }, [visitedKey])
   const toggleVisited = () => {
+    tapLight()
     setVisited(prev => {
       const next = !prev
       try { window.localStorage.setItem(visitedKey, next ? '1' : '0') } catch { /* ignore */ }
@@ -156,7 +158,7 @@ export function PlaceItem({
           <button
             type="button"
             onClick={() => !overlay && onFocus?.(place)}
-            className="relative block w-full h-28 overflow-hidden bg-surface-subtle group/photo"
+            className="tap relative block w-full h-28 overflow-hidden bg-surface-subtle group/photo"
             aria-label="Ver detalles"
           >
             <img

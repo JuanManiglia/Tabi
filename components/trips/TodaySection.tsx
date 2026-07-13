@@ -11,6 +11,7 @@ import { CATEGORY_CONFIG } from '@/components/itinerary/categoryConfig'
 import { DAY_COLORS } from '@/lib/trips/routes'
 import { getDayForecast, weatherMeta, type DayForecast } from '@/lib/weather/forecast'
 import { track } from '@/lib/analytics'
+import { tapLight, tapSuccess } from '@/lib/haptics'
 
 // Modo Hoy — compañero de viaje mientras el viaje está EN CURSO: siguiente
 // parada con distancia a pie desde el GPS, clima de hoy, transporte y hotel
@@ -75,6 +76,9 @@ export function TodaySection({ trip, itinerary, items, accommodations, flights, 
       const on = !next.has(placeId)
       if (on) next.add(placeId); else next.delete(placeId)
       try { window.localStorage.setItem(`tabi:visited:${placeId}`, on ? '1' : '0') } catch { /* ignore */ }
+      // Éxito háptico al completar la última parada del día; toque normal si no.
+      if (on && places.length > 0 && next.size === places.length) tapSuccess()
+      else tapLight()
       return next
     })
   }
@@ -260,7 +264,7 @@ export function TodaySection({ trip, itinerary, items, accommodations, flights, 
                   target="_blank"
                   rel="noopener noreferrer"
                   onClick={() => track('today_navigate')}
-                  className="flex-1 flex items-center justify-center gap-2 py-2.5 rounded-xl bg-brand-400 text-white text-sm font-semibold hover:bg-brand-500 transition-colors"
+                  className="tap flex-1 flex items-center justify-center gap-2 py-2.5 rounded-xl bg-brand-400 text-white text-sm font-semibold hover:bg-brand-500 transition-colors"
                 >
                   <Navigation size={15} />
                   Cómo llegar
@@ -268,7 +272,7 @@ export function TodaySection({ trip, itinerary, items, accommodations, flights, 
               )}
               <button
                 onClick={() => toggleVisited(nextStop.id)}
-                className="flex-1 flex items-center justify-center gap-2 py-2.5 rounded-xl border border-ink/[0.12] text-sm font-semibold text-ink hover:bg-surface-subtle transition-colors"
+                className="tap flex-1 flex items-center justify-center gap-2 py-2.5 rounded-xl border border-ink/[0.12] text-sm font-semibold text-ink hover:bg-surface-subtle transition-colors"
               >
                 <Check size={15} />
                 Visitado
@@ -309,7 +313,7 @@ export function TodaySection({ trip, itinerary, items, accommodations, flights, 
                   onClick={() => toggleVisited(p.id)}
                   aria-label={done ? 'Marcar como no visitado' : 'Marcar como visitado'}
                   className={cn(
-                    'w-[20px] h-[20px] rounded-full border-2 flex items-center justify-center flex-shrink-0 transition-colors',
+                    'tap w-[20px] h-[20px] rounded-full border-2 flex items-center justify-center flex-shrink-0 transition-colors',
                     done ? 'bg-brand-400 border-brand-400 text-white' : 'border-ink/20 text-transparent hover:border-brand-400',
                   )}
                 >
