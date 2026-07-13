@@ -87,6 +87,9 @@ interface Props {
   /** Notifies when the rich place panel opens/closes, so the mobile day sheet
    *  can hide and not cover the card's actions. */
   onPlacePanelOpenChange?: (open: boolean) => void
+  /** Al clicar un pin del itinerario, notifica su id para resaltar y hacer
+   *  scroll a esa parada en la lista (sincronización mapa → itinerario). */
+  onItinerarySelect?: (placeId: string | null) => void
 }
 
 export function MapPanel(props: Props) {
@@ -119,7 +122,7 @@ function todayHoursFrom(oh: { weekdayDescriptions?: string[] } | null | undefine
   return wd[idx]?.replace(/^[^:]+:\s*/, '') ?? null
 }
 
-function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focusRequest, segmentModes, onDurationsComputed, onTransitStepsComputed, wishlistPlaces, onWishlistAdd, onPlacePanelOpenChange }: Props) {
+function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focusRequest, segmentModes, onDurationsComputed, onTransitStepsComputed, wishlistPlaces, onWishlistAdd, onPlacePanelOpenChange, onItinerarySelect }: Props) {
   const [selected, setSelected]           = useState<SelectedPlace | null>(null)
   const [galleryIdx, setGalleryIdx]       = useState(0)
   // Wanderlog-style place-card actions (only for saved places)
@@ -279,7 +282,8 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
   const closePanel = useCallback(() => {
     setSelected(null)
     setSelectedItineraryId(null)
-  }, [])
+    onItinerarySelect?.(null)
+  }, [onItinerarySelect])
 
   const handlePhotoSpotClick = useCallback((s: PhotoSpot) => {
     setSelectedPhotoSpot(s)
@@ -291,6 +295,7 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
   // hours, description) from Google Places — Wanderlog-style.
   const openSavedPlace = useCallback(async (place: Place) => {
     setSelectedItineraryId(place.id)
+    onItinerarySelect?.(place.id)
     if (map && place.lat != null && place.lng != null) map.panTo({ lat: place.lat, lng: place.lng })
     setSelected({
       googlePlaceId: place.google_place_id ?? `saved-${place.id}`,
@@ -360,7 +365,7 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
     } catch {
       /* keep the instant view if enrichment fails */
     }
-  }, [map, placesLib])
+  }, [map, placesLib, onItinerarySelect])
 
   const handlePlaceClick = useCallback((p: Place) => {
     void openSavedPlace(p)

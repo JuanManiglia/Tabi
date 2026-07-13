@@ -44,13 +44,14 @@ interface Props {
   flights?: Flight[]
   allTripPlaces?: string[]
   closedPlaceIds?: Set<string>
+  highlightedPlaceId?: string | null
 }
 
 export function DayColumn({
   day, dayIndex, places, tripId, tripTitle, destination,
   segmentModes, segmentDurations, segmentTransit,
   onPlaceAdded, onPlaceDeleted, onSegmentModeChange, onOptimizeDay, onUndoOptimize, canUndoOptimize, onPlaceFocus, onExpenseChange,
-  accommodations, wishlistPlaces, flights, allTripPlaces, closedPlaceIds,
+  accommodations, wishlistPlaces, flights, allTripPlaces, closedPlaceIds, highlightedPlaceId,
 }: Props) {
   const dayColor   = DAY_COLORS[dayIndex % DAY_COLORS.length]
   const [collapsed, setCollapsed] = useState(false)
@@ -328,6 +329,7 @@ export function DayColumn({
                       onDelete={placeId => onPlaceDeleted(day.id, placeId)}
                       onExpenseChange={onExpenseChange}
                       closedWarning={closedPlaceIds?.has(place.id)}
+                      highlighted={highlightedPlaceId === place.id}
                     />
                   </Fragment>
                 )

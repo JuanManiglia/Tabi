@@ -22,6 +22,8 @@ interface PlaceItemProps {
   onExpenseChange?: (placeId: string, cost: number | null, isShared: boolean, splitCount: number) => void
   /** true cuando el sitio suele estar cerrado el día en que está planificado */
   closedWarning?: boolean
+  /** true cuando su pin está seleccionado en el mapa (sincronización) */
+  highlighted?: boolean
 }
 
 const fmtCost = (n: number) =>
@@ -34,7 +36,7 @@ const fmtDuration = (min: number) =>
 
 export function PlaceItem({
   place, tripId, overlay, orderNumber, dayColor,
-  onFocus, onDelete, onExpenseChange, closedWarning,
+  onFocus, onDelete, onExpenseChange, closedWarning, highlighted,
 }: PlaceItemProps) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: place.id })
 
@@ -115,8 +117,12 @@ export function PlaceItem({
   return (
     <div
       ref={setNodeRef}
+      id={overlay ? undefined : `place-${place.id}`}
       style={style}
-      className={cn('flex items-stretch gap-3 group', isDragging && !overlay && 'opacity-40')}
+      className={cn(
+        'flex items-stretch gap-3 group scroll-mt-24',
+        isDragging && !overlay && 'opacity-40',
+      )}
     >
       {/* Numbered category badge (sits on timeline rail) */}
       <div className="flex-shrink-0 pt-3">
@@ -135,10 +141,13 @@ export function PlaceItem({
       {/* Card — photo-forward (map-led cards) */}
       <div className={cn(
         'flex-1 min-w-0 my-1.5 rounded-2xl overflow-hidden',
-        'bg-surface border border-ink/[0.06] transition-[box-shadow,opacity] duration-200',
+        'bg-surface border transition-[box-shadow,opacity,border-color] duration-200',
+        highlighted && !overlay
+          ? 'border-brand-400 ring-2 ring-brand-400/40 shadow-card-hover'
+          : 'border-ink/[0.06]',
         overlay
           ? 'shadow-modal rotate-1 cursor-grabbing'
-          : 'shadow-card-rest group-hover:shadow-card-hover',
+          : !highlighted && 'shadow-card-rest group-hover:shadow-card-hover',
         visited && !overlay && 'opacity-55',
       )}>
 

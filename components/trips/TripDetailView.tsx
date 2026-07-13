@@ -386,6 +386,13 @@ function ItineraryTab({ trip, itinerary, items, setItems, onExpenseChange, accom
   const [segmentModes,     setSegmentModes]     = useState<Record<string, TravelMode>>({})
   const [segmentDurations, setSegmentDurations] = useState<Record<string, number | null>>({})
   const [segmentTransit,   setSegmentTransit]   = useState<Record<string, DirectionStep[]>>({})
+  // Sincronización mapa → itinerario: al clicar un pin, se resalta su parada
+  // en la lista y se hace scroll hasta ella.
+  const [mapSelectedId, setMapSelectedId] = useState<string | null>(null)
+  useEffect(() => {
+    if (!mapSelectedId) return
+    document.getElementById(`place-${mapSelectedId}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  }, [mapSelectedId])
 
   const handleSegmentModeChange = useCallback((fromId: string, toId: string, mode: TravelMode) => {
     setSegmentModes(prev => ({ ...prev, [`${fromId}-${toId}`]: mode }))
@@ -507,6 +514,7 @@ function ItineraryTab({ trip, itinerary, items, setItems, onExpenseChange, accom
           closedPlaceIds={closedPlaceIds}
           suggestionsByDay={daySuggestions}
           onNavigateSection={onNavigate}
+          highlightedPlaceId={mapSelectedId}
         />
       </div>
 
@@ -529,6 +537,7 @@ function ItineraryTab({ trip, itinerary, items, setItems, onExpenseChange, accom
             onTransitStepsComputed={handleTransitStepsComputed}
             wishlistPlaces={wishlistPlaces}
             onWishlistAdd={onWishlistAdd}
+            onItinerarySelect={setMapSelectedId}
           />
         </div>
       )}

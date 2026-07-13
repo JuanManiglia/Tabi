@@ -67,9 +67,11 @@ interface Props {
   /** Sugerencias de asistente por día (falta de hotel, tramo largo). */
   suggestionsByDay?: Record<string, import('@/lib/trips/suggestions').DaySuggestion[]>
   onNavigateSection?: (section: 'stays' | 'flights') => void
+  /** Parada resaltada al clicar su pin en el mapa. */
+  highlightedPlaceId?: string | null
 }
 
-export function ItineraryBoard({ days, tripId, tripTitle, destination, items, setItems, segmentModes, segmentDurations, segmentTransit, onSegmentModeChange, onPlaceFocus, onExpenseChange, accommodations, wishlistPlaces, flights, closedPlaceIds, suggestionsByDay, onNavigateSection }: Props) {
+export function ItineraryBoard({ days, tripId, tripTitle, destination, items, setItems, segmentModes, segmentDurations, segmentTransit, onSegmentModeChange, onPlaceFocus, onExpenseChange, accommodations, wishlistPlaces, flights, closedPlaceIds, suggestionsByDay, onNavigateSection, highlightedPlaceId }: Props) {
   const handlePlaceDeleted = useCallback((dayId: string, placeId: string) => {
     setItems(prev => ({ ...prev, [dayId]: (prev[dayId] ?? []).filter(p => p.id !== placeId) }))
   }, [setItems])
@@ -256,6 +258,7 @@ export function ItineraryBoard({ days, tripId, tripTitle, destination, items, se
             flights={flights}
             allTripPlaces={allTripPlaceNames}
             closedPlaceIds={closedPlaceIds}
+            highlightedPlaceId={highlightedPlaceId}
           />
           </div>
         ))}
