@@ -236,6 +236,13 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
     if (!selectedItineraryId) return -1
     return days.findIndex(d => d.places.some(p => p.id === selectedItineraryId))
   }, [days, selectedItineraryId])
+  // Día a resaltar en el mapa: el de la parada seleccionada, o el día activo de
+  // los chips. Su ruta se pinta gruesa + halo (estilo Wanderlog) y las demás se
+  // atenúan, para que se lea UN recorrido y no spaghetti de 17 días.
+  const emphasizedDayIndex = useMemo(() => {
+    if (focusedDayIndex >= 0) return focusedDayIndex
+    return days.findIndex(d => d.id === selectedDayId)
+  }, [focusedDayIndex, days, selectedDayId])
   const isDark = useIsDark()
 
   const directionsDest = useMemo(() => places.find(p => p.id === directionsDestId) ?? null, [places, directionsDestId])
@@ -680,6 +687,7 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
             key={day.id}
             dayIndex={i}
             active={i < activeRouteDays || i === focusedDayIndex}
+            emphasized={emphasizedDayIndex < 0 || i === emphasizedDayIndex}
             places={day.places}
             segmentModes={segmentModes}
             onDurationsComputed={onDurationsComputed}
@@ -1299,10 +1307,12 @@ function HighlightedRoute({ path }: { path: google.maps.LatLngLiteral[] }) {
   return null
 }
 
-function DayRouteLayer({ dayIndex, active, places, segmentModes, onDurationsComputed, onTransitStepsComputed, selectedPlaceId, onPlaceClick }: {
+function DayRouteLayer({ dayIndex, active, emphasized, places, segmentModes, onDurationsComputed, onTransitStepsComputed, selectedPlaceId, onPlaceClick }: {
   dayIndex: number
   /** false = aún no le toca calcular rutas (cola escalonada) — pinta línea recta */
   active: boolean
+  /** true = ruta gruesa + halo (día enfocado); false = atenuada (día de fondo) */
+  emphasized: boolean
   places: Place[]
   segmentModes: Record<string, TravelMode>
   onDurationsComputed: (durations: Record<string, number>) => void
@@ -1374,12 +1384,12 @@ function DayRouteLayer({ dayIndex, active, places, segmentModes, onDurationsComp
     <>
       {/* `active` solo decide CUÁNDO calcular; una vez hay rutas, se quedan */}
       {(computing || segments.length === 0) && ordered.length >= 2 && (
-        <StraightPolyline places={ordered} color={color} />
+        <StraightPolyline places={ordered} color={color} emphasized={emphasized} />
       )}
       {!computing && segments.map((seg, i) =>
         seg.fallback
-          ? <FallbackPolyline key={i} path={seg.path} color={color} />
-          : <RoutePolyline    key={i} path={seg.path} color={color} />
+          ? <FallbackPolyline key={i} path={seg.path} color={color} emphasized={emphasized} />
+          : <RoutePolyline    key={i} path={seg.path} color={color} emphasized={emphasized} />
       )}
       {ordered.map((place, i) => (
         <NumberedMarker key={place.id} place={place} index={i + 1} color={color} selected={place.id === selectedPlaceId} onClick={onPlaceClick} />
@@ -1388,27 +1398,37 @@ function DayRouteLayer({ dayIndex, active, places, segmentModes, onDurationsComp
   )
 }
 
-function RoutePolyline({ path, color }: { path: google.maps.LatLngLiteral[]; color: string }) {
+function RoutePolyline({ path, color, emphasized }: { path: google.maps.LatLngLiteral[]; color: string; emphasized?: boolean }) {
   const map = useMap()
   useEffect(() => {
     if (!map || path.length < 2) return
-    const line = new google.maps.Polyline({ path, geodesic: true, strokeColor: color, strokeOpacity: 0.8, strokeWeight: 3, map })
-    return () => { line.setMap(null) }
-  }, [map, path, color])
+    const lines: google.maps.Polyline[] = []
+    if (emphasized) {
+      // Casing blanco por debajo + línea de color gruesa encima: la ruta del día
+      // enfocado destaca y se lee como un recorrido claro (estilo Wanderlog/Google).
+      lines.push(new google.maps.Polyline({ path, geodesic: true, strokeColor: '#ffffff', strokeOpacity: 0.95, strokeWeight: 8, zIndex: 3, map }))
+      lines.push(new google.maps.Polyline({ path, geodesic: true, strokeColor: color, strokeOpacity: 1, strokeWeight: 5, zIndex: 4, map }))
+    } else {
+      lines.push(new google.maps.Polyline({ path, geodesic: true, strokeColor: color, strokeOpacity: 0.3, strokeWeight: 2.5, zIndex: 1, map }))
+    }
+    return () => { lines.forEach(l => l.setMap(null)) }
+  }, [map, path, color, emphasized])
   return null
 }
 
-function StraightPolyline({ places, color }: { places: Place[]; color: string }) {
+function StraightPolyline({ places, color, emphasized }: { places: Place[]; color: string; emphasized?: boolean }) {
   const map = useMap()
   useEffect(() => {
     if (!map || places.length < 2) return
-    const line = new google.maps.Polyline({ path: places.map(p => ({ lat: p.lat!, lng: p.lng! })), geodesic: true, strokeColor: color, strokeOpacity: 0.35, strokeWeight: 2, map })
+    const path = places.map(p => ({ lat: p.lat!, lng: p.lng! }))
+    const line = new google.maps.Polyline({ path, geodesic: true, strokeColor: color,
+      strokeOpacity: emphasized ? 0.5 : 0.2, strokeWeight: emphasized ? 3.5 : 2, map })
     return () => { line.setMap(null) }
-  }, [map, places, color])
+  }, [map, places, color, emphasized])
   return null
 }
 
-function FallbackPolyline({ path, color }: { path: google.maps.LatLngLiteral[]; color: string }) {
+function FallbackPolyline({ path, color, emphasized }: { path: google.maps.LatLngLiteral[]; color: string; emphasized?: boolean }) {
   const map = useMap()
   useEffect(() => {
     if (!map || path.length < 2) return
@@ -1417,11 +1437,11 @@ function FallbackPolyline({ path, color }: { path: google.maps.LatLngLiteral[]; 
       geodesic: true,
       strokeColor: color,
       strokeOpacity: 0,
-      icons: [{ icon: { path: 'M 0,-1 0,1', strokeOpacity: 0.5, scale: 3 }, offset: '0', repeat: '12px' }],
+      icons: [{ icon: { path: 'M 0,-1 0,1', strokeOpacity: emphasized ? 0.7 : 0.25, scale: emphasized ? 3.5 : 2.5 }, offset: '0', repeat: '12px' }],
       map,
     })
     return () => { line.setMap(null) }
-  }, [map, path, color])
+  }, [map, path, color, emphasized])
   return null
 }
 
