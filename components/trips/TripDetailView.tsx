@@ -153,6 +153,9 @@ export function TripDetailView({ trip, itinerary, initialStays, initialWishlist,
     }))
   }, [])
 
+  // Cerrado (ese día / permanente) para el mapa móvil (el itinerario lo calcula aparte).
+  const { closedPlaceIds: mobileClosedIds, permanentlyClosedIds: mobilePermClosedIds } = useClosedPlaces(trip.id, itinerary, items)
+
   return (
     <CurrencyContext.Provider value={tripCurrency}>
       {/* Desktop sidebar */}
@@ -174,6 +177,8 @@ export function TripDetailView({ trip, itinerary, initialStays, initialWishlist,
             focusRequest={focusRequest}
             onPlaceFocus={handlePlaceFocus}
             flights={initialFlights}
+            closedPlaceIds={mobileClosedIds}
+            permanentlyClosedIds={mobilePermClosedIds}
           />
         )}
 
@@ -381,35 +386,11 @@ interface ItineraryTabProps {
   onNavigate: (section: TripSection) => void
 }
 
-function ItineraryTab({ trip, itinerary, items, setItems, onExpenseChange, accommodations, wishlistPlaces, onWishlistAdd, isLive, focusRequest, onPlaceFocus, flights, placesLimit, onNavigate }: ItineraryTabProps) {
-  const isDesktop = useIsDesktop()
-  const [segmentModes,     setSegmentModes]     = useState<Record<string, TravelMode>>({})
-  const [segmentDurations, setSegmentDurations] = useState<Record<string, number | null>>({})
-  const [segmentTransit,   setSegmentTransit]   = useState<Record<string, DirectionStep[]>>({})
-  // Sincronización mapa → itinerario: al clicar un pin, se resalta su parada
-  // en la lista y se hace scroll hasta ella.
-  const [mapSelectedId, setMapSelectedId] = useState<string | null>(null)
-  useEffect(() => {
-    if (!mapSelectedId) return
-    document.getElementById(`place-${mapSelectedId}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
-  }, [mapSelectedId])
-
-  const handleSegmentModeChange = useCallback((fromId: string, toId: string, mode: TravelMode) => {
-    setSegmentModes(prev => ({ ...prev, [`${fromId}-${toId}`]: mode }))
-    setSegmentDurations(prev => ({ ...prev, [`${fromId}-${toId}`]: null }))
-  }, [])
-
-  const handleDurationsComputed = useCallback((durations: Record<string, number>) => {
-    setSegmentDurations(prev => ({ ...prev, ...durations }))
-  }, [])
-
-  const handleTransitStepsComputed = useCallback((steps: Record<string, DirectionStep[]>) => {
-    setSegmentTransit(prev => ({ ...prev, ...steps }))
-  }, [])
-
-  // Conflictos de horario: lugares que suelen estar CERRADOS el día en que los
-  // tienes planificados. Horarios vía caché compartida (place_hours) — solo se
-  // consulta Google la primera vez que alguien planifica ese sitio.
+// Conflictos de horario: paradas que suelen cerrar el día planificado (ámbar) o
+// están cerradas permanentemente (rojo). Horarios vía caché compartida
+// (place_hours) — solo se consulta Google la primera vez. Hook compartido por el
+// itinerario y el mapa (móvil + desktop), así el mismo cálculo alimenta ambos.
+function useClosedPlaces(tripId: string, itinerary: DayWithPlaces[], items: PlaceMap) {
   const [closedPlaceIds, setClosedPlaceIds] = useState<Set<string>>(new Set())
   const [permanentlyClosedIds, setPermanentlyClosedIds] = useState<Set<string>>(new Set())
   useEffect(() => {
@@ -444,7 +425,38 @@ function ItineraryTab({ trip, itinerary, items, setItems, onExpenseChange, accom
     return () => { alive = false }
   // Snapshot al montar: los horarios no cambian durante la sesión.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [trip.id])
+  }, [tripId])
+  return { closedPlaceIds, permanentlyClosedIds }
+}
+
+function ItineraryTab({ trip, itinerary, items, setItems, onExpenseChange, accommodations, wishlistPlaces, onWishlistAdd, isLive, focusRequest, onPlaceFocus, flights, placesLimit, onNavigate }: ItineraryTabProps) {
+  const isDesktop = useIsDesktop()
+  const [segmentModes,     setSegmentModes]     = useState<Record<string, TravelMode>>({})
+  const [segmentDurations, setSegmentDurations] = useState<Record<string, number | null>>({})
+  const [segmentTransit,   setSegmentTransit]   = useState<Record<string, DirectionStep[]>>({})
+  // Sincronización mapa → itinerario: al clicar un pin, se resalta su parada
+  // en la lista y se hace scroll hasta ella.
+  const [mapSelectedId, setMapSelectedId] = useState<string | null>(null)
+  useEffect(() => {
+    if (!mapSelectedId) return
+    document.getElementById(`place-${mapSelectedId}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  }, [mapSelectedId])
+
+  const handleSegmentModeChange = useCallback((fromId: string, toId: string, mode: TravelMode) => {
+    setSegmentModes(prev => ({ ...prev, [`${fromId}-${toId}`]: mode }))
+    setSegmentDurations(prev => ({ ...prev, [`${fromId}-${toId}`]: null }))
+  }, [])
+
+  const handleDurationsComputed = useCallback((durations: Record<string, number>) => {
+    setSegmentDurations(prev => ({ ...prev, ...durations }))
+  }, [])
+
+  const handleTransitStepsComputed = useCallback((steps: Record<string, DirectionStep[]>) => {
+    setSegmentTransit(prev => ({ ...prev, ...steps }))
+  }, [])
+
+  // Cerrado ese día (ámbar) / permanente (rojo) — hook compartido con el mapa.
+  const { closedPlaceIds, permanentlyClosedIds } = useClosedPlaces(trip.id, itinerary, items)
 
   const daySuggestions = useMemo(
     () => suggestionsByDay(trip.end_date, itinerary, items, accommodations, flights, trip.destinations),
@@ -543,6 +555,8 @@ function ItineraryTab({ trip, itinerary, items, setItems, onExpenseChange, accom
             wishlistPlaces={wishlistPlaces}
             onWishlistAdd={onWishlistAdd}
             onItinerarySelect={setMapSelectedId}
+            closedPlaceIds={closedPlaceIds}
+            permanentlyClosedIds={permanentlyClosedIds}
           />
         </div>
       )}
@@ -560,9 +574,11 @@ interface MobileMapProps {
   onWishlistAdd: (place: Place) => void
   onPlaceAdded: (dayId: string, place: Place) => void
   flights: Flight[]
+  closedPlaceIds?: Set<string>
+  permanentlyClosedIds?: Set<string>
 }
 
-function MobileMapSection({ trip, itinerary, items, wishlistPlaces, onWishlistAdd, onPlaceAdded, focusRequest, onPlaceFocus, flights }: MobileMapProps & { focusRequest: { place: Place; key: number } | null; onPlaceFocus: (place: Place) => void }) {
+function MobileMapSection({ trip, itinerary, items, wishlistPlaces, onWishlistAdd, onPlaceAdded, focusRequest, onPlaceFocus, flights, closedPlaceIds, permanentlyClosedIds }: MobileMapProps & { focusRequest: { place: Place; key: number } | null; onPlaceFocus: (place: Place) => void }) {
   const daysForMap = useMemo(
     () => itinerary.map(d => ({ ...d, places: items[d.id] ?? [] })),
     [itinerary, items],
@@ -590,6 +606,8 @@ function MobileMapSection({ trip, itinerary, items, wishlistPlaces, onWishlistAd
         wishlistPlaces={wishlistPlaces}
         onWishlistAdd={onWishlistAdd}
         onPlacePanelOpenChange={setPlaceCardOpen}
+        closedPlaceIds={closedPlaceIds}
+        permanentlyClosedIds={permanentlyClosedIds}
       />
       {!placeCardOpen && <MobileMapDaySheet days={daysForMap} flights={flights} onPlaceFocus={onPlaceFocus} />}
     </div>

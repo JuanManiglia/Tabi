@@ -2,7 +2,7 @@
 import { useState, useRef, useEffect, useCallback, useMemo } from 'react'
 import { APIProvider, Map, useMap, useMapsLibrary, type MapMouseEvent } from '@vis.gl/react-google-maps'
 import { motion, AnimatePresence } from 'framer-motion'
-import { Search, X, Plus, ChevronDown, ChevronLeft, ChevronRight, Star, Phone, Globe, MapPin, Heart, Bus, Crosshair, Camera, Clock, Navigation, Check, StickyNote, Wallet, Utensils, Sparkles } from 'lucide-react'
+import { Search, X, Plus, ChevronDown, ChevronLeft, ChevronRight, Star, Phone, Globe, MapPin, Heart, Bus, Crosshair, Camera, Clock, Navigation, Check, StickyNote, Wallet, Utensils, Sparkles, AlertTriangle } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { type DayWithPlaces, type Place, type PlaceCategory } from '@/lib/trips/places'
@@ -91,6 +91,10 @@ interface Props {
   /** Al clicar un pin del itinerario, notifica su id para resaltar y hacer
    *  scroll a esa parada en la lista (sincronización mapa → itinerario). */
   onItinerarySelect?: (placeId: string | null) => void
+  /** Paradas que suelen cerrar el día planificado / cerradas permanentemente
+   *  (calculado en TripDetailView). Se muestran en la ficha del lugar. */
+  closedPlaceIds?: Set<string>
+  permanentlyClosedIds?: Set<string>
 }
 
 export function MapPanel(props: Props) {
@@ -131,7 +135,7 @@ function todayHoursFrom(oh: { weekdayDescriptions?: string[] } | null | undefine
   return wd[idx]?.replace(/^[^:]+:\s*/, '') ?? null
 }
 
-function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focusRequest, segmentModes, onDurationsComputed, onTransitStepsComputed, wishlistPlaces, onWishlistAdd, onPlacePanelOpenChange, onItinerarySelect }: Props) {
+function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focusRequest, segmentModes, onDurationsComputed, onTransitStepsComputed, wishlistPlaces, onWishlistAdd, onPlacePanelOpenChange, onItinerarySelect, closedPlaceIds, permanentlyClosedIds }: Props) {
   const [selected, setSelected]           = useState<SelectedPlace | null>(null)
   const [galleryIdx, setGalleryIdx]       = useState(0)
   // Wanderlog-style place-card actions (only for saved places)
@@ -984,6 +988,17 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
                   </span>
                 )}
               </div>
+
+              {/* Aviso de cerrado: rojo permanente / ámbar ese día (solo paradas del itinerario) */}
+              {selected.savedPlaceId && permanentlyClosedIds?.has(selected.savedPlaceId) ? (
+                <span className="inline-flex w-fit items-center gap-1 mt-1 mb-0.5 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-red-50 dark:bg-red-500/10 text-red-600 dark:text-red-400">
+                  <AlertTriangle size={11} strokeWidth={2.5} /> Cerrado permanentemente
+                </span>
+              ) : selected.savedPlaceId && closedPlaceIds?.has(selected.savedPlaceId) ? (
+                <span className="inline-flex w-fit items-center gap-1 mt-1 mb-0.5 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-amber-50 dark:bg-amber-500/10 text-amber-600 dark:text-amber-400">
+                  <AlertTriangle size={11} strokeWidth={2.5} /> Suele cerrar este día
+                </span>
+              ) : null}
 
               {/* Name + address */}
               <h3 className="font-display font-semibold text-ink text-base leading-snug">{selected.name}</h3>
