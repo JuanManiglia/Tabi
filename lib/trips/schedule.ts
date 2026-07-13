@@ -2,8 +2,9 @@
 // encadena la hora aproximada de llegada al resto sumando lo que dura cada visita
 // + el trayecto hasta la siguiente. Lógica pura (sin red ni UI), testeable.
 
-const DEFAULT_VISIT_MIN  = 60 // si la parada no tiene duración fijada
-const DEFAULT_TRAVEL_MIN = 15 // si no hay ruta calculada para ese tramo
+const DEFAULT_VISIT_MIN  = 60      // si la parada no tiene duración fijada
+const DEFAULT_TRAVEL_MIN = 15      // si no hay ruta calculada para ese tramo
+const DEFAULT_START_MIN  = 9 * 60  // 09:00 — inicio por defecto si el día no tiene ninguna hora fija
 
 type SchedulePlace = { id: string; start_time: string | null; duration_min: number | null }
 
@@ -26,16 +27,20 @@ export function fmtHM(minutes: number): string {
 
 /**
  * Devuelve, por id de parada, la hora ESTIMADA de llegada (minutos) para las
- * paradas SIN hora fija, encadenando desde la primera que sí la tiene. Las que
- * ya tienen hora fija no se incluyen (su hora real se muestra tal cual). Si
- * ninguna parada del día tiene hora fija, no se estima nada (mapa vacío): no
- * inventamos un inicio.
+ * paradas SIN hora fija, encadenando (duración de visita + trayecto). Las que ya
+ * tienen hora fija no se incluyen (su hora real se muestra tal cual).
+ *
+ * Ancla: la primera parada con hora fija. Si NINGUNA parada del día tiene hora
+ * fija, se ancla la primera a las 09:00 por defecto para que igualmente se
+ * muestren horas aproximadas (todas marcadas con "~").
  */
 export function estimateArrivals(
   places: SchedulePlace[],
   segmentDurations: Record<string, number | null>,
+  defaultStartMin: number = DEFAULT_START_MIN,
 ): Record<string, number> {
   const out: Record<string, number> = {}
+  const anyExplicit = places.some(p => parseHM(p.start_time) != null)
   let clock: number | null = null // hora de SALIDA de la parada anterior, una vez anclado
   for (let i = 0; i < places.length; i++) {
     const p = places[i]
@@ -44,10 +49,17 @@ export function estimateArrivals(
       clock = explicit + (p.duration_min ?? DEFAULT_VISIT_MIN)
       continue // hora fija: no es estimación
     }
-    if (clock == null) continue // aún no hay ancla: no estimamos hacia atrás
-    const prev = places[i - 1]
-    const travel: number  = segmentDurations[`${prev.id}-${p.id}`] ?? DEFAULT_TRAVEL_MIN
-    const arrival: number = clock + travel
+    let arrival: number
+    if (clock == null) {
+      // Aún no hay ancla. Si hay horas fijas más adelante, no estimamos hacia
+      // atrás; si no hay ninguna en todo el día, arrancamos por defecto.
+      if (anyExplicit) continue
+      arrival = defaultStartMin
+    } else {
+      const prev = places[i - 1]
+      const travel = segmentDurations[`${prev.id}-${p.id}`] ?? DEFAULT_TRAVEL_MIN
+      arrival = clock + travel
+    }
     out[p.id] = arrival
     clock = arrival + (p.duration_min ?? DEFAULT_VISIT_MIN)
   }
