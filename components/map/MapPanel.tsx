@@ -114,6 +114,14 @@ export function MapPanel(props: Props) {
   )
 }
 
+// Preguntas rápidas del panel "Preguntar a la IA" (el `id` va al endpoint).
+const GUIDE_TOPICS = [
+  { id: 'tips',   label: 'Qué saber antes de ir' },
+  { id: 'facts',  label: 'Datos curiosos' },
+  { id: 'time',   label: 'Cuánto tiempo y mejor hora' },
+  { id: 'nearby', label: 'Qué hay cerca' },
+] as const
+
 /** Today's opening-hours line from a Places (New) OpeningHours object. */
 function todayHoursFrom(oh: { weekdayDescriptions?: string[] } | null | undefined): string | null {
   const wd = oh?.weekdayDescriptions
@@ -137,16 +145,17 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
   const [foodCenter, setFoodCenter]   = useState<{ lat: number; lng: number } | null>(null)
   const [guide, setGuide]             = useState('')
   const [guideLoading, setGuideLoading] = useState(false)
+  const [guideTopic, setGuideTopic]   = useState<string | null>(null)
 
   // Streamed AI guide: text appears as it's generated (feels instant) + cached server-side.
-  const loadGuide = async () => {
+  const loadGuide = async (topic: string) => {
     if (!selected) return
-    setGuideLoading(true); setGuide('')
+    setGuideTopic(topic); setGuideLoading(true); setGuide('')
     try {
       const res = await fetch('/api/place-guide', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: selected.name, category: selected.category, address: selected.address }),
+        body: JSON.stringify({ name: selected.name, category: selected.category, address: selected.address, topic }),
       })
       if (!res.ok || !res.body) throw new Error('guide failed')
       const reader = res.body.getReader()
@@ -296,6 +305,7 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
   const openSavedPlace = useCallback(async (place: Place) => {
     setSelectedItineraryId(place.id)
     onItinerarySelect?.(place.id)
+    setGuide(''); setGuideTopic(null) // limpia la guía IA del lugar anterior
     if (map && place.lat != null && place.lng != null) map.panTo({ lat: place.lat, lng: place.lng })
     setSelected({
       googlePlaceId: place.google_place_id ?? `saved-${place.id}`,
@@ -985,29 +995,44 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
                 <p className="text-xs text-ink-muted leading-relaxed mb-3 line-clamp-4">{selected.description}</p>
               )}
 
-              {/* AI guide — history + curious facts, streamed so it appears instantly */}
+              {/* Preguntar a la IA — preguntas rápidas (estilo Wanderlog) */}
               <div className="mb-3">
-                {!guide && !guideLoading ? (
-                  <button
-                    onClick={loadGuide}
-                    className="inline-flex items-center gap-1.5 text-xs px-2.5 py-1.5 rounded-lg bg-brand-50 text-brand-500 font-semibold hover:bg-brand-100 transition-colors"
-                  >
-                    <Sparkles size={12} />
-                    Datos curiosos
-                  </button>
+                <div className="flex items-center gap-1.5 text-[11px] font-semibold text-brand-500 mb-1.5">
+                  <Sparkles size={12} /> Preguntar a la IA
+                </div>
+                {!guideTopic ? (
+                  <div className="flex flex-wrap gap-1.5">
+                    {GUIDE_TOPICS.map(t => (
+                      <button
+                        key={t.id}
+                        onClick={() => loadGuide(t.id)}
+                        className="text-[11.5px] px-2.5 py-1.5 rounded-full bg-surface-subtle border border-ink/[0.08] text-ink-muted hover:text-brand-500 hover:border-brand-400/30 transition-colors"
+                      >
+                        {t.label}
+                      </button>
+                    ))}
+                  </div>
                 ) : (
                   <div className="rounded-xl bg-surface-subtle/60 border border-ink/[0.06] p-3 space-y-1.5">
-                    <div className="flex items-center gap-1.5 text-[11px] font-semibold text-brand-500">
-                      <Sparkles size={11} /> Guía
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11.5px] font-semibold text-ink">{GUIDE_TOPICS.find(t => t.id === guideTopic)?.label}</span>
                       {guideLoading && !guide && (
-                        <span className="w-3 h-3 rounded-full border-2 border-brand-400/30 border-t-brand-400 animate-spin" />
+                        <span className="w-3 h-3 rounded-full border-2 border-brand-400/30 border-t-brand-400 animate-spin flex-shrink-0" />
                       )}
                     </div>
                     {guide
                       ? <p className="text-[12.5px] text-ink-muted leading-relaxed whitespace-pre-line">{guide}</p>
-                      : <p className="text-xs text-ink-faint">El guía está escribiendo…</p>}
-                    {guide && !guideLoading && (
-                      <p className="text-[10px] text-ink-faint/70 pt-0.5">Generado por IA · puede contener errores</p>
+                      : <p className="text-xs text-ink-faint">Escribiendo…</p>}
+                    {!guideLoading && (
+                      <div className="flex items-center justify-between gap-2 pt-0.5">
+                        <button
+                          onClick={() => { setGuideTopic(null); setGuide('') }}
+                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-brand-500 hover:text-brand-600 transition-colors"
+                        >
+                          <ChevronLeft size={12} /> Otra pregunta
+                        </button>
+                        {guide && <span className="text-[10px] text-ink-faint/70">IA · puede contener errores</span>}
+                      </div>
                     )}
                   </div>
                 )}

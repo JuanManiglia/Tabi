@@ -6,11 +6,22 @@ export const runtime = 'nodejs'
 // Simple in-memory cache (per server instance) so re-opening a place is instant.
 const cache = new Map<string, string>()
 
-export async function POST(req: Request) {
-  const { name, category, address } = await req.json().catch(() => ({}))
-  if (!name || typeof name !== 'string') return new Response('', { status: 400 })
+// Preguntas rápidas del panel "Preguntar a la IA" (estilo Wanderlog). Cada una
+// tiene su propia instrucción; el frontend manda `topic`.
+const TOPICS: Record<string, string> = {
+  facts: `- Primero 2-3 frases de qué es y su historia o contexto.
+- Luego una línea en blanco y 3-4 datos curiosos, cada uno en su propia línea empezando por "• " (arquitectura, tradiciones, qué no perderte).`,
+  tips: `Responde "¿Qué debo saber antes de visitar?": 3-5 consejos prácticos, cada uno en su línea empezando por "• " (si hace falta entrada o reserva, cómo evitar colas, qué llevar, normas de vestimenta o etiqueta, mejor acceso). Concreto y accionable.`,
+  time: `Responde "¿Cuánto tiempo necesito y cuál es la mejor hora?": 1-2 frases con la duración típica de la visita, y luego 2-3 líneas con "• " sobre la mejor hora del día, días a evitar y temporada ideal.`,
+  nearby: `Responde "¿Qué hay cerca para combinar?": 3-4 lugares interesantes a poca distancia (para comer, ver o pasear), cada uno en su línea con "• " y una nota breve de por qué merece la pena.`,
+}
 
-  const key = `${name.toLowerCase()}|${address ?? ''}`
+export async function POST(req: Request) {
+  const { name, category, address, topic } = await req.json().catch(() => ({}))
+  if (!name || typeof name !== 'string') return new Response('', { status: 400 })
+  const t = typeof topic === 'string' && TOPICS[topic] ? topic : 'facts'
+
+  const key = `${name.toLowerCase()}|${address ?? ''}|${t}`
   const cached = cache.get(key)
   if (cached) {
     return new Response(cached, { headers: { 'Content-Type': 'text/plain; charset=utf-8', 'X-Cache': 'HIT' } })
@@ -26,8 +37,7 @@ export async function POST(req: Request) {
   const cat = category ? ` [categoría: ${category}]` : ''
   const prompt = `Eres un guía de viajes experto y riguroso. En español, tono cercano de guía, conciso.
 Sobre "${name}"${where}${cat}:
-- Primero 2-3 frases de qué es y su historia o contexto.
-- Luego una línea en blanco y 3-4 datos curiosos, cada uno en su propia línea empezando por "• " (arquitectura, tradiciones, qué no perderte, cómo visitarlo).
+${TOPICS[t]}
 Si NO conoces el lugar con certeza, responde solo: "No tengo datos fiables de este lugar." y nada más. No inventes.`
 
   const client = new Anthropic()
