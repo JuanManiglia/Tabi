@@ -25,8 +25,9 @@ export function NativeIntro() {
     } catch { /* private mode — show anyway */ }
 
     setPhase('visible')
-    const leaveAt = setTimeout(() => setPhase('leaving'), 1100)
-    const doneAt  = setTimeout(() => setPhase('hidden'),  1700)
+    // ~2,2 s con la maleta visible (da tiempo a un rebote completo) + fundido.
+    const leaveAt = setTimeout(() => setPhase('leaving'), 2200)
+    const doneAt  = setTimeout(() => setPhase('hidden'),  2800)
     return () => { clearTimeout(leaveAt); clearTimeout(doneAt) }
   }, [])
 
