@@ -7,6 +7,7 @@ import { type DayWithPlaces, type Place } from '@/lib/trips/places'
 import { type Flight, type TransportType, getTransportForDay } from '@/lib/trips/flights'
 import { DAY_COLORS } from '@/lib/trips/routes'
 import { CATEGORY_CONFIG } from '@/components/itinerary/categoryConfig'
+import { estimateArrivals, fmtHM } from '@/lib/trips/schedule'
 
 interface Props {
   days: DayWithPlaces[]
@@ -34,6 +35,9 @@ export function MobileMapDaySheet({ days, flights = [], onPlaceFocus, bottomOffs
 
   const active        = days.find(d => d.id === activeId) ?? days[0]
   const places        = active?.places ?? []
+  // Hora aproximada de llegada (sin tiempos de trayecto reales aquí → salto por
+  // defecto). Encadena desde la 1ª parada con hora fija.
+  const arrivals      = useMemo(() => estimateArrivals(places, {}), [places])
   const dayIndex      = Math.max(0, days.findIndex(d => d.id === active?.id))
   const dayColor      = DAY_COLORS[dayIndex % DAY_COLORS.length]
   const transportToday = getTransportForDay(flights, active?.date ?? null)
@@ -119,7 +123,7 @@ export function MobileMapDaySheet({ days, flights = [], onPlaceFocus, bottomOffs
         ) : (
           places.map((p, i) => (
             <div key={p.id} className="border-b border-ink/[0.05] last:border-0">
-              <PlaceRow place={p} index={i + 1} dayColor={dayColor} onFocus={() => onPlaceFocus(p)} />
+              <PlaceRow place={p} index={i + 1} dayColor={dayColor} onFocus={() => onPlaceFocus(p)} estimatedArrival={arrivals[p.id] != null ? fmtHM(arrivals[p.id]) : undefined} />
               {p.segment_note && <NoteRow text={p.segment_note} />}
             </div>
           ))
@@ -167,7 +171,7 @@ function TransportRow({ flight }: { flight: Flight }) {
   )
 }
 
-function PlaceRow({ place, index, dayColor, onFocus }: { place: Place; index: number; dayColor: string; onFocus: () => void }) {
+function PlaceRow({ place, index, dayColor, onFocus, estimatedArrival }: { place: Place; index: number; dayColor: string; onFocus: () => void; estimatedArrival?: string }) {
   const config = CATEGORY_CONFIG[place.category]
   const Icon   = config.icon
   const time   = place.start_time ? place.start_time.slice(0, 5) : null
@@ -182,7 +186,9 @@ function PlaceRow({ place, index, dayColor, onFocus }: { place: Place; index: nu
           <span className={cn('inline-flex flex-shrink-0 items-center gap-1 text-[9.5px] font-semibold px-1.5 py-0.5 rounded-full', config.bg, config.text)}>
             <Icon size={8} strokeWidth={2.5} />{config.label}
           </span>
-          {time && <span className="flex-shrink-0 text-[10.5px] font-bold text-ink-muted tabular-nums">{time}</span>}
+          {time
+            ? <span className="flex-shrink-0 text-[10.5px] font-bold text-ink-muted tabular-nums">{time}</span>
+            : estimatedArrival && <span className="flex-shrink-0 text-[10.5px] font-semibold text-ink-faint tabular-nums" title="Hora aproximada de llegada">~{estimatedArrival}</span>}
           {place.address && <span className="text-[11px] text-ink-faint truncate">· {place.address.split(',')[0]}</span>}
         </div>
       </div>

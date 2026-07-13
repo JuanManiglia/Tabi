@@ -850,7 +850,17 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
 
               <div className="flex items-center gap-0.5">
                 <button
-                  onClick={() => { if (map && selected) { map.panTo({ lat: selected.lat, lng: selected.lng }); map.setZoom(Math.max(map.getZoom() ?? 15, 17)) } }}
+                  onClick={() => {
+                    if (!map || !selected) return
+                    map.setZoom(Math.max(map.getZoom() ?? 15, 17))
+                    map.setCenter({ lat: selected.lat, lng: selected.lng })
+                    // En móvil el panel tapa la mitad inferior: sube el lugar a la
+                    // zona visible del mapa (por encima del panel). setCenter es
+                    // instantáneo, así que panBy parte del centro ya fijado.
+                    if (typeof window !== 'undefined' && window.matchMedia('(max-width: 767px)').matches) {
+                      map.panBy(0, Math.round(window.innerHeight * 0.22))
+                    }
+                  }}
                   className="w-9 h-9 flex items-center justify-center rounded-full text-ink-muted active:bg-ink/[0.05] transition-colors"
                   aria-label="Acercar a este lugar en el mapa"
                   title="Acercar en el mapa"
