@@ -97,33 +97,93 @@ export function longLegs(itinerary: DayWithPlaces[], items: Record<string, Place
   return out
 }
 
+// ─── Alojamiento POR ZONA (una sugerencia por ciudad, no una global) ────────────
+
+export type TripDestination = { city: string; country: string; lat: number | null; lng: number | null }
+
+export type LodgingZoneGap = { dayId: string; city: string | null; range: string; nights: number }
+
+/** Ciudad (destino del viaje) más cercana a un punto, o null. */
+function nearestCity(lat: number, lng: number, dests: TripDestination[]): string | null {
+  let best: string | null = null
+  let bestKm = Infinity
+  for (const d of dests) {
+    if (d.lat == null || d.lng == null || !d.city) continue
+    const km = haversineKm({ lat, lng }, { lat: d.lat, lng: d.lng })
+    if (km < bestKm) { bestKm = km; best = d.city }
+  }
+  return best
+}
+
+/**
+ * Huecos de alojamiento AGRUPADOS POR ZONA/CIUDAD. Cada día se asigna a la
+ * ciudad del viaje más cercana a su primera parada (los días sin paradas
+ * heredan la del anterior). Días consecutivos en la misma ciudad forman una
+ * zona; si a una zona le faltan noches de hotel, sale UN aviso con el nombre de
+ * la ciudad, en su primer día. Así un viaje multi-ciudad sin hoteles genera
+ * "falta hotel en Tokio", "…en Hiroshima", etc., no un único banner global.
+ */
+export function lodgingByZone(
+  end: string | null,
+  itinerary: DayWithPlaces[], items: Record<string, Place[]>,
+  accommodations: Accommodation[], destinations: TripDestination[],
+): LodgingZoneGap[] {
+  // 1. Ciudad de cada día (hereda del anterior si el día no tiene paradas).
+  const cityOf: Array<string | null> = []
+  let last: string | null = null
+  for (const day of itinerary) {
+    const first = (items[day.id] ?? []).find(p => p.lat != null && p.lng != null)
+    let city = first ? nearestCity(first.lat!, first.lng!, destinations) : null
+    if (city) last = city; else city = last
+    cityOf.push(city)
+  }
+
+  // 2. Agrupar días consecutivos con la misma ciudad en zonas.
+  type Zone = { dayIds: string[]; dates: string[]; city: string | null }
+  const zones: Zone[] = []
+  itinerary.forEach((day, i) => {
+    const city = cityOf[i]
+    const prev = zones[zones.length - 1]
+    if (prev && prev.city === city) {
+      prev.dayIds.push(day.id)
+      if (day.date) prev.dates.push(day.date)
+    } else {
+      zones.push({ dayIds: [day.id], dates: day.date ? [day.date] : [], city })
+    }
+  })
+
+  // 3. Noches sin hotel por zona (excluye la fecha de fin del viaje: te vas).
+  const out: LodgingZoneGap[] = []
+  for (const z of zones) {
+    const nights = z.dates.filter(d => (!end || d < end) && !accommodations.some(a => coversNight(a, d)))
+    if (nights.length === 0) continue
+    const range = formatNightRange({ start: nights[0], end: addDays(nights[nights.length - 1], 1), nights: nights.length })
+    out.push({ dayId: z.dayIds[0], city: z.city, range, nights: nights.length })
+  }
+  return out
+}
+
 // ─── Agrupación por día (los banners van EN su día, no todos arriba) ────────────
 
 export type DaySuggestion =
-  | { kind: 'lodging'; nights: number; range: string }
+  | { kind: 'lodging'; nights: number; range: string; city: string | null }
   | { kind: 'transport'; fromTitle: string; toTitle: string; km: number }
 
 /**
- * Mapa dayId → sugerencias que se muestran en ese día. El aviso de alojamiento
- * aparece en el día donde EMPIEZA el hueco de noches; el de transporte, en el
- * día donde llegas a la nueva ciudad.
+ * Mapa dayId → sugerencias que se muestran en ese día. Alojamiento agrupado por
+ * ciudad (lodgingByZone); transporte en el día donde llegas a la nueva ciudad.
  */
 export function suggestionsByDay(
-  start: string | null, end: string | null,
+  end: string | null,
   itinerary: DayWithPlaces[], items: Record<string, Place[]>,
-  accommodations: Accommodation[], flights: Flight[],
+  accommodations: Accommodation[], flights: Flight[], destinations: TripDestination[],
 ): Record<string, DaySuggestion[]> {
   const byDay: Record<string, DaySuggestion[]> = {}
   const push = (dayId: string, s: DaySuggestion) => { (byDay[dayId] ??= []).push(s) }
 
-  // Alojamiento: cada hueco → el día cuya fecha es la primera noche sin cubrir,
-  // o el primer día con fecha >= inicio del hueco.
-  for (const gap of missingLodgingRanges(start, end, accommodations)) {
-    const day = itinerary.find(d => d.date === gap.start) ?? itinerary.find(d => d.date && d.date >= gap.start)
-    if (day) push(day.id, { kind: 'lodging', nights: gap.nights, range: formatNightRange(gap) })
+  for (const gap of lodgingByZone(end, itinerary, items, accommodations, destinations)) {
+    push(gap.dayId, { kind: 'lodging', nights: gap.nights, range: gap.range, city: gap.city })
   }
-
-  // Transporte: cada tramo largo → su día de llegada.
   for (const leg of longLegs(itinerary, items, flights)) {
     push(leg.toDayId, { kind: 'transport', fromTitle: leg.fromTitle, toTitle: leg.toTitle, km: leg.km })
   }

@@ -443,8 +443,8 @@ function ItineraryTab({ trip, itinerary, items, setItems, onExpenseChange, accom
   }, [trip.id])
 
   const daySuggestions = useMemo(
-    () => suggestionsByDay(trip.start_date, trip.end_date, itinerary, items, accommodations, flights),
-    [trip.start_date, trip.end_date, itinerary, items, accommodations, flights],
+    () => suggestionsByDay(trip.end_date, itinerary, items, accommodations, flights, trip.destinations),
+    [trip.end_date, itinerary, items, accommodations, flights, trip.destinations],
   )
 
   const daysForMap = useMemo<DayWithPlaces[]>(

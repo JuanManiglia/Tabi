@@ -28,7 +28,7 @@ export function DaySuggestions({ suggestions, onNavigate }: {
         const stay = s.kind === 'lodging'
         const Icon = stay ? BedDouble : Plane
         const text = stay
-          ? `Parece que aún no tienes alojamiento para ${s.range} (${s.nights} ${s.nights === 1 ? 'noche' : 'noches'}).`
+          ? `Parece que aún no tienes alojamiento${s.city ? ` en ${s.city}` : ''} para ${s.range} (${s.nights} ${s.nights === 1 ? 'noche' : 'noches'}).`
           : `Trayecto largo: ${s.fromTitle} → ${s.toTitle} · ${s.km} km. ¿Añadir un vuelo o tren?`
         const accent = stay ? '#9B59D4' : '#4B9EF5'
         return (
