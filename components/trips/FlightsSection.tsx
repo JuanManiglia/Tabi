@@ -5,6 +5,7 @@ import { AnimatePresence, motion } from 'framer-motion'
 import { Plane, TrainFront, Bus, Plus, X, Trash2, ArrowRight, Loader2, Sparkles, ChevronRight, MapPin } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
+import { Button } from '@/components/ui/Button'
 import { type Flight, type TransportType } from '@/lib/trips/flights'
 
 const TRANSPORT: Record<TransportType, { label: string; icon: React.ElementType; tile: string; color: string }> = {
@@ -483,24 +484,16 @@ function AddFlightSheet({ open, tripId, onClose, onCreated }: {
             {/* Footer */}
             {mode === 'manual' && (
               <div className="flex-shrink-0 px-5 pb-8 pt-3 border-t border-ink/[0.06]">
-                <button
+                <Button
+                  variant="primary"
+                  size="lg"
+                  fullWidth
+                  loading={saving}
+                  leadingIcon={multipleSegments && parsedIdx < parsed.length - 1 ? <ChevronRight size={16} /> : <Plus size={16} />}
                   onClick={handleSave}
-                  disabled={saving}
-                  className="w-full flex items-center justify-center gap-2 py-4 bg-brand-400 text-white font-semibold rounded-2xl hover:bg-brand-500 disabled:opacity-60 transition-colors"
                 >
-                  {saving
-                    ? <Loader2 size={16} className="animate-spin" />
-                    : multipleSegments && parsedIdx < parsed.length - 1
-                      ? <ChevronRight size={16} />
-                      : <Plus size={16} />
-                  }
-                  {saving
-                    ? 'Guardando…'
-                    : multipleSegments && parsedIdx < parsed.length - 1
-                      ? `Guardar y ver vuelo ${parsedIdx + 2}`
-                      : 'Guardar vuelo'
-                  }
-                </button>
+                  {multipleSegments && parsedIdx < parsed.length - 1 ? `Guardar y ver vuelo ${parsedIdx + 2}` : 'Guardar vuelo'}
+                </Button>
               </div>
             )}
           </motion.div>

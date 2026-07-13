@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { ArrowLeft, X, Plus, Search, Check, Trash2, AlertTriangle, Sparkles, Camera } from 'lucide-react'
 import { toast } from 'sonner'
+import { Button } from '@/components/ui/Button'
 import { type TripWithStatus } from '@/lib/trips/queries'
 import { type UnsplashPhoto, searchUnsplashCovers } from '@/app/actions/unsplash'
 import {
@@ -131,13 +132,9 @@ function InfoSection({ trip }: Props) {
         </div>
       </div>
 
-      <button
-        onClick={save}
-        disabled={!dirty || pending}
-        className="px-5 py-2.5 bg-brand-400 text-white text-sm font-semibold rounded-xl hover:bg-brand-500 disabled:opacity-40 transition-colors"
-      >
-        {pending ? 'Guardando…' : 'Guardar cambios'}
-      </button>
+      <Button variant="primary" size="md" loading={pending} disabled={!dirty} onClick={save}>
+        Guardar cambios
+      </Button>
     </section>
   )
 }
@@ -300,13 +297,9 @@ function DestinationsSection({ trip }: Props) {
         </button>
       </div>
 
-      <button
-        onClick={save}
-        disabled={!dirty || pending}
-        className="px-5 py-2.5 bg-brand-400 text-white text-sm font-semibold rounded-xl hover:bg-brand-500 disabled:opacity-40 transition-colors"
-      >
-        {pending ? 'Guardando…' : 'Guardar destinos'}
-      </button>
+      <Button variant="primary" size="md" loading={pending} disabled={!dirty} onClick={save}>
+        Guardar destinos
+      </Button>
     </section>
   )
 }

@@ -4,6 +4,7 @@ import { Users, Plus, Mail, QrCode, Copy, Check, Trash2, Loader2, Crown, Clock, 
 import { QRCodeSVG } from 'qrcode.react'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
+import { Button } from '@/components/ui/Button'
 import { type Collaborator, type CollaboratorRole } from '@/lib/trips/collaborators'
 import { type TripWithStatus } from '@/lib/trips/queries'
 import { inviteCollaborator, createQrInvite, removeCollaborator } from '@/app/actions/collaborators'
@@ -289,14 +290,17 @@ export function CollaboratorsSection({ trip, initialCollaborators }: Props) {
             <button onClick={closeForm} className="flex-1 py-2.5 rounded-xl text-sm font-medium text-ink-muted bg-surface hover:bg-surface-muted transition-colors">
               Cancelar
             </button>
-            <button
+            <Button
+              variant="primary"
+              size="md"
+              className="flex-1"
+              loading={inviting}
+              disabled={!email.trim()}
+              leadingIcon={<Copy size={13} />}
               onClick={handleEmailInvite}
-              disabled={!email.trim() || inviting}
-              className="flex-1 flex items-center justify-center gap-2 py-2.5 rounded-xl text-sm font-semibold bg-brand-400 text-white hover:bg-brand-500 disabled:opacity-60 transition-colors"
             >
-              {inviting ? <Loader2 size={14} className="animate-spin" /> : <Copy size={13} />}
-              {inviting ? 'Creando…' : 'Crear y copiar enlace'}
-            </button>
+              Crear y copiar enlace
+            </Button>
           </div>
         </div>
       )}
