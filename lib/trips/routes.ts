@@ -1,6 +1,8 @@
-import { Footprints, Bike, Bus, Car } from 'lucide-react'
+import { Footprints, Bike, Bus, TrainFront, Car } from 'lucide-react'
 
-export type TravelMode = 'WALKING' | 'BICYCLING' | 'TRANSIT' | 'DRIVING'
+// TRANSIT = bus; TRANSIT_RAIL = metro/tren (ambos van a Google como 'transit'
+// pero con distinto filtro transit_mode). Ver app/actions/routes.ts.
+export type TravelMode = 'WALKING' | 'BICYCLING' | 'TRANSIT' | 'TRANSIT_RAIL' | 'DRIVING'
 
 export const DAY_COLORS = [
   '#FF6B6B', '#4B9EF5', '#4CAF82', '#FF9F43',
@@ -8,10 +10,11 @@ export const DAY_COLORS = [
 ]
 
 export const TRAVEL_MODE_CONFIG = [
-  { id: 'WALKING'   as TravelMode, icon: Footprints, label: 'A pie',       shortLabel: 'Pie'   },
-  { id: 'BICYCLING' as TravelMode, icon: Bike,       label: 'Bici',        shortLabel: 'Bici'  },
-  { id: 'TRANSIT'   as TravelMode, icon: Bus,        label: 'Bus / Metro', shortLabel: 'Bus'   },
-  { id: 'DRIVING'   as TravelMode, icon: Car,        label: 'Coche',       shortLabel: 'Coche' },
+  { id: 'WALKING'      as TravelMode, icon: Footprints, label: 'A pie',       shortLabel: 'Pie'   },
+  { id: 'BICYCLING'    as TravelMode, icon: Bike,       label: 'Bici',        shortLabel: 'Bici'  },
+  { id: 'TRANSIT'      as TravelMode, icon: Bus,        label: 'Bus',         shortLabel: 'Bus'   },
+  { id: 'TRANSIT_RAIL' as TravelMode, icon: TrainFront, label: 'Tren / Metro', shortLabel: 'Tren'  },
+  { id: 'DRIVING'      as TravelMode, icon: Car,        label: 'Coche',       shortLabel: 'Coche' },
 ]
 
 /**

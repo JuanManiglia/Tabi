@@ -11,7 +11,7 @@ const TTL_STATIC  = 30 * 24 * 60 * 60 * 1000 // 30 days for walk/drive/bike
 const TTL_TRANSIT = 10 * 60 * 1000           // 10 min for transit (times move)
 const MAX_PATH_POINTS = 140                  // bound localStorage footprint
 
-type Mode = 'WALKING' | 'BICYCLING' | 'TRANSIT' | 'DRIVING'
+type Mode = 'WALKING' | 'BICYCLING' | 'TRANSIT' | 'TRANSIT_RAIL' | 'DRIVING'
 
 function ref(l: PlaceLocation): string {
   return l.googlePlaceId ? `p:${l.googlePlaceId}` : `c:${l.lat.toFixed(4)},${l.lng.toFixed(4)}`
@@ -33,7 +33,7 @@ function decimate<T>(path: T[], max = MAX_PATH_POINTS): T[] {
 }
 
 function ttlFor(mode: string): number {
-  return mode === 'TRANSIT' ? TTL_TRANSIT : TTL_STATIC
+  return (mode === 'TRANSIT' || mode === 'TRANSIT_RAIL') ? TTL_TRANSIT : TTL_STATIC
 }
 
 function store(key: string, mode: string, res: RouteResult): void {

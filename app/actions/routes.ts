@@ -57,12 +57,15 @@ function locationParam(loc: PlaceLocation): string {
   return loc.googlePlaceId ? `place_id:${loc.googlePlaceId}` : `${loc.lat},${loc.lng}`
 }
 
+type RouteMode = 'WALKING' | 'BICYCLING' | 'TRANSIT' | 'TRANSIT_RAIL' | 'DRIVING'
+const isTransitMode = (m: RouteMode) => m === 'TRANSIT' || m === 'TRANSIT_RAIL'
+
 export async function computeRoute(
   origin: PlaceLocation,
   destination: PlaceLocation,
-  mode: 'WALKING' | 'BICYCLING' | 'TRANSIT' | 'DRIVING',
+  mode: RouteMode,
 ): Promise<RouteResult | null> {
-  const memo = mode === 'TRANSIT' ? routeMemoTransit : routeMemo
+  const memo = isTransitMode(mode) ? routeMemoTransit : routeMemo
   const memoKey = `${locationParam(origin)}>${locationParam(destination)}|${mode}`
 
   // L1: in-process memo (fastest, but per warm instance).
@@ -72,7 +75,7 @@ export async function computeRoute(
   // L2: shared durable cache in Postgres. Non-transit routes are static, so once
   // ANYONE computes them they're free for everyone forever. Transit shifts with
   // departure time, so it's never persisted here.
-  const durable = mode !== 'TRANSIT'
+  const durable = !isTransitMode(mode)
   if (durable) {
     const hit = await getDurableRoute(memoKey)
     if (hit !== undefined) { memo.set(memoKey, hit); return hit }
@@ -113,17 +116,23 @@ async function setDurableRoute(key: string, result: RouteResult | null): Promise
 async function computeRouteUncached(
   origin: PlaceLocation,
   destination: PlaceLocation,
-  mode: 'WALKING' | 'BICYCLING' | 'TRANSIT' | 'DRIVING',
+  mode: RouteMode,
 ): Promise<RouteResult | null> {
   if (!(await enforceQuota('maps'))) return null
+  const transit = isTransitMode(mode)
   const params = new URLSearchParams({
     origin:      locationParam(origin),
     destination: locationParam(destination),
-    mode:        mode.toLowerCase(),
+    mode:        transit ? 'transit' : mode.toLowerCase(),
     language:    'es',
     key:         API_KEY,
   })
-  if (mode === 'TRANSIT') params.set('departure_time', 'now')
+  if (transit) {
+    params.set('departure_time', 'now')
+    // TRANSIT = bus; TRANSIT_RAIL = metro/tren (rail). Google acepta varios
+    // tipos separados por '|'.
+    params.set('transit_mode', mode === 'TRANSIT_RAIL' ? 'subway|train|tram|rail' : 'bus')
+  }
 
   const res = await fetch(
     `https://maps.googleapis.com/maps/api/directions/json?${params}`,

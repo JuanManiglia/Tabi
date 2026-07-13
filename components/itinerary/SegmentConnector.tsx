@@ -21,10 +21,11 @@ interface Props {
 }
 
 const MODE_VERB: Record<TravelMode, string> = {
-  WALKING:   'a pie',
-  DRIVING:   'en coche',
-  TRANSIT:   'en transporte',
-  BICYCLING: 'en bici',
+  WALKING:      'a pie',
+  DRIVING:      'en coche',
+  TRANSIT:      'en bus',
+  TRANSIT_RAIL: 'en tren / metro',
+  BICYCLING:    'en bici',
 }
 
 export function SegmentConnector({ mode, durationMin, transitSteps, onModeChange, note, toPlaceId, tripId, onRouteFocus, onInsertHere }: Props) {
@@ -34,7 +35,7 @@ export function SegmentConnector({ mode, durationMin, transitSteps, onModeChange
   const [pickerOpen, setPickerOpen] = useState(false)
   const [stepsOpen,  setStepsOpen]  = useState(false)
   const hasNote    = noteValue.trim().length > 0
-  const hasTransit = mode === 'TRANSIT' && transitSteps && transitSteps.length > 0
+  const hasTransit = (mode === 'TRANSIT' || mode === 'TRANSIT_RAIL') && transitSteps && transitSteps.length > 0
 
   const saveNote = async () => {
     setEditing(false)

@@ -24,9 +24,17 @@ async function computeRouteClient(
   const req: google.maps.DirectionsRequest = {
     origin: toLoc(origin),
     destination: toLoc(destination),
-    travelMode: mode as google.maps.TravelMode,
+    travelMode: (mode === 'TRANSIT_RAIL' ? 'TRANSIT' : mode) as google.maps.TravelMode,
   }
-  if (mode === 'TRANSIT') req.transitOptions = { departureTime: new Date() }
+  if (mode === 'TRANSIT' || mode === 'TRANSIT_RAIL') {
+    req.transitOptions = {
+      departureTime: new Date(),
+      // TRANSIT = bus; TRANSIT_RAIL = metro/tren.
+      modes: (mode === 'TRANSIT_RAIL'
+        ? ['SUBWAY', 'TRAIN', 'TRAM', 'RAIL']
+        : ['BUS']) as google.maps.TransitMode[],
+    }
+  }
 
   let res: google.maps.DirectionsResult
   try { res = await svc.route(req) }
@@ -84,10 +92,11 @@ const fmtDur = (m: number) =>
   m >= 60 ? `${Math.floor(m / 60)}h${m % 60 > 0 ? ` ${m % 60}min` : ''}` : `${m} min`
 
 const MAPS_TRAVELMODE: Record<TravelMode, string> = {
-  WALKING:   'walking',
-  DRIVING:   'driving',
-  TRANSIT:   'transit',
-  BICYCLING: 'bicycling',
+  WALKING:      'walking',
+  DRIVING:      'driving',
+  TRANSIT:      'transit',
+  TRANSIT_RAIL: 'transit',
+  BICYCLING:    'bicycling',
 }
 
 function buildGoogleMapsUrl(dest: Place, mode: TravelMode, origin: Place | null): string {
@@ -167,7 +176,7 @@ export function DirectionsPanel({ destination, previousPlace, userLocation, defa
         setResult(r)
         if (!r) {
           setError(
-            mode === 'TRANSIT'
+            mode === 'TRANSIT' || mode === 'TRANSIT_RAIL'
               ? 'No hay transporte público entre estos puntos según Google Directions. Intenta abrirlo en Google Maps que usa más fuentes de datos.'
             : mode === 'BICYCLING'
               ? 'No se encontró ruta en bici. Intenta a pie.'

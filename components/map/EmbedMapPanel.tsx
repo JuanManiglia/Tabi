@@ -7,7 +7,7 @@ import { type TravelMode } from '@/lib/trips/routes'
 const KEY = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY!
 
 const EMBED_MODE: Record<TravelMode, string> = {
-  TRANSIT: 'transit', WALKING: 'walking', BICYCLING: 'bicycling', DRIVING: 'driving',
+  TRANSIT: 'transit', TRANSIT_RAIL: 'transit', WALKING: 'walking', BICYCLING: 'bicycling', DRIVING: 'driving',
 }
 
 interface Props {

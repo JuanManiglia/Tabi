@@ -1454,7 +1454,7 @@ function DayRouteLayer({ dayIndex, active, emphasized, places, segmentModes, onD
       const promises = ordered.slice(0, -1).map(async (from, idx) => {
         const to     = ordered[idx + 1]
         const segKey = `${from.id}-${to.id}`
-        const mode   = (segmentModes[segKey] ?? 'WALKING') as 'WALKING' | 'BICYCLING' | 'TRANSIT' | 'DRIVING'
+        const mode   = (segmentModes[segKey] ?? 'WALKING') as 'WALKING' | 'BICYCLING' | 'TRANSIT' | 'TRANSIT_RAIL' | 'DRIVING'
         const origin: PlaceLocation = { lat: from.lat!, lng: from.lng!, googlePlaceId: from.google_place_id }
         const dest:   PlaceLocation = { lat: to.lat!,   lng: to.lng!,   googlePlaceId: to.google_place_id   }
 
