@@ -17,6 +17,7 @@ import { categoryFromGoogleTypes } from '@/lib/trips/placeCategories'
 import { CATEGORY_CONFIG } from '@/components/itinerary/categoryConfig'
 import { useIsDark } from '@/lib/hooks/useIsDark'
 import { createPlacePinElement, ensurePinStyles } from '@/lib/maps/placePin'
+import { TabiLoader } from '@/components/brand/TabiLoader'
 import { DirectionsPanel } from './DirectionsPanel'
 import { PhotoSpotLayer } from './PhotoSpotLayer'
 import { PhotoSpotCard } from './PhotoSpotCard'
@@ -1016,13 +1017,13 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
                   <div className="rounded-xl bg-surface-subtle/60 border border-ink/[0.06] p-3 space-y-1.5">
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-[11.5px] font-semibold text-ink">{GUIDE_TOPICS.find(t => t.id === guideTopic)?.label}</span>
-                      {guideLoading && !guide && (
-                        <span className="w-3 h-3 rounded-full border-2 border-brand-400/30 border-t-brand-400 animate-spin flex-shrink-0" />
-                      )}
                     </div>
                     {guide
                       ? <p className="text-[12.5px] text-ink-muted leading-relaxed whitespace-pre-line">{guide}</p>
-                      : <p className="text-xs text-ink-faint">Escribiendo…</p>}
+                      : <p className="flex items-center gap-2 text-xs text-ink-faint">
+                          <TabiLoader size={18} variant="tumble" className="flex-shrink-0" />
+                          La maleta está buscando…
+                        </p>}
                     {!guideLoading && (
                       <div className="flex items-center justify-between gap-2 pt-0.5">
                         <button

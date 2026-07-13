@@ -219,6 +219,17 @@
     transform-origin: 50% 50%;
     animation: tabi-loader-shadow 1.5s cubic-bezier(0.33, 0, 0.28, 1) infinite;
   }
+  /* Voltereta: la maleta da una vuelta con un saltito — para el mini spinner. */
+  .tabi-loader-tumble {
+    transform-box: fill-box;
+    transform-origin: 50% 50%;
+    animation: tabi-tumble 1.15s cubic-bezier(0.5, 0.1, 0.4, 1) infinite;
+  }
+  @keyframes tabi-tumble {
+    0%   { transform: translateY(0) rotate(0deg); }
+    45%  { transform: translateY(-4px) rotate(180deg); }
+    100% { transform: translateY(0) rotate(360deg); }
+  }
   @keyframes tabi-hop {
     0%, 100% { transform: translateY(0) scale(1, 1); }
     24%      { transform: translateY(-24px) scale(0.98, 1.03); }
