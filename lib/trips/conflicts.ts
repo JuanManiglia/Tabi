@@ -27,3 +27,24 @@ export function isClosedOnWeekday(hours: PlaceHoursLike, weekday: number): boole
 export function isPermanentlyClosed(hours: PlaceHoursLike): boolean {
   return hours?.businessStatus === 'CLOSED_PERMANENTLY'
 }
+
+/**
+ * Última hora de cierre (minutos desde medianoche) de ese día de la semana, o
+ * null si no hay datos o abre 24h. Con horarios partidos (comida/cena) devuelve
+ * el cierre MÁS TARDÍO: llegar después = seguro cerrado. Un cierre pasada la
+ * medianoche se suma 24h para que quede por delante de la llegada.
+ */
+export function closingMinuteOnWeekday(hours: PlaceHoursLike, weekday: number): number | null {
+  const periods = hours?.periods
+  if (!Array.isArray(periods) || periods.length === 0) return null
+  // Abierto 24/7: un único periodo sin cierre → nunca cierra.
+  if (periods.length === 1 && periods[0]?.open && !periods[0]?.close) return null
+  const closes: number[] = []
+  for (const p of periods) {
+    if (p?.open?.day !== weekday || !p?.close) continue
+    let c = (p.close.hour ?? 0) * 60 + (p.close.minute ?? 0)
+    if (p.close.day != null && p.close.day !== weekday) c += 24 * 60 // cierra de madrugada
+    closes.push(c)
+  }
+  return closes.length ? Math.max(...closes) : null
+}

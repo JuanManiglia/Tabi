@@ -18,6 +18,18 @@ export function parseHM(s: string | null | undefined): number | null {
   return h * 60 + min
 }
 
+/**
+ * Clasifica la llegada frente a la hora de cierre: 'late' si llegas cuando ya
+ * cerró, 'tight' si llegas con <30 min de margen, null si vas con tiempo o
+ * faltan datos.
+ */
+export function lateArrival(arrivalMin: number | undefined, closeMin: number | undefined): 'late' | 'tight' | null {
+  if (arrivalMin == null || closeMin == null) return null
+  if (arrivalMin >= closeMin) return 'late'
+  if (arrivalMin >= closeMin - 30) return 'tight'
+  return null
+}
+
 /** minutos desde medianoche → "HH:MM" (24h). */
 export function fmtHM(minutes: number): string {
   const m = ((minutes % 1440) + 1440) % 1440

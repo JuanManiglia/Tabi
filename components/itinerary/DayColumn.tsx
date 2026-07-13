@@ -11,7 +11,7 @@ import { type Flight, type TransportType, getTransportForDay } from '@/lib/trips
 import { type TravelMode, DAY_COLORS, gmapsDayUrl } from '@/lib/trips/routes'
 import { createPlace } from '@/app/actions/places'
 import { updateDayTitle } from '@/app/actions/trips'
-import { estimateArrivals, fmtHM } from '@/lib/trips/schedule'
+import { estimateArrivals, fmtHM, lateArrival } from '@/lib/trips/schedule'
 import { PlaceItem } from './PlaceItem'
 import { AddPlaceInline } from './AddPlaceInline'
 import { SuggestPlacesButton } from './SuggestPlacesButton'
@@ -46,6 +46,7 @@ interface Props {
   allTripPlaces?: string[]
   closedPlaceIds?: Set<string>
   permanentlyClosedIds?: Set<string>
+  closingByPlaceId?: Record<string, number>
   highlightedPlaceId?: string | null
 }
 
@@ -53,7 +54,7 @@ export function DayColumn({
   day, dayIndex, places, tripId, tripTitle, destination,
   segmentModes, segmentDurations, segmentTransit,
   onPlaceAdded, onPlaceDeleted, onSegmentModeChange, onOptimizeDay, onUndoOptimize, canUndoOptimize, onPlaceFocus, onExpenseChange,
-  accommodations, wishlistPlaces, flights, allTripPlaces, closedPlaceIds, permanentlyClosedIds, highlightedPlaceId,
+  accommodations, wishlistPlaces, flights, allTripPlaces, closedPlaceIds, permanentlyClosedIds, closingByPlaceId, highlightedPlaceId,
 }: Props) {
   const dayColor   = DAY_COLORS[dayIndex % DAY_COLORS.length]
   const [collapsed, setCollapsed] = useState(false)
@@ -348,6 +349,10 @@ export function DayColumn({
                       closedWarning={closedPlaceIds?.has(place.id)}
                       permanentlyClosed={permanentlyClosedIds?.has(place.id)}
                       estimatedArrival={arrivals[place.id] != null ? fmtHM(arrivals[place.id]) : undefined}
+                      closingInfo={(() => {
+                        const s = lateArrival(arrivals[place.id], closingByPlaceId?.[place.id])
+                        return s ? { status: s, closeTime: fmtHM(closingByPlaceId![place.id]) } : undefined
+                      })()}
                       highlighted={highlightedPlaceId === place.id}
                     />
                   </Fragment>

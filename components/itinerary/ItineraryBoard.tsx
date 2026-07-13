@@ -66,6 +66,8 @@ interface Props {
   closedPlaceIds?: Set<string>
   /** Lugares marcados como cerrados permanentemente por Google. */
   permanentlyClosedIds?: Set<string>
+  /** Hora de cierre (min desde medianoche) por parada, para avisar si se llega tarde. */
+  closingByPlaceId?: Record<string, number>
   /** Sugerencias de asistente por día (falta de hotel, tramo largo). */
   suggestionsByDay?: Record<string, import('@/lib/trips/suggestions').DaySuggestion[]>
   onNavigateSection?: (section: 'stays' | 'flights') => void
@@ -73,7 +75,7 @@ interface Props {
   highlightedPlaceId?: string | null
 }
 
-export function ItineraryBoard({ days, tripId, tripTitle, destination, items, setItems, segmentModes, segmentDurations, segmentTransit, onSegmentModeChange, onPlaceFocus, onExpenseChange, accommodations, wishlistPlaces, flights, closedPlaceIds, permanentlyClosedIds, suggestionsByDay, onNavigateSection, highlightedPlaceId }: Props) {
+export function ItineraryBoard({ days, tripId, tripTitle, destination, items, setItems, segmentModes, segmentDurations, segmentTransit, onSegmentModeChange, onPlaceFocus, onExpenseChange, accommodations, wishlistPlaces, flights, closedPlaceIds, permanentlyClosedIds, closingByPlaceId, suggestionsByDay, onNavigateSection, highlightedPlaceId }: Props) {
   const handlePlaceDeleted = useCallback((dayId: string, placeId: string) => {
     setItems(prev => ({ ...prev, [dayId]: (prev[dayId] ?? []).filter(p => p.id !== placeId) }))
   }, [setItems])
@@ -266,6 +268,7 @@ export function ItineraryBoard({ days, tripId, tripTitle, destination, items, se
             allTripPlaces={allTripPlaceNames}
             closedPlaceIds={closedPlaceIds}
             permanentlyClosedIds={permanentlyClosedIds}
+            closingByPlaceId={closingByPlaceId}
             highlightedPlaceId={highlightedPlaceId}
           />
           </div>

@@ -27,6 +27,8 @@ interface PlaceItemProps {
   permanentlyClosed?: boolean
   /** Hora aproximada de llegada "HH:MM" (estimada) si la parada no tiene hora fija. */
   estimatedArrival?: string
+  /** Aviso de cierre: llegas cuando ya cerró ('late') o con poco margen ('tight'). */
+  closingInfo?: { status: 'late' | 'tight'; closeTime: string }
   /** true cuando su pin está seleccionado en el mapa (sincronización) */
   highlighted?: boolean
 }
@@ -41,7 +43,7 @@ const fmtDuration = (min: number) =>
 
 export function PlaceItem({
   place, tripId, overlay, orderNumber, dayColor,
-  onFocus, onDelete, onExpenseChange, closedWarning, permanentlyClosed, estimatedArrival, highlighted,
+  onFocus, onDelete, onExpenseChange, closedWarning, permanentlyClosed, estimatedArrival, closingInfo, highlighted,
 }: PlaceItemProps) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: place.id })
 
@@ -270,7 +272,8 @@ export function PlaceItem({
             )}
           </div>
 
-          {/* Aviso de horario: cerrado permanente (rojo) o cierra ese día (ámbar) */}
+          {/* Aviso de horario (prioridad): cerrado permanente > cierra ese día >
+              llegas cuando ya cerró > llegas justo. */}
           {!overlay && permanentlyClosed ? (
             <span
               className="inline-flex w-fit items-center gap-1 text-[10.5px] font-semibold px-2 py-0.5 rounded-full bg-red-50 dark:bg-red-500/10 text-red-600 dark:text-red-400"
@@ -279,7 +282,7 @@ export function PlaceItem({
               <AlertTriangle size={10} strokeWidth={2.5} />
               Cerrado permanentemente
             </span>
-          ) : !overlay && closedWarning && (
+          ) : !overlay && closedWarning ? (
             <span
               className="inline-flex w-fit items-center gap-1 text-[10.5px] font-semibold px-2 py-0.5 rounded-full bg-amber-50 dark:bg-amber-500/10 text-amber-600 dark:text-amber-400"
               title="Según los horarios de Google, este sitio no abre el día en que lo tienes planificado. Verifica antes de ir."
@@ -287,7 +290,23 @@ export function PlaceItem({
               <AlertTriangle size={10} strokeWidth={2.5} />
               Suele cerrar este día
             </span>
-          )}
+          ) : !overlay && closingInfo?.status === 'late' ? (
+            <span
+              className="inline-flex w-fit items-center gap-1 text-[10.5px] font-semibold px-2 py-0.5 rounded-full bg-red-50 dark:bg-red-500/10 text-red-600 dark:text-red-400"
+              title={`Cierra a las ${closingInfo.closeTime} y tu llegada estimada es más tarde. Reordena el día para no encontrarlo cerrado.`}
+            >
+              <AlertTriangle size={10} strokeWidth={2.5} />
+              Cierra {closingInfo.closeTime} · llegas tarde
+            </span>
+          ) : !overlay && closingInfo?.status === 'tight' ? (
+            <span
+              className="inline-flex w-fit items-center gap-1 text-[10.5px] font-semibold px-2 py-0.5 rounded-full bg-amber-50 dark:bg-amber-500/10 text-amber-600 dark:text-amber-400"
+              title={`Cierra a las ${closingInfo.closeTime} y llegas con poco margen. Ve con tiempo.`}
+            >
+              <AlertTriangle size={10} strokeWidth={2.5} />
+              Cierra {closingInfo.closeTime} · vas justo
+            </span>
+          ) : null}
 
           {/* Duration (start time shows as a pill on the photo / header) */}
           {(durLabel || estimatedArrival) && (

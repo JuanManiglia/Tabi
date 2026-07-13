@@ -393,6 +393,9 @@ interface ItineraryTabProps {
 function useClosedPlaces(tripId: string, itinerary: DayWithPlaces[], items: PlaceMap) {
   const [closedPlaceIds, setClosedPlaceIds] = useState<Set<string>>(new Set())
   const [permanentlyClosedIds, setPermanentlyClosedIds] = useState<Set<string>>(new Set())
+  // Hora de cierre (min desde medianoche) por id de parada, para el aviso de
+  // "llegas cuando ya cerró" comparando con la hora estimada de llegada.
+  const [closingByPlaceId, setClosingByPlaceId] = useState<Record<string, number>>({})
   useEffect(() => {
     const today = new Date(); today.setHours(0, 0, 0, 0)
     const targets: Array<{ id: string; gpid: string; weekday: number }> = []
@@ -409,24 +412,28 @@ function useClosedPlaces(tripId: string, itinerary: DayWithPlaces[], items: Plac
     Promise.all([
       import('@/app/actions/placeHours'),
       import('@/lib/trips/conflicts'),
-    ]).then(([{ getOpeningHours }, { isClosedOnWeekday, isPermanentlyClosed }]) =>
+    ]).then(([{ getOpeningHours }, { isClosedOnWeekday, isPermanentlyClosed, closingMinuteOnWeekday }]) =>
       getOpeningHours(Array.from(new Set(targets.map(t => t.gpid)))).then(hours => {
         if (!alive) return
         const closed = new Set<string>()
         const perm   = new Set<string>()
+        const closing: Record<string, number> = {}
         for (const t of targets) {
           if (isPermanentlyClosed(hours[t.gpid]))        perm.add(t.id)
           else if (isClosedOnWeekday(hours[t.gpid], t.weekday)) closed.add(t.id)
+          const cm = closingMinuteOnWeekday(hours[t.gpid], t.weekday)
+          if (cm != null) closing[t.id] = cm
         }
         setClosedPlaceIds(closed)
         setPermanentlyClosedIds(perm)
+        setClosingByPlaceId(closing)
       }),
     ).catch(() => { /* best-effort: sin datos no hay avisos */ })
     return () => { alive = false }
   // Snapshot al montar: los horarios no cambian durante la sesión.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tripId])
-  return { closedPlaceIds, permanentlyClosedIds }
+  return { closedPlaceIds, permanentlyClosedIds, closingByPlaceId }
 }
 
 function ItineraryTab({ trip, itinerary, items, setItems, onExpenseChange, accommodations, wishlistPlaces, onWishlistAdd, isLive, focusRequest, onPlaceFocus, flights, placesLimit, onNavigate }: ItineraryTabProps) {
@@ -455,8 +462,8 @@ function ItineraryTab({ trip, itinerary, items, setItems, onExpenseChange, accom
     setSegmentTransit(prev => ({ ...prev, ...steps }))
   }, [])
 
-  // Cerrado ese día (ámbar) / permanente (rojo) — hook compartido con el mapa.
-  const { closedPlaceIds, permanentlyClosedIds } = useClosedPlaces(trip.id, itinerary, items)
+  // Cerrado ese día (ámbar) / permanente (rojo) + hora de cierre — hook compartido.
+  const { closedPlaceIds, permanentlyClosedIds, closingByPlaceId } = useClosedPlaces(trip.id, itinerary, items)
 
   const daySuggestions = useMemo(
     () => suggestionsByDay(trip.end_date, itinerary, items, accommodations, flights, trip.destinations),
@@ -529,6 +536,7 @@ function ItineraryTab({ trip, itinerary, items, setItems, onExpenseChange, accom
           flights={flights}
           closedPlaceIds={closedPlaceIds}
           permanentlyClosedIds={permanentlyClosedIds}
+          closingByPlaceId={closingByPlaceId}
           suggestionsByDay={daySuggestions}
           onNavigateSection={onNavigate}
           highlightedPlaceId={mapSelectedId}
