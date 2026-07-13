@@ -33,9 +33,11 @@ const config: CapacitorConfig = {
   appName: 'Tabi',
   webDir: 'out',
   server: {
-    // Land directly on the app — bypasses the marketing landing. If the user
-    // isn't authenticated, the (app) layout immediately redirects to /login.
-    url: 'https://tabi-app-six.vercel.app/trips',
+    // Abre en /launch: una ruta estática mínima que pinta la maleta animada al
+    // instante (sin tocar el servidor de auth) y enruta a /trips o /login en
+    // cliente. Evita que el splash nativo se quede congelado 10-15s mientras
+    // carga la app SSR. Ver app/launch/page.tsx.
+    url: 'https://tabi-app-six.vercel.app/launch',
     cleartext: false,
     androidScheme: 'https',
     iosScheme: 'https',

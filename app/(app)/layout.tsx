@@ -6,7 +6,13 @@ import { getEffectiveSubscription } from '@/lib/subscriptions/server'
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
+  // El middleware ya ejecutó getUser() (valida el token contra Supabase y
+  // refresca la cookie) en este mismo request antes de llegar aquí, así que
+  // repetir getUser() sería una segunda vuelta de red en el camino crítico del
+  // arranque en frío. Leemos la sesión desde la cookie (local, sin red). La
+  // barrera de seguridad real es el middleware + RLS en cada query.
+  const { data: { session } } = await supabase.auth.getSession()
+  const user = session?.user
   if (!user) redirect('/login')
 
   const [{ data: profile }, sub] = await Promise.all([

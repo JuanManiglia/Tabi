@@ -22,8 +22,10 @@ export async function middleware(request: NextRequest) {
   const { data: { user } } = await supabase.auth.getUser()
   const { pathname } = request.nextUrl
 
-  // Public paths: landing, login, OAuth, share/invite/templates/pricing + legal
-  const isPublic = pathname === '/' || pathname === '/sitemap.xml' || pathname === '/robots.txt'
+  // Public paths: landing, login, OAuth, share/invite/templates/pricing + legal.
+  // /launch es la pantalla de arranque de la APK: siempre debe pintar (la maleta
+  // animada) sin que el middleware la redirija; ella misma enruta a /trips.
+  const isPublic = pathname === '/' || pathname === '/launch' || pathname === '/sitemap.xml' || pathname === '/robots.txt'
     || /^\/(login|auth\/callback|share\/|recap\/|invite\/|templates|pricing|privacidad|terminos)/.test(pathname)
 
   if (!user && !isPublic) {

@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import { usePathname } from 'next/navigation'
 import { motion, AnimatePresence } from 'framer-motion'
 import { TabiLoader } from '@/components/brand/TabiLoader'
 import { isNativeApp } from '@/lib/capacitor'
@@ -16,9 +17,12 @@ import { isNativeApp } from '@/lib/capacitor'
  */
 export function NativeIntro() {
   const [phase, setPhase] = useState<'hidden' | 'visible' | 'leaving'>('hidden')
+  const pathname = usePathname()
 
   useEffect(() => {
     if (!isNativeApp()) return
+    // /launch ya es la intro de marca (misma maleta). No la repetimos aquí.
+    if (pathname?.startsWith('/launch')) return
     try {
       if (sessionStorage.getItem('tabi-intro-shown') === '1') return
       sessionStorage.setItem('tabi-intro-shown', '1')
@@ -29,7 +33,7 @@ export function NativeIntro() {
     const leaveAt = setTimeout(() => setPhase('leaving'), 2200)
     const doneAt  = setTimeout(() => setPhase('hidden'),  2800)
     return () => { clearTimeout(leaveAt); clearTimeout(doneAt) }
-  }, [])
+  }, [pathname])
 
   return (
     <AnimatePresence>
