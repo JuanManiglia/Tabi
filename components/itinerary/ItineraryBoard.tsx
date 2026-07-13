@@ -3,7 +3,7 @@ import { useState, useCallback } from 'react'
 import {
   DndContext,
   DragOverlay,
-  PointerSensor,
+  MouseSensor,
   TouchSensor,
   KeyboardSensor,
   useSensor,
@@ -80,9 +80,14 @@ export function ItineraryBoard({ days, tripId, tripTitle, destination, items, se
   // persistent in-header "Deshacer" instead of relying on an ephemeral toast.
   const [undoByDay, setUndoByDay] = useState<Record<string, Place[]>>({})
 
+  // Ratón (desktop) y táctil (móvil) por separado. Antes había un PointerSensor
+  // que en el móvil capturaba el toque y arrastraba al mover 6px → al scrollear
+  // se reordenaba sin querer. Con MouseSensor (solo ratón) + TouchSensor con
+  // delay, en el móvil hay que MANTENER PULSADO ~0,25s para arrastrar; el scroll
+  // normal ya no mueve el orden.
   const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
-    useSensor(TouchSensor,   { activationConstraint: { delay: 200, tolerance: 8 } }),
+    useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(TouchSensor, { activationConstraint: { delay: 250, tolerance: 8 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
   )
 

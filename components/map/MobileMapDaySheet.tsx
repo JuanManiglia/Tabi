@@ -60,7 +60,7 @@ export function MobileMapDaySheet({ days, flights = [], onPlaceFocus, bottomOffs
       animate={{ height: sheetHeight }}
       transition={{ duration: 0.36, ease: EASE_OUT }}
       style={{ bottom: `calc(${bottomOffset}px + var(--tabi-safe-bottom))` }}
-      className="fixed inset-x-0 z-20 bg-surface/97 backdrop-blur-xl border-t border-ink/[0.08] rounded-t-3xl overflow-hidden flex flex-col shadow-[0_-8px_32px_rgba(26,23,20,0.12)]"
+      className="fixed inset-x-0 z-20 bg-surface border-t border-ink/[0.08] rounded-t-3xl overflow-hidden flex flex-col shadow-[0_-8px_32px_rgba(26,23,20,0.14)]"
     >
       {/* Drag handle + collapse toggle (shrink to see more map) */}
       <div className="relative flex-shrink-0 flex items-center justify-center pt-2 pb-1">
@@ -182,7 +182,7 @@ function PlaceRow({ place, index, dayColor, onFocus }: { place: Place; index: nu
           <span className={cn('inline-flex flex-shrink-0 items-center gap-1 text-[9.5px] font-semibold px-1.5 py-0.5 rounded-full', config.bg, config.text)}>
             <Icon size={8} strokeWidth={2.5} />{config.label}
           </span>
-          {time && <span className="flex-shrink-0 text-[10.5px] font-bold text-brand-500 tabular-nums">{time}</span>}
+          {time && <span className="flex-shrink-0 text-[10.5px] font-bold text-ink-muted tabular-nums">{time}</span>}
           {place.address && <span className="text-[11px] text-ink-faint truncate">· {place.address.split(',')[0]}</span>}
         </div>
       </div>
