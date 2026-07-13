@@ -56,7 +56,7 @@ export function missingLodgingRanges(
 
 // ─── Tramos largos sin transporte ──────────────────────────────────────────────
 
-export type LongLeg = { fromTitle: string; toTitle: string; km: number; date: string | null }
+export type LongLeg = { fromTitle: string; toTitle: string; km: number; date: string | null; toDayId: string }
 
 const LONG_LEG_KM = 120 // por encima de esto es cambio de ciudad, no una parada más
 
@@ -70,14 +70,15 @@ function haversineKm(a: { lat: number; lng: number }, b: { lat: number; lng: num
 /**
  * Saltos >120 km entre paradas consecutivas del itinerario que NO tienen un
  * transporte (vuelo/tren/bus) registrado en esa fecha — candidatos a "añade
- * un transporte para este trayecto".
+ * un transporte para este trayecto". `toDayId` es el día de LLEGADA (donde
+ * apareces en la nueva ciudad), que es donde se muestra la sugerencia.
  */
 export function longLegs(itinerary: DayWithPlaces[], items: Record<string, Place[]>, flights: Flight[]): LongLeg[] {
   // Secuencia global de paradas ubicadas, en orden de día y sort_order.
-  const seq: Array<{ p: Place; date: string | null }> = []
+  const seq: Array<{ p: Place; date: string | null; dayId: string }> = []
   for (const day of itinerary) {
     const places = [...(items[day.id] ?? [])].sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0))
-    for (const p of places) if (p.lat != null && p.lng != null) seq.push({ p, date: day.date })
+    for (const p of places) if (p.lat != null && p.lng != null) seq.push({ p, date: day.date, dayId: day.id })
   }
 
   const flightDates = new Set(
@@ -91,9 +92,43 @@ export function longLegs(itinerary: DayWithPlaces[], items: Record<string, Place
     if (km < LONG_LEG_KM) continue
     // ¿Ya hay transporte en la fecha de origen o destino? → asumimos cubierto.
     if ((from.date && flightDates.has(from.date)) || (to.date && flightDates.has(to.date))) continue
-    out.push({ fromTitle: from.p.title, toTitle: to.p.title, km: Math.round(km), date: to.date })
+    out.push({ fromTitle: from.p.title, toTitle: to.p.title, km: Math.round(km), date: to.date, toDayId: to.dayId })
   }
   return out
+}
+
+// ─── Agrupación por día (los banners van EN su día, no todos arriba) ────────────
+
+export type DaySuggestion =
+  | { kind: 'lodging'; nights: number; range: string }
+  | { kind: 'transport'; fromTitle: string; toTitle: string; km: number }
+
+/**
+ * Mapa dayId → sugerencias que se muestran en ese día. El aviso de alojamiento
+ * aparece en el día donde EMPIEZA el hueco de noches; el de transporte, en el
+ * día donde llegas a la nueva ciudad.
+ */
+export function suggestionsByDay(
+  start: string | null, end: string | null,
+  itinerary: DayWithPlaces[], items: Record<string, Place[]>,
+  accommodations: Accommodation[], flights: Flight[],
+): Record<string, DaySuggestion[]> {
+  const byDay: Record<string, DaySuggestion[]> = {}
+  const push = (dayId: string, s: DaySuggestion) => { (byDay[dayId] ??= []).push(s) }
+
+  // Alojamiento: cada hueco → el día cuya fecha es la primera noche sin cubrir,
+  // o el primer día con fecha >= inicio del hueco.
+  for (const gap of missingLodgingRanges(start, end, accommodations)) {
+    const day = itinerary.find(d => d.date === gap.start) ?? itinerary.find(d => d.date && d.date >= gap.start)
+    if (day) push(day.id, { kind: 'lodging', nights: gap.nights, range: formatNightRange(gap) })
+  }
+
+  // Transporte: cada tramo largo → su día de llegada.
+  for (const leg of longLegs(itinerary, items, flights)) {
+    push(leg.toDayId, { kind: 'transport', fromTitle: leg.fromTitle, toTitle: leg.toTitle, km: leg.km })
+  }
+
+  return byDay
 }
 
 // ─── Formato ───────────────────────────────────────────────────────────────────

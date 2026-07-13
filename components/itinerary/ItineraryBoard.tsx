@@ -21,6 +21,7 @@ import { type Flight } from '@/lib/trips/flights'
 import { type TravelMode } from '@/lib/trips/routes'
 import { reorderPlaces } from '@/app/actions/places'
 import { DayColumn } from './DayColumn'
+import { DaySuggestions } from './DaySuggestions'
 import { PlaceItem } from './PlaceItem'
 
 export type PlaceMap = Record<string, Place[]>
@@ -63,9 +64,12 @@ interface Props {
   flights?: Flight[]
   /** Lugares que suelen estar cerrados el día en que están planificados. */
   closedPlaceIds?: Set<string>
+  /** Sugerencias de asistente por día (falta de hotel, tramo largo). */
+  suggestionsByDay?: Record<string, import('@/lib/trips/suggestions').DaySuggestion[]>
+  onNavigateSection?: (section: 'stays' | 'flights') => void
 }
 
-export function ItineraryBoard({ days, tripId, tripTitle, destination, items, setItems, segmentModes, segmentDurations, segmentTransit, onSegmentModeChange, onPlaceFocus, onExpenseChange, accommodations, wishlistPlaces, flights, closedPlaceIds }: Props) {
+export function ItineraryBoard({ days, tripId, tripTitle, destination, items, setItems, segmentModes, segmentDurations, segmentTransit, onSegmentModeChange, onPlaceFocus, onExpenseChange, accommodations, wishlistPlaces, flights, closedPlaceIds, suggestionsByDay, onNavigateSection }: Props) {
   const handlePlaceDeleted = useCallback((dayId: string, placeId: string) => {
     setItems(prev => ({ ...prev, [dayId]: (prev[dayId] ?? []).filter(p => p.id !== placeId) }))
   }, [setItems])
@@ -226,6 +230,9 @@ export function ItineraryBoard({ days, tripId, tripTitle, destination, items, se
       <div className="space-y-5 max-w-2xl">
         {days.map((day, i) => (
           <div key={day.id} id={`day-${day.id}`}>
+          {suggestionsByDay?.[day.id]?.length && onNavigateSection ? (
+            <DaySuggestions suggestions={suggestionsByDay[day.id]} onNavigate={onNavigateSection} />
+          ) : null}
           <DayColumn
             day={day}
             dayIndex={i}

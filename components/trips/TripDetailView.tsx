@@ -22,7 +22,7 @@ import { type Flight } from '@/lib/trips/flights'
 import { type DiaryEntry } from '@/lib/trips/diary'
 import { type Collaborator } from '@/lib/trips/collaborators'
 import { ItineraryBoard, buildMap, type PlaceMap } from '@/components/itinerary/ItineraryBoard'
-import { TripSuggestions } from '@/components/itinerary/TripSuggestions'
+import { suggestionsByDay } from '@/lib/trips/suggestions'
 import { MapPanel } from '@/components/map/MapPanel'
 import { MobileMapDaySheet } from '@/components/map/MobileMapDaySheet'
 import { type TravelMode, DAY_COLORS } from '@/lib/trips/routes'
@@ -435,6 +435,11 @@ function ItineraryTab({ trip, itinerary, items, setItems, onExpenseChange, accom
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [trip.id])
 
+  const daySuggestions = useMemo(
+    () => suggestionsByDay(trip.start_date, trip.end_date, itinerary, items, accommodations, flights),
+    [trip.start_date, trip.end_date, itinerary, items, accommodations, flights],
+  )
+
   const daysForMap = useMemo<DayWithPlaces[]>(
     () => itinerary.map(d => ({ ...d, places: items[d.id] ?? [] })),
     [itinerary, items],
@@ -483,14 +488,6 @@ function ItineraryTab({ trip, itinerary, items, setItems, onExpenseChange, accom
             En vivo
           </div>
         )}
-        <TripSuggestions
-          trip={trip}
-          itinerary={itinerary}
-          items={items}
-          accommodations={accommodations}
-          flights={flights}
-          onNavigate={onNavigate}
-        />
         <ItineraryBoard
           days={itinerary}
           tripId={trip.id}
@@ -508,6 +505,8 @@ function ItineraryTab({ trip, itinerary, items, setItems, onExpenseChange, accom
           wishlistPlaces={wishlistPlaces}
           flights={flights}
           closedPlaceIds={closedPlaceIds}
+          suggestionsByDay={daySuggestions}
+          onNavigateSection={onNavigate}
         />
       </div>
 
