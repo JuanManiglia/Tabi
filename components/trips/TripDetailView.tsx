@@ -22,6 +22,7 @@ import { type Flight } from '@/lib/trips/flights'
 import { type DiaryEntry } from '@/lib/trips/diary'
 import { type Collaborator } from '@/lib/trips/collaborators'
 import { ItineraryBoard, buildMap, type PlaceMap } from '@/components/itinerary/ItineraryBoard'
+import { TripSuggestions } from '@/components/itinerary/TripSuggestions'
 import { MapPanel } from '@/components/map/MapPanel'
 import { MobileMapDaySheet } from '@/components/map/MobileMapDaySheet'
 import { type TravelMode, DAY_COLORS } from '@/lib/trips/routes'
@@ -197,6 +198,7 @@ export function TripDetailView({ trip, itinerary, initialStays, initialWishlist,
                 onPlaceFocus={handlePlaceFocus}
                 flights={initialFlights}
                 placesLimit={placesLimit}
+                onNavigate={setActiveSection}
               />
             )}
             {activeSection === 'before' && (
@@ -376,9 +378,10 @@ interface ItineraryTabProps {
   onPlaceFocus: (place: Place) => void
   flights: Flight[]
   placesLimit: number
+  onNavigate: (section: TripSection) => void
 }
 
-function ItineraryTab({ trip, itinerary, items, setItems, onExpenseChange, accommodations, wishlistPlaces, onWishlistAdd, isLive, focusRequest, onPlaceFocus, flights, placesLimit }: ItineraryTabProps) {
+function ItineraryTab({ trip, itinerary, items, setItems, onExpenseChange, accommodations, wishlistPlaces, onWishlistAdd, isLive, focusRequest, onPlaceFocus, flights, placesLimit, onNavigate }: ItineraryTabProps) {
   const isDesktop = useIsDesktop()
   const [segmentModes,     setSegmentModes]     = useState<Record<string, TravelMode>>({})
   const [segmentDurations, setSegmentDurations] = useState<Record<string, number | null>>({})
@@ -480,6 +483,14 @@ function ItineraryTab({ trip, itinerary, items, setItems, onExpenseChange, accom
             En vivo
           </div>
         )}
+        <TripSuggestions
+          trip={trip}
+          itinerary={itinerary}
+          items={items}
+          accommodations={accommodations}
+          flights={flights}
+          onNavigate={onNavigate}
+        />
         <ItineraryBoard
           days={itinerary}
           tripId={trip.id}
