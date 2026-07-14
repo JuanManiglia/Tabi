@@ -1,5 +1,5 @@
 'use client'
-import { useState, useMemo } from 'react'
+import { useState, useMemo, useEffect } from 'react'
 import { motion } from 'framer-motion'
 import { ChevronUp, ChevronDown, MapPin, StickyNote, Plane, TrainFront, Bus, ArrowRight } from 'lucide-react'
 import { cn } from '@/lib/utils'
@@ -38,9 +38,39 @@ export function MobileMapDaySheet({ days, flights = [], onPlaceFocus, bottomOffs
 
   const active        = days.find(d => d.id === activeId) ?? days[0]
   const places        = active?.places ?? []
-  // Hora aproximada de llegada usando las duraciones de trayecto reales del mapa
-  // (si aún no llegaron, estimateArrivals usa un salto por defecto).
-  const arrivals      = useMemo(() => estimateArrivals(places, segmentDurations), [places, segmentDurations])
+  // Cronograma EN VIVO si el día activo es HOY: ancla en la hora actual desde la
+  // primera parada sin visitar y recalcula al marcar visitado (mismo motor que
+  // el itinerario). Otros días: estimación normal con los trayectos reales.
+  const isToday = useMemo(() => {
+    if (!active?.date) return false
+    const n = new Date()
+    return active.date === `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, '0')}-${String(n.getDate()).padStart(2, '0')}`
+  }, [active?.date])
+  const [nowMin, setNowMin] = useState(() => { const d = new Date(); return d.getHours() * 60 + d.getMinutes() })
+  useEffect(() => {
+    if (!isToday) return
+    const tick = () => { const d = new Date(); setNowMin(d.getHours() * 60 + d.getMinutes()) }
+    tick()
+    const id = setInterval(tick, 60_000)
+    return () => clearInterval(id)
+  }, [isToday])
+  const [visitedIds, setVisitedIds] = useState<Set<string>>(new Set())
+  useEffect(() => {
+    if (!isToday || typeof window === 'undefined') { setVisitedIds(new Set()); return }
+    const read = () => {
+      const s = new Set<string>()
+      for (const p of places) if (window.localStorage.getItem(`tabi:visited:${p.id}`) === '1') s.add(p.id)
+      setVisitedIds(s)
+    }
+    read()
+    window.addEventListener('tabi:visited-change', read)
+    window.addEventListener('storage', read)
+    return () => { window.removeEventListener('tabi:visited-change', read); window.removeEventListener('storage', read) }
+  }, [isToday, places])
+  const arrivals      = useMemo(
+    () => estimateArrivals(places, segmentDurations, isToday ? { nowMin, visitedIds } : {}),
+    [places, segmentDurations, isToday, nowMin, visitedIds],
+  )
   const dayIndex      = Math.max(0, days.findIndex(d => d.id === active?.id))
   const dayColor      = DAY_COLORS[dayIndex % DAY_COLORS.length]
   const transportToday = getTransportForDay(flights, active?.date ?? null)

@@ -3,6 +3,7 @@ import { useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 import { cloneTrip } from '@/app/actions/trips'
+import { Button } from '@/components/ui/Button'
 
 export function UseTemplateButton({ tripId }: { tripId: string }) {
   const router = useRouter()
@@ -23,12 +24,8 @@ export function UseTemplateButton({ tripId }: { tripId: string }) {
   }
 
   return (
-    <button
-      onClick={handleClick}
-      disabled={pending}
-      className="w-full py-2 bg-brand-400 hover:bg-brand-500 text-white text-xs font-semibold rounded-xl transition-colors disabled:opacity-60"
-    >
-      {pending ? 'Clonando…' : 'Usar esta plantilla'}
-    </button>
+    <Button variant="primary" size="sm" fullWidth loading={pending} onClick={handleClick}>
+      Usar esta plantilla
+    </Button>
   )
 }

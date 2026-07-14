@@ -1,5 +1,6 @@
 'use client'
 import { type TripWithStatus } from '@/lib/trips/queries'
+import { Button } from '@/components/ui/Button'
 
 type TripFormProps = {
   action: (formData: FormData) => Promise<void>
@@ -95,12 +96,9 @@ export function TripForm({ action, trip, submitLabel = 'Crear viaje' }: TripForm
       </div>
 
       {/* Submit */}
-      <button
-        type="submit"
-        className="bg-brand-400 text-white hover:bg-brand-500 font-semibold rounded-2xl py-3 px-6 w-full transition-colors"
-      >
+      <Button type="submit" variant="primary" size="lg" fullWidth>
         {submitLabel}
-      </button>
+      </Button>
     </form>
   )
 }

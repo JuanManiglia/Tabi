@@ -3,6 +3,7 @@ import { motion } from 'framer-motion'
 import Link from 'next/link'
 import { Calendar, Users, DollarSign } from 'lucide-react'
 import { useTripCreate } from '@/lib/context/TripCreateContext'
+import { Button } from '@/components/ui/Button'
 
 const hints = [
   { icon: Calendar, label: 'Itinerario día a día', desc: 'Arrastra lugares y organiza tu ruta visualmente.' },
@@ -36,12 +37,9 @@ export function EmptyState() {
 
       {/* CTAs */}
       <div className="mt-7 flex flex-wrap items-center justify-center gap-2.5">
-        <button
-          onClick={openCreateModal}
-          className="px-5 py-2.5 bg-brand-400 text-white text-sm font-semibold rounded-xl shadow-floating hover:bg-brand-500 active:scale-[0.97] transition-[background-color,transform] duration-150"
-        >
+        <Button variant="primary" size="md" onClick={openCreateModal}>
           Crear mi primer viaje
-        </button>
+        </Button>
         <Link
           href="/templates"
           className="px-5 py-2.5 bg-surface border border-ink/[0.12] text-ink text-sm font-semibold rounded-xl hover:bg-surface-subtle hover:border-ink/[0.18] active:scale-[0.97] transition-[background-color,border-color,transform] duration-150"
