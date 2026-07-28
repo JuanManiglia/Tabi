@@ -540,6 +540,7 @@ function ItineraryTab({ trip, itinerary, items, setItems, onExpenseChange, accom
           suggestionsByDay={daySuggestions}
           onNavigateSection={onNavigate}
           highlightedPlaceId={mapSelectedId}
+          tripDayEndMin={trip.day_end_min}
         />
       </div>
 
@@ -620,7 +621,7 @@ function MobileMapSection({ trip, itinerary, items, wishlistPlaces, onWishlistAd
         closedPlaceIds={closedPlaceIds}
         permanentlyClosedIds={permanentlyClosedIds}
       />
-      {!placeCardOpen && <MobileMapDaySheet days={daysForMap} flights={flights} onPlaceFocus={onPlaceFocus} segmentDurations={durations} />}
+      {!placeCardOpen && <MobileMapDaySheet days={daysForMap} flights={flights} onPlaceFocus={onPlaceFocus} segmentDurations={durations} tripDayEndMin={trip.day_end_min} />}
     </div>
   )
 }

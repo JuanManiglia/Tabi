@@ -11,6 +11,7 @@ const mockTrip = {
   end_date: '2026-09-16',
   currency: 'EUR',
   budget: 3000,
+  day_end_min: 1320,
   notes: null,
   is_public: false,
   is_template: false,

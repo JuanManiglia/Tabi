@@ -17,6 +17,8 @@ interface Props {
   /** Duraciones de trayecto por tramo (`${fromId}-${toId}` → min) para estimar
    *  mejor la hora de llegada. Si falta, se usa un salto por defecto. */
   segmentDurations?: Record<string, number | null>
+  /** Fin del día por defecto del viaje (min desde medianoche) — cada día puede anularlo. */
+  tripDayEndMin?: number
 }
 
 const PEEK_RATIO     = 0.46
@@ -31,7 +33,7 @@ const TRANSPORT: Record<TransportType, { label: string; icon: React.ElementType;
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 
-export function MobileMapDaySheet({ days, flights = [], onPlaceFocus, bottomOffset = 80, segmentDurations = {} }: Props) {
+export function MobileMapDaySheet({ days, flights = [], onPlaceFocus, bottomOffset = 80, segmentDurations = {}, tripDayEndMin = 1320 }: Props) {
   const firstId = useMemo(() => days.find(d => d.places.length > 0)?.id ?? days[0]?.id ?? '', [days])
   const [activeId, setActiveId] = useState(firstId)
   const [mode, setMode] = useState<'collapsed' | 'peek' | 'expanded'>('peek')
@@ -67,9 +69,11 @@ export function MobileMapDaySheet({ days, flights = [], onPlaceFocus, bottomOffs
     window.addEventListener('storage', read)
     return () => { window.removeEventListener('tabi:visited-change', read); window.removeEventListener('storage', read) }
   }, [isToday, places])
+  // Límite efectivo del día: el override del día manda; si no tiene, hereda el del viaje.
+  const effectiveDayEndMin = active?.day_end_min ?? tripDayEndMin
   const { arrivals, overflowIds } = useMemo(
-    () => estimateArrivals(places, segmentDurations, isToday ? { nowMin, visitedIds } : {}),
-    [places, segmentDurations, isToday, nowMin, visitedIds],
+    () => estimateArrivals(places, segmentDurations, isToday ? { nowMin, visitedIds, dayEndMin: effectiveDayEndMin } : { dayEndMin: effectiveDayEndMin }),
+    [places, segmentDurations, isToday, nowMin, visitedIds, effectiveDayEndMin],
   )
   const dayIndex      = Math.max(0, days.findIndex(d => d.id === active?.id))
   const dayColor      = DAY_COLORS[dayIndex % DAY_COLORS.length]

@@ -13,6 +13,7 @@ import {
   setTripDestinations,
   deleteTripAction,
 } from '@/app/actions/trips'
+import { fmtHM, parseHM } from '@/lib/trips/schedule'
 import { CloneExportSection } from './CloneExportSection'
 import { ShareSection } from './ShareSection'
 import { toggleTripPublic } from '@/app/actions/trips'
@@ -72,6 +73,7 @@ function InfoSection({ trip }: Props) {
   const [end,      setEnd]      = useState(trip.end_date   ?? '')
   const [currency, setCurrency] = useState(trip.currency   ?? 'EUR')
   const [budget,   setBudget]   = useState(trip.budget?.toString() ?? '')
+  const [dayEnd,   setDayEnd]   = useState(fmtHM(trip.day_end_min))
   const [pending, startT] = useTransition()
 
   const dirty =
@@ -79,7 +81,8 @@ function InfoSection({ trip }: Props) {
     start !== (trip.start_date ?? '') ||
     end   !== (trip.end_date   ?? '') ||
     currency !== (trip.currency ?? 'EUR') ||
-    budget !== (trip.budget?.toString() ?? '')
+    budget !== (trip.budget?.toString() ?? '') ||
+    dayEnd !== fmtHM(trip.day_end_min)
 
   const save = () => {
     if (!title.trim()) { toast.error('El título no puede estar vacío'); return }
@@ -91,6 +94,7 @@ function InfoSection({ trip }: Props) {
           endDate:   end   || null,
           currency,
           budget:    budget ? parseFloat(budget) : null,
+          dayEndMin: parseHM(dayEnd) ?? trip.day_end_min,
         })
         toast.success('Cambios guardados')
       } catch (e: any) {
@@ -130,6 +134,14 @@ function InfoSection({ trip }: Props) {
           <label className={labelCls}>Presupuesto</label>
           <input type="number" min="0" placeholder="3000" value={budget} onChange={e => setBudget(e.target.value)} className={inputCls} />
         </div>
+      </div>
+
+      <div>
+        <label className={labelCls}>Fin del día</label>
+        <input type="time" value={dayEnd} onChange={e => setDayEnd(e.target.value)} className={inputCls} />
+        <p className="text-[11px] text-ink-faint mt-1.5">
+          Límite por defecto del cronograma y de los avisos de &ldquo;no cabe hoy&rdquo;. Puedes anularlo para un día concreto desde su cabecera en el itinerario.
+        </p>
       </div>
 
       <Button variant="primary" size="md" loading={pending} disabled={!dirty} onClick={save}>

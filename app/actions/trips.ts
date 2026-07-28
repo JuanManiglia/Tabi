@@ -30,6 +30,22 @@ export async function updateDayTitle(dayId: string, tripId: string, title: strin
   revalidatePath(`/trips/${tripId}`)
 }
 
+// ─── Override del fin del día (por día) ─────────────────────────────────────
+
+/** `dayEndMin` null = el día vuelve a heredar el fin del día del viaje. */
+export async function updateDayEndOverride(dayId: string, tripId: string, dayEndMin: number | null): Promise<void> {
+  const supabase = await createClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) throw new Error('No autenticado')
+
+  const { data: trip } = await supabase.from('trips').select('id').eq('id', tripId).eq('owner_id', user.id).single()
+  if (!trip) throw new Error('No autorizado')
+
+  const { error } = await supabase.from('trip_days').update({ day_end_min: dayEndMin }).eq('id', dayId)
+  if (error) throw error
+  revalidatePath(`/trips/${tripId}`)
+}
+
 export async function updateTripNotes(tripId: string, notes: string): Promise<void> {
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
@@ -350,6 +366,8 @@ export async function updateTripDetails(tripId: string, payload: {
   endDate: string | null
   currency: string
   budget: number | null
+  /** Fin del día por defecto del viaje (min desde medianoche). */
+  dayEndMin: number
 }): Promise<void> {
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
@@ -357,7 +375,7 @@ export async function updateTripDetails(tripId: string, payload: {
 
   const { error } = await supabase
     .from('trips')
-    .update({ title: payload.title, start_date: payload.startDate, end_date: payload.endDate, currency: payload.currency, budget: payload.budget })
+    .update({ title: payload.title, start_date: payload.startDate, end_date: payload.endDate, currency: payload.currency, budget: payload.budget, day_end_min: payload.dayEndMin })
     .eq('id', tripId)
     .eq('owner_id', user.id)
   if (error) throw error

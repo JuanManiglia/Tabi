@@ -2,7 +2,7 @@
 import { Fragment, useState, useRef, useEffect, useMemo } from 'react'
 import { useDroppable } from '@dnd-kit/core'
 import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable'
-import { AlertTriangle, BedDouble, ChevronDown, Map as MapIcon, Route, Undo2, Plane, TrainFront, Bus, ArrowRight, Utensils } from 'lucide-react'
+import { AlertTriangle, BedDouble, ChevronDown, Clock, Map as MapIcon, Route, Undo2, Plane, TrainFront, Bus, ArrowRight, Utensils } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { type DayWithPlaces, type Place, type PlaceCategory } from '@/lib/trips/places'
@@ -10,8 +10,8 @@ import { type Accommodation, getStayForDay, getCheckInForDay, getCheckOutForDay 
 import { type Flight, type TransportType, getTransportForDay } from '@/lib/trips/flights'
 import { type TravelMode, DAY_COLORS, gmapsDayUrl } from '@/lib/trips/routes'
 import { createPlace } from '@/app/actions/places'
-import { updateDayTitle } from '@/app/actions/trips'
-import { estimateArrivals, fmtHM, lateArrival } from '@/lib/trips/schedule'
+import { updateDayTitle, updateDayEndOverride } from '@/app/actions/trips'
+import { estimateArrivals, fmtHM, parseHM, lateArrival } from '@/lib/trips/schedule'
 import { PlaceItem } from './PlaceItem'
 import { AddPlaceInline } from './AddPlaceInline'
 import { SuggestPlacesButton } from './SuggestPlacesButton'
@@ -48,13 +48,15 @@ interface Props {
   permanentlyClosedIds?: Set<string>
   closingByPlaceId?: Record<string, number>
   highlightedPlaceId?: string | null
+  /** Fin del día por defecto del viaje (min desde medianoche) — este día lo hereda salvo que tenga override. */
+  tripDayEndMin: number
 }
 
 export function DayColumn({
   day, dayIndex, places, tripId, tripTitle, destination,
   segmentModes, segmentDurations, segmentTransit,
   onPlaceAdded, onPlaceDeleted, onSegmentModeChange, onOptimizeDay, onUndoOptimize, canUndoOptimize, onPlaceFocus, onExpenseChange,
-  accommodations, wishlistPlaces, flights, allTripPlaces, closedPlaceIds, permanentlyClosedIds, closingByPlaceId, highlightedPlaceId,
+  accommodations, wishlistPlaces, flights, allTripPlaces, closedPlaceIds, permanentlyClosedIds, closingByPlaceId, highlightedPlaceId, tripDayEndMin,
 }: Props) {
   const dayColor   = DAY_COLORS[dayIndex % DAY_COLORS.length]
   const [collapsed, setCollapsed] = useState(false)
@@ -116,9 +118,11 @@ export function DayColumn({
     return () => { window.removeEventListener('tabi:visited-change', read); window.removeEventListener('storage', read) }
   }, [isToday, places])
 
+  // Límite efectivo del día: el override del día manda; si no tiene, hereda el del viaje.
+  const effectiveDayEndMin = day.day_end_min ?? tripDayEndMin
   const { arrivals, overflowIds } = useMemo(
-    () => estimateArrivals(places, segmentDurations, isToday ? { nowMin, visitedIds } : {}),
-    [places, segmentDurations, isToday, nowMin, visitedIds],
+    () => estimateArrivals(places, segmentDurations, isToday ? { nowMin, visitedIds, dayEndMin: effectiveDayEndMin } : { dayEndMin: effectiveDayEndMin }),
+    [places, segmentDurations, isToday, nowMin, visitedIds, effectiveDayEndMin],
   )
 
   const fmtDur = (min: number) =>
@@ -256,6 +260,7 @@ export function DayColumn({
                 <span className="hidden sm:inline">Optimizar ruta</span>
               </button>
             ) : null}
+            <DayEndEditor dayId={day.id} tripId={tripId} override={day.day_end_min} tripDefaultMin={tripDayEndMin} />
             <ChevronDown
               size={14}
               className={cn(
@@ -648,6 +653,76 @@ function DayTitleEditor({
         <span className="text-ink-faint/40 hover:text-ink-faint">+ Título</span>
       )}
     </button>
+  )
+}
+
+// ─── Fin del día (override por día) ────────────────────────────────────────────
+
+function DayEndEditor({
+  dayId, tripId, override, tripDefaultMin,
+}: {
+  dayId: string
+  tripId: string
+  /** day.day_end_min — null significa que hereda el del viaje. */
+  override: number | null
+  tripDefaultMin: number
+}) {
+  const [open,   setOpen]   = useState(false)
+  const [saving, setSaving] = useState(false)
+  const effectiveMin = override ?? tripDefaultMin
+  const wrapRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (!open) return
+    const onOutside = (e: MouseEvent) => { if (!wrapRef.current?.contains(e.target as Node)) setOpen(false) }
+    document.addEventListener('mousedown', onOutside)
+    return () => document.removeEventListener('mousedown', onOutside)
+  }, [open])
+
+  const save = async (minutes: number | null) => {
+    setSaving(true)
+    try { await updateDayEndOverride(dayId, tripId, minutes) }
+    catch { toast.error('No se pudo guardar el fin del día') }
+    finally { setSaving(false); setOpen(false) }
+  }
+
+  return (
+    <div ref={wrapRef} className="relative" onClick={e => e.stopPropagation()} onMouseDown={e => e.stopPropagation()}>
+      <button
+        onClick={() => setOpen(v => !v)}
+        title={`Fin del día: ${fmtHM(effectiveMin)}${override != null ? ' (personalizado)' : ' (del viaje)'}`}
+        className={cn(
+          'p-1.5 rounded-lg transition-colors',
+          override != null ? 'text-brand-400' : 'text-ink-faint hover:text-ink hover:bg-surface-subtle',
+        )}
+      >
+        <Clock size={13} />
+      </button>
+      {open && (
+        <div className="absolute right-0 top-full mt-1 z-20 w-56 bg-surface rounded-xl border border-ink/[0.08] shadow-card p-3 space-y-2">
+          <p className="text-[11px] font-semibold text-ink-muted">Este día termina a las…</p>
+          <input
+            type="time"
+            defaultValue={fmtHM(effectiveMin)}
+            disabled={saving}
+            onChange={e => {
+              const m = parseHM(e.target.value)
+              if (m != null) save(m)
+            }}
+            className="w-full px-2 py-1.5 text-sm bg-surface-subtle border border-ink/[0.08] rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-400/30 text-ink"
+          />
+          {override != null && (
+            <button
+              onClick={() => save(null)}
+              disabled={saving}
+              className="text-[11px] font-semibold text-brand-500 hover:text-brand-600 transition-colors"
+            >
+              Heredar del viaje ({fmtHM(tripDefaultMin)})
+            </button>
+          )}
+        </div>
+      )}
+    </div>
   )
 }
 

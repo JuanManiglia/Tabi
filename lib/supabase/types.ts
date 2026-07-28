@@ -146,6 +146,7 @@ export type Database = {
       trip_days: {
         Row: {
           date: string | null
+          day_end_min: number | null
           day_number: number
           id: string
           notes: string | null
@@ -154,6 +155,7 @@ export type Database = {
         }
         Insert: {
           date?: string | null
+          day_end_min?: number | null
           day_number: number
           id?: string
           notes?: string | null
@@ -162,6 +164,7 @@ export type Database = {
         }
         Update: {
           date?: string | null
+          day_end_min?: number | null
           day_number?: number
           id?: string
           notes?: string | null
@@ -232,6 +235,7 @@ export type Database = {
           cover_url: string | null
           created_at: string | null
           currency: string | null
+          day_end_min: number
           end_date: string | null
           id: string
           is_public: boolean | null
@@ -253,6 +257,7 @@ export type Database = {
           cover_url?: string | null
           created_at?: string | null
           currency?: string | null
+          day_end_min?: number
           end_date?: string | null
           id?: string
           is_public?: boolean | null
@@ -274,6 +279,7 @@ export type Database = {
           cover_url?: string | null
           created_at?: string | null
           currency?: string | null
+          day_end_min?: number
           end_date?: string | null
           id?: string
           is_public?: boolean | null

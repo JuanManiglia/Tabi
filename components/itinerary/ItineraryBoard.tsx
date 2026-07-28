@@ -73,9 +73,11 @@ interface Props {
   onNavigateSection?: (section: 'stays' | 'flights') => void
   /** Parada resaltada al clicar su pin en el mapa. */
   highlightedPlaceId?: string | null
+  /** Fin del día por defecto del viaje (min desde medianoche) — cada día puede anularlo. */
+  tripDayEndMin: number
 }
 
-export function ItineraryBoard({ days, tripId, tripTitle, destination, items, setItems, segmentModes, segmentDurations, segmentTransit, onSegmentModeChange, onPlaceFocus, onExpenseChange, accommodations, wishlistPlaces, flights, closedPlaceIds, permanentlyClosedIds, closingByPlaceId, suggestionsByDay, onNavigateSection, highlightedPlaceId }: Props) {
+export function ItineraryBoard({ days, tripId, tripTitle, destination, items, setItems, segmentModes, segmentDurations, segmentTransit, onSegmentModeChange, onPlaceFocus, onExpenseChange, accommodations, wishlistPlaces, flights, closedPlaceIds, permanentlyClosedIds, closingByPlaceId, suggestionsByDay, onNavigateSection, highlightedPlaceId, tripDayEndMin }: Props) {
   const handlePlaceDeleted = useCallback((dayId: string, placeId: string) => {
     setItems(prev => ({ ...prev, [dayId]: (prev[dayId] ?? []).filter(p => p.id !== placeId) }))
   }, [setItems])
@@ -270,6 +272,7 @@ export function ItineraryBoard({ days, tripId, tripTitle, destination, items, se
             permanentlyClosedIds={permanentlyClosedIds}
             closingByPlaceId={closingByPlaceId}
             highlightedPlaceId={highlightedPlaceId}
+            tripDayEndMin={tripDayEndMin}
           />
           </div>
         ))}
