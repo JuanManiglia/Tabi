@@ -21,6 +21,8 @@ export type TripWithStatus = {
   created_at: string | null
   /** Fin del día por defecto del viaje (min desde medianoche). Override por día en trip_days.day_end_min. */
   day_end_min: number
+  /** Inicio del día por defecto del viaje (min desde medianoche). Override por día en trip_days.day_start_min. */
+  day_start_min: number
   status: TripStatus
   destinations: Array<{ city: string; country: string; lat: number | null; lng: number | null }>
 }

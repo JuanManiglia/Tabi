@@ -75,6 +75,8 @@ interface Props {
   highlightedPlaceId?: string | null
   /** Fin del día por defecto del viaje (min desde medianoche) — cada día puede anularlo. */
   tripDayEndMin: number
+  /** Inicio del día por defecto del viaje (min desde medianoche) — cada día puede anularlo. */
+  tripDayStartMin: number
 }
 
 const applyDurationUpdates = (items: PlaceMap, updated: AdjustedDuration[]): PlaceMap => {
@@ -86,7 +88,7 @@ const applyDurationUpdates = (items: PlaceMap, updated: AdjustedDuration[]): Pla
   return next
 }
 
-export function ItineraryBoard({ days, tripId, tripTitle, destination, items, setItems, segmentModes, segmentDurations, segmentTransit, onSegmentModeChange, onPlaceFocus, onExpenseChange, accommodations, wishlistPlaces, flights, closedPlaceIds, permanentlyClosedIds, closingByPlaceId, suggestionsByDay, onNavigateSection, highlightedPlaceId, tripDayEndMin }: Props) {
+export function ItineraryBoard({ days, tripId, tripTitle, destination, items, setItems, segmentModes, segmentDurations, segmentTransit, onSegmentModeChange, onPlaceFocus, onExpenseChange, accommodations, wishlistPlaces, flights, closedPlaceIds, permanentlyClosedIds, closingByPlaceId, suggestionsByDay, onNavigateSection, highlightedPlaceId, tripDayEndMin, tripDayStartMin }: Props) {
   const handlePlaceDeleted = useCallback((dayId: string, placeId: string) => {
     setItems(prev => ({ ...prev, [dayId]: (prev[dayId] ?? []).filter(p => p.id !== placeId) }))
   }, [setItems])
@@ -289,6 +291,7 @@ export function ItineraryBoard({ days, tripId, tripTitle, destination, items, se
             closingByPlaceId={closingByPlaceId}
             highlightedPlaceId={highlightedPlaceId}
             tripDayEndMin={tripDayEndMin}
+            tripDayStartMin={tripDayStartMin}
             allDays={days}
             allItems={items}
           />

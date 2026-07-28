@@ -2,7 +2,7 @@
 import { Fragment, useState, useRef, useEffect, useMemo } from 'react'
 import { useDroppable } from '@dnd-kit/core'
 import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable'
-import { AlertTriangle, BedDouble, ChevronDown, Clock, Map as MapIcon, Route, Undo2, Plane, TrainFront, Bus, ArrowRight, Utensils, Sparkles } from 'lucide-react'
+import { AlertTriangle, BedDouble, ChevronDown, Clock, Footprints, Map as MapIcon, Route, Undo2, Plane, TrainFront, Bus, ArrowRight, Utensils, Sparkles } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { type DayWithPlaces, type Place, type PlaceCategory } from '@/lib/trips/places'
@@ -10,8 +10,8 @@ import { type Accommodation, getStayForDay, getCheckInForDay, getCheckOutForDay 
 import { type Flight, type TransportType, getTransportForDay } from '@/lib/trips/flights'
 import { type TravelMode, DAY_COLORS, gmapsDayUrl } from '@/lib/trips/routes'
 import { createPlace, estimateDurationsAI, type AdjustedDuration } from '@/app/actions/places'
-import { updateDayTitle, updateDayEndOverride } from '@/app/actions/trips'
-import { estimateArrivals, fmtHM, parseHM, lateArrival } from '@/lib/trips/schedule'
+import { updateDayTitle, updateDayEndOverride, updateDayStartOverride } from '@/app/actions/trips'
+import { estimateArrivals, computeDaySummary, fmtHM, parseHM, lateArrival } from '@/lib/trips/schedule'
 import { suggestSkips, countSkipSuggestions } from '@/lib/trips/daySuggestor'
 import { PlaceItem } from './PlaceItem'
 import { AddPlaceInline } from './AddPlaceInline'
@@ -55,6 +55,8 @@ interface Props {
   highlightedPlaceId?: string | null
   /** Fin del día por defecto del viaje (min desde medianoche) — este día lo hereda salvo que tenga override. */
   tripDayEndMin: number
+  /** Inicio del día por defecto del viaje (min desde medianoche) — este día lo hereda salvo que tenga override. */
+  tripDayStartMin: number
   /** Todos los días del viaje (metadatos) y sus paradas EN VIVO — para el
    *  selector "Otro día" del sugeridor de saltos. */
   allDays: DayWithPlaces[]
@@ -65,7 +67,7 @@ export function DayColumn({
   day, dayIndex, places, tripId, tripTitle, destination,
   segmentModes, segmentDurations, segmentTransit,
   onPlaceAdded, onPlaceDeleted, onSegmentModeChange, onOptimizeDay, onUndoOptimize, canUndoOptimize, onPlaceFocus, onExpenseChange, onDurationsAdjusted,
-  accommodations, wishlistPlaces, flights, allTripPlaces, closedPlaceIds, permanentlyClosedIds, closingByPlaceId, highlightedPlaceId, tripDayEndMin,
+  accommodations, wishlistPlaces, flights, allTripPlaces, closedPlaceIds, permanentlyClosedIds, closingByPlaceId, highlightedPlaceId, tripDayEndMin, tripDayStartMin,
   allDays, allItems,
 }: Props) {
   const dayColor   = DAY_COLORS[dayIndex % DAY_COLORS.length]
@@ -92,8 +94,6 @@ export function DayColumn({
   const lastPlace      = places.length > 0 ? places[places.length - 1] : null
   const totalCost      = places.reduce((s, p) => s + (p.cost ?? 0), 0)
   const hasCost        = places.some(p => p.cost != null)
-  const totalDurationMin = places.reduce((s, p) => s + (p.duration_min ?? 0), 0)
-  const hasDuration    = places.some(p => p.duration_min != null)
   const hasMissingDuration = places.some(p => p.duration_min == null)
   const optimizable    = places.filter(p => p.lat != null && p.lng != null).length >= 3
   const gmapsUrl       = gmapsDayUrl(places)
@@ -131,9 +131,23 @@ export function DayColumn({
 
   // Límite efectivo del día: el override del día manda; si no tiene, hereda el del viaje.
   const effectiveDayEndMin = day.day_end_min ?? tripDayEndMin
+  // Inicio efectivo del día: mismo hilo que el fin, para anclar el cronograma no-EN VIVO.
+  const effectiveDayStartMin = day.day_start_min ?? tripDayStartMin
   const { arrivals, overflowIds } = useMemo(
-    () => estimateArrivals(places, segmentDurations, isToday ? { nowMin, visitedIds, dayEndMin: effectiveDayEndMin } : { dayEndMin: effectiveDayEndMin }),
-    [places, segmentDurations, isToday, nowMin, visitedIds, effectiveDayEndMin],
+    () => estimateArrivals(
+      places, segmentDurations,
+      isToday
+        ? { nowMin, visitedIds, dayEndMin: effectiveDayEndMin, defaultStartMin: effectiveDayStartMin }
+        : { dayEndMin: effectiveDayEndMin, defaultStartMin: effectiveDayStartMin },
+    ),
+    [places, segmentDurations, isToday, nowMin, visitedIds, effectiveDayEndMin, effectiveDayStartMin],
+  )
+
+  // Resumen honesto del día (trayectos + visitas + hora de fin) — mismo motor
+  // que el sheet móvil (computeDaySummary), reutilizando `arrivals` de arriba.
+  const daySummary = useMemo(
+    () => computeDaySummary(places, segmentDurations, arrivals),
+    [places, segmentDurations, arrivals],
   )
 
   // Sugeridor de saltos: mismas entradas que el cronograma de arriba, más
@@ -143,9 +157,10 @@ export function DayColumn({
       places, segmentDurations,
       closingByPlaceId: closingByPlaceId ?? {},
       dayEndMin: effectiveDayEndMin,
+      defaultStartMin: effectiveDayStartMin,
       ...(isToday ? { nowMin, visitedIds } : {}),
     }),
-    [places, segmentDurations, closingByPlaceId, effectiveDayEndMin, isToday, nowMin, visitedIds],
+    [places, segmentDurations, closingByPlaceId, effectiveDayEndMin, effectiveDayStartMin, isToday, nowMin, visitedIds],
   )
   const otherDaysForMove = useMemo(
     () => allDays
@@ -216,10 +231,30 @@ export function DayColumn({
               <span className="text-[11px] text-ink-faint">
                 {places.length} {places.length === 1 ? 'parada' : 'paradas'}
               </span>
-              {hasDuration && totalDurationMin > 0 && (
+              {places.length >= 2 && (
                 <>
                   <span className="text-ink-faint/30">·</span>
-                  <span className="text-[11px] text-ink-faint">~{fmtDur(totalDurationMin)}</span>
+                  <span className="inline-flex items-center gap-1 text-[11px] text-ink-faint">
+                    <Footprints size={11} />
+                    {daySummary.trekIsEstimate ? '~' : ''}{fmtDur(daySummary.totalTrekMin)}
+                  </span>
+                </>
+              )}
+              {places.length > 0 && (
+                <>
+                  <span className="text-ink-faint/30">·</span>
+                  <span className="inline-flex items-center gap-1 text-[11px] text-ink-faint">
+                    <Clock size={11} />
+                    {daySummary.dwellIsEstimate ? '~' : ''}{fmtDur(daySummary.totalDwellMin)}
+                  </span>
+                </>
+              )}
+              {daySummary.endMin != null && (
+                <>
+                  <span className="text-ink-faint/30">·</span>
+                  <span className="text-[11px] text-ink-faint">
+                    termina {daySummary.endIsEstimate ? '~' : ''}{fmtHM(daySummary.endMin)}
+                  </span>
                 </>
               )}
               {hasCost && (
@@ -307,7 +342,14 @@ export function DayColumn({
             {hasMissingDuration && (
               <DurationsAIButton tripId={tripId} dayId={day.id} onAdjusted={onDurationsAdjusted} />
             )}
-            <DayEndEditor dayId={day.id} tripId={tripId} override={day.day_end_min} tripDefaultMin={tripDayEndMin} />
+            <DayScheduleEditor
+              dayId={day.id}
+              tripId={tripId}
+              startOverride={day.day_start_min}
+              endOverride={day.day_end_min}
+              tripStartMin={tripDayStartMin}
+              tripEndMin={tripDayEndMin}
+            />
             <ChevronDown
               size={14}
               className={cn(
@@ -756,20 +798,26 @@ function DurationsAIButton({ tripId, dayId, onAdjusted }: {
   )
 }
 
-// ─── Fin del día (override por día) ────────────────────────────────────────────
+// ─── Horario del día (inicio + fin, override por día) ──────────────────────────
 
-function DayEndEditor({
-  dayId, tripId, override, tripDefaultMin,
+function DayScheduleEditor({
+  dayId, tripId, startOverride, endOverride, tripStartMin, tripEndMin,
 }: {
   dayId: string
   tripId: string
+  /** day.day_start_min — null significa que hereda el del viaje. */
+  startOverride: number | null
   /** day.day_end_min — null significa que hereda el del viaje. */
-  override: number | null
-  tripDefaultMin: number
+  endOverride: number | null
+  tripStartMin: number
+  tripEndMin: number
 }) {
-  const [open,   setOpen]   = useState(false)
-  const [saving, setSaving] = useState(false)
-  const effectiveMin = override ?? tripDefaultMin
+  const [open, setOpen] = useState(false)
+  const [savingStart, setSavingStart] = useState(false)
+  const [savingEnd, setSavingEnd] = useState(false)
+  const effectiveStartMin = startOverride ?? tripStartMin
+  const effectiveEndMin = endOverride ?? tripEndMin
+  const customized = startOverride != null || endOverride != null
   const wrapRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -779,47 +827,77 @@ function DayEndEditor({
     return () => document.removeEventListener('mousedown', onOutside)
   }, [open])
 
-  const save = async (minutes: number | null) => {
-    setSaving(true)
+  const saveStart = async (minutes: number | null) => {
+    setSavingStart(true)
+    try { await updateDayStartOverride(dayId, tripId, minutes) }
+    catch { toast.error('No se pudo guardar el inicio del día') }
+    finally { setSavingStart(false) }
+  }
+  const saveEnd = async (minutes: number | null) => {
+    setSavingEnd(true)
     try { await updateDayEndOverride(dayId, tripId, minutes) }
     catch { toast.error('No se pudo guardar el fin del día') }
-    finally { setSaving(false); setOpen(false) }
+    finally { setSavingEnd(false) }
   }
 
   return (
     <div ref={wrapRef} className="relative" onClick={e => e.stopPropagation()} onMouseDown={e => e.stopPropagation()}>
       <button
         onClick={() => setOpen(v => !v)}
-        title={`Fin del día: ${fmtHM(effectiveMin)}${override != null ? ' (personalizado)' : ' (del viaje)'}`}
+        title={`Horario del día: ${fmtHM(effectiveStartMin)}–${fmtHM(effectiveEndMin)}${customized ? ' (personalizado)' : ' (del viaje)'}`}
         className={cn(
           'p-1.5 rounded-lg transition-colors',
-          override != null ? 'text-brand-400' : 'text-ink-faint hover:text-ink hover:bg-surface-subtle',
+          customized ? 'text-brand-400' : 'text-ink-faint hover:text-ink hover:bg-surface-subtle',
         )}
       >
         <Clock size={13} />
       </button>
       {open && (
-        <div className="absolute right-0 top-full mt-1 z-20 w-56 bg-surface rounded-xl border border-ink/[0.08] shadow-card p-3 space-y-2">
-          <p className="text-[11px] font-semibold text-ink-muted">Este día termina a las…</p>
-          <input
-            type="time"
-            defaultValue={fmtHM(effectiveMin)}
-            disabled={saving}
-            onChange={e => {
-              const m = parseHM(e.target.value)
-              if (m != null) save(m)
-            }}
-            className="w-full px-2 py-1.5 text-sm bg-surface-subtle border border-ink/[0.08] rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-400/30 text-ink"
-          />
-          {override != null && (
-            <button
-              onClick={() => save(null)}
-              disabled={saving}
-              className="text-[11px] font-semibold text-brand-500 hover:text-brand-600 transition-colors"
-            >
-              Heredar del viaje ({fmtHM(tripDefaultMin)})
-            </button>
-          )}
+        <div className="absolute right-0 top-full mt-1 z-20 w-60 bg-surface rounded-xl border border-ink/[0.08] shadow-card p-3 space-y-3">
+          <div className="space-y-1.5">
+            <p className="text-[11px] font-semibold text-ink-muted">Este día empieza a las…</p>
+            <input
+              type="time"
+              defaultValue={fmtHM(effectiveStartMin)}
+              disabled={savingStart}
+              onChange={e => {
+                const m = parseHM(e.target.value)
+                if (m != null) saveStart(m)
+              }}
+              className="w-full px-2 py-1.5 text-sm bg-surface-subtle border border-ink/[0.08] rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-400/30 text-ink"
+            />
+            {startOverride != null && (
+              <button
+                onClick={() => saveStart(null)}
+                disabled={savingStart}
+                className="text-[11px] font-semibold text-brand-500 hover:text-brand-600 transition-colors"
+              >
+                Heredar del viaje ({fmtHM(tripStartMin)})
+              </button>
+            )}
+          </div>
+          <div className="space-y-1.5 pt-2.5 border-t border-ink/[0.06]">
+            <p className="text-[11px] font-semibold text-ink-muted">Este día termina a las…</p>
+            <input
+              type="time"
+              defaultValue={fmtHM(effectiveEndMin)}
+              disabled={savingEnd}
+              onChange={e => {
+                const m = parseHM(e.target.value)
+                if (m != null) saveEnd(m)
+              }}
+              className="w-full px-2 py-1.5 text-sm bg-surface-subtle border border-ink/[0.08] rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-400/30 text-ink"
+            />
+            {endOverride != null && (
+              <button
+                onClick={() => saveEnd(null)}
+                disabled={savingEnd}
+                className="text-[11px] font-semibold text-brand-500 hover:text-brand-600 transition-colors"
+              >
+                Heredar del viaje ({fmtHM(tripEndMin)})
+              </button>
+            )}
+          </div>
         </div>
       )}
     </div>

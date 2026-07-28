@@ -1,13 +1,13 @@
 'use client'
 import { Fragment, useState, useMemo, useEffect } from 'react'
 import { motion } from 'framer-motion'
-import { ChevronUp, ChevronDown, MapPin, StickyNote, Plane, TrainFront, Bus, ArrowRight, Star, Footprints } from 'lucide-react'
+import { ChevronUp, ChevronDown, Clock, MapPin, StickyNote, Plane, TrainFront, Bus, ArrowRight, Star, Footprints } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { type DayWithPlaces, type Place } from '@/lib/trips/places'
 import { type Flight, type TransportType, getTransportForDay } from '@/lib/trips/flights'
 import { DAY_COLORS, TRAVEL_MODE_CONFIG, type TravelMode } from '@/lib/trips/routes'
 import { CATEGORY_CONFIG } from '@/components/itinerary/categoryConfig'
-import { estimateArrivals, fmtHM, DEFAULT_TRAVEL_MIN } from '@/lib/trips/schedule'
+import { estimateArrivals, computeDaySummary, fmtHM, DEFAULT_TRAVEL_MIN } from '@/lib/trips/schedule'
 
 /** Mismo estilo que fmtDur en DayColumn/SegmentConnector/DirectionsPanel (Xh Ymin). */
 const fmtDur = (min: number) =>
@@ -28,6 +28,8 @@ interface Props {
   segmentModes?: Record<string, TravelMode>
   /** Fin del día por defecto del viaje (min desde medianoche) — cada día puede anularlo. */
   tripDayEndMin?: number
+  /** Inicio del día por defecto del viaje (min desde medianoche) — cada día puede anularlo. */
+  tripDayStartMin?: number
 }
 
 // Exportado: MapPanel usa la misma cifra para dar margen extra al fitBounds
@@ -44,7 +46,7 @@ const TRANSPORT: Record<TransportType, { label: string; icon: React.ElementType;
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 
-export function MobileMapDaySheet({ days, flights = [], onPlaceFocus, bottomOffset = 80, segmentDurations = {}, segmentModes = {}, tripDayEndMin = 1320 }: Props) {
+export function MobileMapDaySheet({ days, flights = [], onPlaceFocus, bottomOffset = 80, segmentDurations = {}, segmentModes = {}, tripDayEndMin = 1320, tripDayStartMin = 540 }: Props) {
   const firstId = useMemo(() => days.find(d => d.places.length > 0)?.id ?? days[0]?.id ?? '', [days])
   const [activeId, setActiveId] = useState(firstId)
   const [mode, setMode] = useState<'collapsed' | 'peek' | 'expanded'>('peek')
@@ -84,26 +86,27 @@ export function MobileMapDaySheet({ days, flights = [], onPlaceFocus, bottomOffs
   }, [isToday, places])
   // Límite efectivo del día: el override del día manda; si no tiene, hereda el del viaje.
   const effectiveDayEndMin = active?.day_end_min ?? tripDayEndMin
+  // Inicio efectivo del día: mismo hilo que el fin.
+  const effectiveDayStartMin = active?.day_start_min ?? tripDayStartMin
   const { arrivals, overflowIds } = useMemo(
-    () => estimateArrivals(places, segmentDurations, isToday ? { nowMin, visitedIds, dayEndMin: effectiveDayEndMin } : { dayEndMin: effectiveDayEndMin }),
-    [places, segmentDurations, isToday, nowMin, visitedIds, effectiveDayEndMin],
+    () => estimateArrivals(
+      places, segmentDurations,
+      isToday
+        ? { nowMin, visitedIds, dayEndMin: effectiveDayEndMin, defaultStartMin: effectiveDayStartMin }
+        : { dayEndMin: effectiveDayEndMin, defaultStartMin: effectiveDayStartMin },
+    ),
+    [places, segmentDurations, isToday, nowMin, visitedIds, effectiveDayEndMin, effectiveDayStartMin],
   )
   const dayIndex      = Math.max(0, days.findIndex(d => d.id === active?.id))
   const dayColor      = DAY_COLORS[dayIndex % DAY_COLORS.length]
   const transportToday = getTransportForDay(flights, active?.date ?? null)
 
-  // Resumen del día: suma de trayectos consecutivos (real si se calculó,
-  // salto por defecto si no — para no infra-contar) + nº de paradas.
-  const { totalTrekMin, trekIsEstimate } = useMemo(() => {
-    let total = 0
-    let estimate = false
-    for (let i = 0; i < places.length - 1; i++) {
-      const real = segmentDurations[`${places[i].id}-${places[i + 1].id}`]
-      if (real != null) { total += real }
-      else { total += DEFAULT_TRAVEL_MIN; estimate = true }
-    }
-    return { totalTrekMin: total, trekIsEstimate: estimate }
-  }, [places, segmentDurations])
+  // Resumen honesto del día: trayectos + visitas + hora de fin (computeDaySummary,
+  // reutilizando `arrivals` de arriba).
+  const daySummary = useMemo(
+    () => computeDaySummary(places, segmentDurations, arrivals),
+    [places, segmentDurations, arrivals],
+  )
 
   const peekHeight      = typeof window !== 'undefined' ? Math.round(window.innerHeight * PEEK_RATIO) : 360
   const expandedHeight  = typeof window !== 'undefined' ? Math.round(window.innerHeight * EXPANDED_RATIO) : 560
@@ -175,17 +178,28 @@ export function MobileMapDaySheet({ days, flights = [], onPlaceFocus, bottomOffs
         </div>
       </div>
 
-      {/* Resumen del día: trayectos totales + nº de paradas */}
+      {/* Resumen honesto del día: trayectos + visitas + hora de fin */}
       {places.length > 0 && (
-        <div className="flex-shrink-0 flex items-center gap-1.5 px-4 pb-2 text-[11.5px] text-ink-faint">
+        <div className="flex-shrink-0 flex items-center flex-wrap gap-x-1.5 gap-y-1 px-4 pb-2 text-[11.5px] text-ink-faint">
           {places.length >= 2 && (
             <>
-              <Footprints size={12} className="flex-shrink-0" />
-              <span className="tabular-nums">{trekIsEstimate ? '~' : ''}{fmtDur(totalTrekMin)} de trayectos</span>
+              <span className="inline-flex items-center gap-1">
+                <Footprints size={12} className="flex-shrink-0" />
+                <span className="tabular-nums">{daySummary.trekIsEstimate ? '~' : ''}{fmtDur(daySummary.totalTrekMin)} trayectos</span>
+              </span>
               <span className="text-ink-faint/30">·</span>
             </>
           )}
-          <span>{places.length} {places.length === 1 ? 'parada' : 'paradas'}</span>
+          <span className="inline-flex items-center gap-1">
+            <Clock size={12} className="flex-shrink-0" />
+            <span className="tabular-nums">{daySummary.dwellIsEstimate ? '~' : ''}{fmtDur(daySummary.totalDwellMin)} visitas</span>
+          </span>
+          {daySummary.endMin != null && (
+            <>
+              <span className="text-ink-faint/30">·</span>
+              <span className="tabular-nums">termina {daySummary.endIsEstimate ? '~' : ''}{fmtHM(daySummary.endMin)}</span>
+            </>
+          )}
         </div>
       )}
 

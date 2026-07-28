@@ -12,6 +12,7 @@ const mockTrip = {
   currency: 'EUR',
   budget: 3000,
   day_end_min: 1320,
+  day_start_min: 540,
   notes: null,
   is_public: false,
   is_template: false,

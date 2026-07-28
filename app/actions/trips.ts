@@ -46,6 +46,22 @@ export async function updateDayEndOverride(dayId: string, tripId: string, dayEnd
   revalidatePath(`/trips/${tripId}`)
 }
 
+// ─── Override del inicio del día (por día) ──────────────────────────────────
+
+/** `dayStartMin` null = el día vuelve a heredar el inicio del día del viaje. */
+export async function updateDayStartOverride(dayId: string, tripId: string, dayStartMin: number | null): Promise<void> {
+  const supabase = await createClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) throw new Error('No autenticado')
+
+  const { data: trip } = await supabase.from('trips').select('id').eq('id', tripId).eq('owner_id', user.id).single()
+  if (!trip) throw new Error('No autorizado')
+
+  const { error } = await supabase.from('trip_days').update({ day_start_min: dayStartMin }).eq('id', dayId)
+  if (error) throw error
+  revalidatePath(`/trips/${tripId}`)
+}
+
 export async function updateTripNotes(tripId: string, notes: string): Promise<void> {
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
@@ -368,6 +384,8 @@ export async function updateTripDetails(tripId: string, payload: {
   budget: number | null
   /** Fin del día por defecto del viaje (min desde medianoche). */
   dayEndMin: number
+  /** Inicio del día por defecto del viaje (min desde medianoche). */
+  dayStartMin: number
 }): Promise<void> {
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
@@ -375,7 +393,7 @@ export async function updateTripDetails(tripId: string, payload: {
 
   const { error } = await supabase
     .from('trips')
-    .update({ title: payload.title, start_date: payload.startDate, end_date: payload.endDate, currency: payload.currency, budget: payload.budget, day_end_min: payload.dayEndMin })
+    .update({ title: payload.title, start_date: payload.startDate, end_date: payload.endDate, currency: payload.currency, budget: payload.budget, day_end_min: payload.dayEndMin, day_start_min: payload.dayStartMin })
     .eq('id', tripId)
     .eq('owner_id', user.id)
   if (error) throw error

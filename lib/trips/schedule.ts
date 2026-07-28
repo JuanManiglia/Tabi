@@ -120,3 +120,60 @@ export function estimateArrivals(
   }
   return { arrivals, overflowIds }
 }
+
+export type DaySummary = {
+  /** Suma de trayectos entre paradas consecutivas (real o salto por defecto). */
+  totalTrekMin: number
+  /** true si algún tramo usó el salto por defecto (no había ruta calculada). */
+  trekIsEstimate: boolean
+  /** Suma de duración de visita (manual o dwell por categoría). */
+  totalDwellMin: number
+  /** true si alguna parada usó el dwell por categoría (sin duration_min manual). */
+  dwellIsEstimate: boolean
+  /** Llegada a la última parada + su dwell. null si el día no tiene paradas o no se pudo anclar ninguna hora. */
+  endMin: number | null
+  /** true si `endMin` depende de alguna estimación (llegada no explícita o dwell por defecto). */
+  endIsEstimate: boolean
+}
+
+/**
+ * Resumen "honesto" del día para las cabeceras (sheet móvil, itinerario):
+ * cuánto se camina/viaja entre paradas, cuánto se visita, y a qué hora
+ * termina el día (última llegada + su dwell). Reutiliza `arrivals` ya
+ * calculado por `estimateArrivals` — no repite esa cadena.
+ */
+export function computeDaySummary(
+  places: SchedulePlace[],
+  segmentDurations: Record<string, number | null>,
+  arrivals: Record<string, number>,
+): DaySummary {
+  let totalTrekMin = 0
+  let trekIsEstimate = false
+  for (let i = 0; i < places.length - 1; i++) {
+    const real = segmentDurations[`${places[i].id}-${places[i + 1].id}`]
+    if (real != null) { totalTrekMin += real }
+    else { totalTrekMin += DEFAULT_TRAVEL_MIN; trekIsEstimate = true }
+  }
+
+  let totalDwellMin = 0
+  let dwellIsEstimate = false
+  for (const p of places) {
+    if (p.duration_min != null) { totalDwellMin += p.duration_min }
+    else { totalDwellMin += DWELL_BY_CATEGORY[p.category] ?? 45; dwellIsEstimate = true }
+  }
+
+  let endMin: number | null = null
+  let endIsEstimate = false
+  if (places.length > 0) {
+    const last = places[places.length - 1]
+    const explicitStart = parseHM(last.start_time)
+    const lastArrival = explicitStart ?? arrivals[last.id]
+    if (lastArrival != null) {
+      const lastDwell = last.duration_min ?? DWELL_BY_CATEGORY[last.category] ?? 45
+      endMin = lastArrival + lastDwell
+      endIsEstimate = explicitStart == null || last.duration_min == null
+    }
+  }
+
+  return { totalTrekMin, trekIsEstimate, totalDwellMin, dwellIsEstimate, endMin, endIsEstimate }
+}

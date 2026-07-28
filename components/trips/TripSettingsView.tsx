@@ -76,6 +76,7 @@ function InfoSection({ trip }: Props) {
   const [end,      setEnd]      = useState(trip.end_date   ?? '')
   const [currency, setCurrency] = useState(trip.currency   ?? 'EUR')
   const [budget,   setBudget]   = useState(trip.budget?.toString() ?? '')
+  const [dayStart, setDayStart] = useState(fmtHM(trip.day_start_min))
   const [dayEnd,   setDayEnd]   = useState(fmtHM(trip.day_end_min))
   const [pending, startT] = useTransition()
 
@@ -85,6 +86,7 @@ function InfoSection({ trip }: Props) {
     end   !== (trip.end_date   ?? '') ||
     currency !== (trip.currency ?? 'EUR') ||
     budget !== (trip.budget?.toString() ?? '') ||
+    dayStart !== fmtHM(trip.day_start_min) ||
     dayEnd !== fmtHM(trip.day_end_min)
 
   const save = () => {
@@ -97,6 +99,7 @@ function InfoSection({ trip }: Props) {
           endDate:   end   || null,
           currency,
           budget:    budget ? parseFloat(budget) : null,
+          dayStartMin: parseHM(dayStart) ?? trip.day_start_min,
           dayEndMin: parseHM(dayEnd) ?? trip.day_end_min,
         })
         toast.success('Cambios guardados')
@@ -139,13 +142,19 @@ function InfoSection({ trip }: Props) {
         </div>
       </div>
 
-      <div>
-        <label className={labelCls}>Fin del día</label>
-        <input type="time" value={dayEnd} onChange={e => setDayEnd(e.target.value)} className={inputCls} />
-        <p className="text-[11px] text-ink-faint mt-1.5">
-          Límite por defecto del cronograma y de los avisos de &ldquo;no cabe hoy&rdquo;. Puedes anularlo para un día concreto desde su cabecera en el itinerario.
-        </p>
+      <div className="grid grid-cols-2 gap-4">
+        <div>
+          <label className={labelCls}>Inicio del día</label>
+          <input type="time" value={dayStart} onChange={e => setDayStart(e.target.value)} className={inputCls} />
+        </div>
+        <div>
+          <label className={labelCls}>Fin del día</label>
+          <input type="time" value={dayEnd} onChange={e => setDayEnd(e.target.value)} className={inputCls} />
+        </div>
       </div>
+      <p className="text-[11px] text-ink-faint -mt-2">
+        Rango por defecto del cronograma y de los avisos de &ldquo;no cabe hoy&rdquo;. Puedes anular cualquiera de los dos para un día concreto desde su cabecera en el itinerario.
+      </p>
 
       <Button variant="primary" size="md" loading={pending} disabled={!dirty} onClick={save}>
         Guardar cambios

@@ -38,6 +38,8 @@ export interface DayWithPlaces {
   title: string | null
   /** Override del fin del día (min desde medianoche); null = hereda el del viaje. */
   day_end_min: number | null
+  /** Override del inicio del día (min desde medianoche); null = hereda el del viaje. */
+  day_start_min: number | null
   places: Place[]
 }
 
@@ -46,7 +48,7 @@ export async function getTripItinerary(tripId: string): Promise<DayWithPlaces[]>
 
   const { data: days, error: daysError } = await supabase
     .from('trip_days')
-    .select('id, trip_id, day_number, date, title, day_end_min')
+    .select('id, trip_id, day_number, date, title, day_end_min, day_start_min')
     .eq('trip_id', tripId)
     .order('day_number')
 

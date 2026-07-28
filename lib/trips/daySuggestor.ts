@@ -36,6 +36,8 @@ export type SuggestSkipsInput = {
   /** Hora de cierre (min desde medianoche) por parada — ya existe (useClosedPlaces). */
   closingByPlaceId: Record<string, number>
   dayEndMin: number
+  /** Inicio del día (min desde medianoche) — mismo hilo que dayEndMin (trip_days ?? trips). */
+  defaultStartMin?: number
   /** Modo EN VIVO: mismas opciones que estimateArrivals, para que el sugeridor
    *  razone sobre "lo que queda del día" y no sobre paradas ya visitadas. */
   nowMin?: number
@@ -46,8 +48,8 @@ const RESCUE_MARGIN_MIN = 15
 const durationOf = (p: SuggestorPlace) => p.duration_min ?? DWELL_BY_CATEGORY[p.category] ?? 45
 
 export function suggestSkips(input: SuggestSkipsInput): SkipSuggestion[] {
-  const { places, segmentDurations, closingByPlaceId, dayEndMin, nowMin, visitedIds } = input
-  const opts: EstimateOpts = { nowMin, visitedIds, dayEndMin }
+  const { places, segmentDurations, closingByPlaceId, dayEndMin, defaultStartMin, nowMin, visitedIds } = input
+  const opts: EstimateOpts = { nowMin, visitedIds, dayEndMin, defaultStartMin }
   const { arrivals, overflowIds } = estimateArrivals(places, segmentDurations, opts)
 
   const suggestions: SkipSuggestion[] = []
