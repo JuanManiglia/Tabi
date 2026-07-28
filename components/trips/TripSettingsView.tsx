@@ -13,7 +13,9 @@ import {
   setTripDestinations,
   deleteTripAction,
 } from '@/app/actions/trips'
+import { estimateDurationsAI } from '@/app/actions/places'
 import { fmtHM, parseHM } from '@/lib/trips/schedule'
+import { TabiLoader } from '@/components/brand/TabiLoader'
 import { CloneExportSection } from './CloneExportSection'
 import { ShareSection } from './ShareSection'
 import { toggleTripPublic } from '@/app/actions/trips'
@@ -54,6 +56,7 @@ export function TripSettingsView({ trip }: Props) {
 
       <div className="max-w-2xl mx-auto px-4 py-6 md:py-8 space-y-5">
         <InfoSection trip={trip} />
+        <DurationsAISection trip={trip} />
         <CoverSection trip={trip} />
         <DestinationsSection trip={trip} />
         <ShareSettingsSection trip={trip} />
@@ -146,6 +149,37 @@ function InfoSection({ trip }: Props) {
 
       <Button variant="primary" size="md" loading={pending} disabled={!dirty} onClick={save}>
         Guardar cambios
+      </Button>
+    </section>
+  )
+}
+
+// ─── Ajustar duraciones con IA (todo el viaje) ─────────────────────────────────
+
+function DurationsAISection({ trip }: Props) {
+  const [loading, setLoading] = useState(false)
+
+  const run = async () => {
+    setLoading(true)
+    try {
+      const { adjusted } = await estimateDurationsAI(trip.id)
+      if (adjusted > 0) toast.success(`${adjusted} ${adjusted === 1 ? 'duración ajustada' : 'duraciones ajustadas'}`)
+      else toast('No había paradas sin duración, o no se pudo ajustar ninguna')
+    } catch {
+      toast.error('No se pudo ajustar duraciones con IA')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  return (
+    <section className={sectionCls}>
+      <h2 className="text-sm font-semibold text-ink">Duraciones con IA</h2>
+      <p className="text-[12.5px] text-ink-muted leading-relaxed">
+        Rellena la duración estimada de las paradas que aún no la tienen (nunca pisa una duración puesta a mano), en todo el viaje.
+      </p>
+      <Button variant="secondary" size="md" disabled={loading} onClick={run} leadingIcon={loading ? <TabiLoader size={16} variant="tumble" /> : <Sparkles size={15} />}>
+        {loading ? 'Ajustando…' : 'Ajustar duraciones con IA'}
       </Button>
     </section>
   )

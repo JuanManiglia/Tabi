@@ -2,14 +2,14 @@
 import { Fragment, useState, useRef, useEffect, useMemo } from 'react'
 import { useDroppable } from '@dnd-kit/core'
 import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable'
-import { AlertTriangle, BedDouble, ChevronDown, Clock, Map as MapIcon, Route, Undo2, Plane, TrainFront, Bus, ArrowRight, Utensils } from 'lucide-react'
+import { AlertTriangle, BedDouble, ChevronDown, Clock, Map as MapIcon, Route, Undo2, Plane, TrainFront, Bus, ArrowRight, Utensils, Sparkles } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { type DayWithPlaces, type Place, type PlaceCategory } from '@/lib/trips/places'
 import { type Accommodation, getStayForDay, getCheckInForDay, getCheckOutForDay } from '@/lib/trips/accommodations'
 import { type Flight, type TransportType, getTransportForDay } from '@/lib/trips/flights'
 import { type TravelMode, DAY_COLORS, gmapsDayUrl } from '@/lib/trips/routes'
-import { createPlace } from '@/app/actions/places'
+import { createPlace, estimateDurationsAI, type AdjustedDuration } from '@/app/actions/places'
 import { updateDayTitle, updateDayEndOverride } from '@/app/actions/trips'
 import { estimateArrivals, fmtHM, parseHM, lateArrival } from '@/lib/trips/schedule'
 import { suggestSkips } from '@/lib/trips/daySuggestor'
@@ -21,6 +21,7 @@ import { HotelPinnedItem } from './HotelPinnedItem'
 import { DayWeatherBadge } from './DayWeatherBadge'
 import { SkipSuggestionsBanner } from './SkipSuggestionsBanner'
 import { NearbyFoodSheet } from '@/components/map/NearbyFoodSheet'
+import { TabiLoader } from '@/components/brand/TabiLoader'
 import { useCurrency, currencySymbol } from '@/lib/context/CurrencyContext'
 import { track } from '@/lib/analytics'
 
@@ -42,6 +43,8 @@ interface Props {
   canUndoOptimize?: boolean
   onPlaceFocus?: (place: Place) => void
   onExpenseChange?: (placeId: string, cost: number | null, isShared: boolean, splitCount: number) => void
+  /** "Ajustar duraciones con IA" acaba de escribir duration_min en estas paradas — patchea el estado local. */
+  onDurationsAdjusted?: (updated: AdjustedDuration[]) => void
   accommodations?: Accommodation[]
   wishlistPlaces?: import('@/lib/trips/places').Place[]
   flights?: Flight[]
@@ -61,7 +64,7 @@ interface Props {
 export function DayColumn({
   day, dayIndex, places, tripId, tripTitle, destination,
   segmentModes, segmentDurations, segmentTransit,
-  onPlaceAdded, onPlaceDeleted, onSegmentModeChange, onOptimizeDay, onUndoOptimize, canUndoOptimize, onPlaceFocus, onExpenseChange,
+  onPlaceAdded, onPlaceDeleted, onSegmentModeChange, onOptimizeDay, onUndoOptimize, canUndoOptimize, onPlaceFocus, onExpenseChange, onDurationsAdjusted,
   accommodations, wishlistPlaces, flights, allTripPlaces, closedPlaceIds, permanentlyClosedIds, closingByPlaceId, highlightedPlaceId, tripDayEndMin,
   allDays, allItems,
 }: Props) {
@@ -91,6 +94,7 @@ export function DayColumn({
   const hasCost        = places.some(p => p.cost != null)
   const totalDurationMin = places.reduce((s, p) => s + (p.duration_min ?? 0), 0)
   const hasDuration    = places.some(p => p.duration_min != null)
+  const hasMissingDuration = places.some(p => p.duration_min == null)
   const optimizable    = places.filter(p => p.lat != null && p.lng != null).length >= 3
   const gmapsUrl       = gmapsDayUrl(places)
   const closedCount    = closedPlaceIds ? places.filter(p => closedPlaceIds.has(p.id)).length : 0
@@ -149,7 +153,6 @@ export function DayColumn({
       .map(d => ({ id: d.id, day_number: d.day_number, date: d.date, places: allItems[d.id] ?? [] })),
     [allDays, allItems, day.id],
   )
-
   const fmtDur = (min: number) =>
     min >= 60
       ? `${Math.floor(min / 60)}h${min % 60 > 0 ? ` ${min % 60}min` : ''}`
@@ -285,6 +288,9 @@ export function DayColumn({
                 <span className="hidden sm:inline">Optimizar ruta</span>
               </button>
             ) : null}
+            {hasMissingDuration && (
+              <DurationsAIButton tripId={tripId} dayId={day.id} onAdjusted={onDurationsAdjusted} />
+            )}
             <DayEndEditor dayId={day.id} tripId={tripId} override={day.day_end_min} tripDefaultMin={tripDayEndMin} />
             <ChevronDown
               size={14}
@@ -689,6 +695,46 @@ function DayTitleEditor({
       ) : (
         <span className="text-ink-faint/40 hover:text-ink-faint">+ Título</span>
       )}
+    </button>
+  )
+}
+
+// ─── Ajustar duraciones con IA (por día) ────────────────────────────────────────
+
+function DurationsAIButton({ tripId, dayId, onAdjusted }: {
+  tripId: string
+  dayId: string
+  onAdjusted?: (updated: AdjustedDuration[]) => void
+}) {
+  const [loading, setLoading] = useState(false)
+
+  const run = async (e: React.MouseEvent) => {
+    e.stopPropagation()
+    if (loading) return
+    setLoading(true)
+    try {
+      const { adjusted, updated } = await estimateDurationsAI(tripId, dayId)
+      if (adjusted > 0) {
+        onAdjusted?.(updated)
+        toast.success(`${adjusted} ${adjusted === 1 ? 'duración ajustada' : 'duraciones ajustadas'}`)
+      } else {
+        toast('No se pudo ajustar ninguna duración')
+      }
+    } catch {
+      toast.error('No se pudo ajustar duraciones con IA')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  return (
+    <button
+      onClick={run}
+      disabled={loading}
+      title="Ajustar duraciones con IA"
+      className="p-1.5 rounded-lg text-ink-faint hover:text-brand-400 hover:bg-brand-50 transition-colors disabled:opacity-70"
+    >
+      {loading ? <TabiLoader size={14} variant="tumble" /> : <Sparkles size={13} />}
     </button>
   )
 }

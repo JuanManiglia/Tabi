@@ -19,7 +19,7 @@ import { type DayWithPlaces, type Place } from '@/lib/trips/places'
 import { type Accommodation } from '@/lib/trips/accommodations'
 import { type Flight } from '@/lib/trips/flights'
 import { type TravelMode } from '@/lib/trips/routes'
-import { reorderPlaces } from '@/app/actions/places'
+import { reorderPlaces, type AdjustedDuration } from '@/app/actions/places'
 import { DayColumn } from './DayColumn'
 import { DaySuggestions } from './DaySuggestions'
 import { PlaceItem } from './PlaceItem'
@@ -77,9 +77,24 @@ interface Props {
   tripDayEndMin: number
 }
 
+const applyDurationUpdates = (items: PlaceMap, updated: AdjustedDuration[]): PlaceMap => {
+  const byId = new Map(updated.map(u => [u.id, u.duration_min]))
+  const next: PlaceMap = {}
+  for (const [dayId, arr] of Object.entries(items)) {
+    next[dayId] = arr.map(p => byId.has(p.id) ? { ...p, duration_min: byId.get(p.id)! } : p)
+  }
+  return next
+}
+
 export function ItineraryBoard({ days, tripId, tripTitle, destination, items, setItems, segmentModes, segmentDurations, segmentTransit, onSegmentModeChange, onPlaceFocus, onExpenseChange, accommodations, wishlistPlaces, flights, closedPlaceIds, permanentlyClosedIds, closingByPlaceId, suggestionsByDay, onNavigateSection, highlightedPlaceId, tripDayEndMin }: Props) {
   const handlePlaceDeleted = useCallback((dayId: string, placeId: string) => {
     setItems(prev => ({ ...prev, [dayId]: (prev[dayId] ?? []).filter(p => p.id !== placeId) }))
+  }, [setItems])
+  // "Ajustar duraciones con IA" escribe duration_min directamente en BD —
+  // esto patchea el estado local para que se vea sin recargar la página.
+  const handleDurationsAdjusted = useCallback((updated: AdjustedDuration[]) => {
+    if (!updated.length) return
+    setItems(prev => applyDurationUpdates(prev, updated))
   }, [setItems])
   const [activePlace, setActivePlace] = useState<Place | null>(null)
   // Per-day snapshot of the order before "Optimizar ruta", so we can offer a
@@ -264,6 +279,7 @@ export function ItineraryBoard({ days, tripId, tripTitle, destination, items, se
             onSegmentModeChange={onSegmentModeChange}
             onPlaceFocus={onPlaceFocus}
             onExpenseChange={onExpenseChange}
+            onDurationsAdjusted={handleDurationsAdjusted}
             accommodations={accommodations}
             wishlistPlaces={wishlistPlaces}
             flights={flights}

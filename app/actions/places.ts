@@ -7,6 +7,8 @@ import { getEffectiveSubscription } from '@/lib/subscriptions/server'
 import { placesPerTripFor } from '@/lib/subscriptions/tiers'
 import { geocodePlace } from '@/lib/maps/geocode'
 import { maybePublishTemplate } from './templates'
+import { generateDurationEstimates } from './ai'
+import { placesNeedingDuration } from '@/lib/trips/aiDurations'
 
 export async function createPlace(payload: {
   tripId: string
@@ -99,6 +101,47 @@ export async function togglePlaceStarred(placeId: string, starred: boolean): Pro
   const supabase = await createClient()
   const { error } = await supabase.from('places').update({ starred }).eq('id', placeId)
   if (error) throw error
+}
+
+/**
+ * "Ajustar duraciones con IA": rellena duration_min con IA (Haiku) SOLO donde
+ * está NULL — nunca pisa una duración puesta a mano. Sin `dayId` corre sobre
+ * todo el viaje (paradas ya asignadas a un día; la lista de deseos no tiene
+ * cronograma, así que no aplica). Cuota vía generateDurationEstimates.
+ */
+export type AdjustedDuration = { id: string; duration_min: number }
+
+export async function estimateDurationsAI(tripId: string, dayId?: string): Promise<{ adjusted: number; updated: AdjustedDuration[] }> {
+  const supabase = await createClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) return { adjusted: 0, updated: [] }
+
+  const base = supabase
+    .from('places')
+    .select('id, title, category, address, duration_min')
+    .eq('trip_id', tripId)
+    .is('duration_min', null)
+  const { data, error } = dayId
+    ? await base.eq('trip_day_id', dayId)
+    : await base.not('trip_day_id', 'is', null)
+  if (error || !data?.length) return { adjusted: 0, updated: [] }
+
+  const candidates = placesNeedingDuration(data)
+    .map(p => ({ id: p.id, title: p.title, category: (p.category ?? 'custom') as PlaceCategory, address: p.address }))
+  if (!candidates.length) return { adjusted: 0, updated: [] }
+
+  const estimates = await generateDurationEstimates(candidates)
+  const entries = Object.entries(estimates)
+  if (!entries.length) return { adjusted: 0, updated: [] }
+
+  const results = await Promise.all(entries.map(async ([id, duration_min]) => {
+    const { error: updErr } = await supabase.from('places').update({ duration_min }).eq('id', id)
+    return updErr ? null : { id, duration_min }
+  }))
+  const updated = results.filter((r): r is AdjustedDuration => r !== null)
+
+  if (updated.length > 0) revalidatePath(`/trips/${tripId}`)
+  return { adjusted: updated.length, updated }
 }
 
 export async function updatePlaceNotes(placeId: string, notes: string, tripId: string): Promise<void> {

@@ -3,6 +3,7 @@ import Anthropic from '@anthropic-ai/sdk'
 import { type PlaceCategory } from '@/lib/trips/places'
 import { createMemo, memoized } from '@/lib/cache/serverMemo'
 import { enforceQuota } from '@/lib/subscriptions/server'
+import { sanitizeDurations } from '@/lib/trips/aiDurations'
 
 // Dedupe repeated Google Places queries (Text Search / Nearby Search are the
 // most expensive SKUs) across viewers and reloads on a warm instance.
@@ -437,6 +438,60 @@ Reglas:
     return out.length ? out : null
   } catch {
     return null
+  }
+}
+
+// ─── Duration estimates ("Ajustar duraciones con IA") ─────────────────────────
+
+export interface DurationCandidate {
+  id: string
+  title: string
+  category: PlaceCategory
+  address: string | null
+}
+
+/**
+ * Estima `duration_min` (minutos de visita típica) para paradas sin duración
+ * puesta a mano. Devuelve un mapa id → minutos ya saneado (clamp 10–240,
+ * solo ids pedidos) — el llamador decide qué escribir. Vacío si no hay
+ * cuota o el modelo no devuelve nada usable.
+ */
+export async function generateDurationEstimates(candidates: DurationCandidate[]): Promise<Record<string, number>> {
+  if (!candidates.length) return {}
+  if (!(await enforceQuota('ai'))) return {}
+
+  const client = new Anthropic()
+  const list = candidates
+    .map(p => `- id:"${p.id}" title:"${p.title}" category:${p.category} address:"${p.address ?? 'sin dirección'}"`)
+    .join('\n')
+
+  const msg = await client.messages.create({
+    model: 'claude-haiku-4-5-20251001',
+    max_tokens: 1024,
+    messages: [{
+      role: 'user',
+      content: `Eres un experto en planificación de viajes. Para cada parada de la lista, estima cuántos minutos dura una visita típica (tiempo dentro del lugar, sin contar el trayecto para llegar).
+
+${list}
+
+Responde SOLO con un JSON válido (sin markdown, sin texto extra): un objeto que mapea cada id a los minutos estimados, por ejemplo:
+{"id-de-ejemplo": 90}
+
+Reglas:
+- Minutos: número entero entre 10 y 240.
+- Ajusta según la categoría y el nombre/dirección (un museo grande dura más que un mirador rápido; un restaurante dura menos que un parque temático).
+- Incluye TODOS los ids de la lista, ninguno debe faltar.`,
+    }],
+  })
+
+  const text  = msg.content[0].type === 'text' ? msg.content[0].text : '{}'
+  const match = text.match(/\{[\s\S]*\}/)
+  if (!match) return {}
+  try {
+    const raw = JSON.parse(match[0]) as Record<string, unknown>
+    return sanitizeDurations(raw, new Set(candidates.map(c => c.id)))
+  } catch {
+    return {}
   }
 }
 
