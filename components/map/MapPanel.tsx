@@ -24,7 +24,7 @@ import { PhotoSpotLayer } from './PhotoSpotLayer'
 import { PhotoSpotCard } from './PhotoSpotCard'
 import { AddPhotoSpotModal } from './AddPhotoSpotModal'
 import { NearbyFoodSheet } from './NearbyFoodSheet'
-import { SearchOverlay } from './SearchOverlay'
+import { SearchOverlay, DesktopSearchBar } from './SearchOverlay'
 import { type PhotoSpot } from '@/app/actions/photoSpots'
 
 const API_KEY = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY!
@@ -674,9 +674,11 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
   return (
     <div className="relative flex flex-col h-full overflow-hidden border-l border-ink/[0.08] md:rounded-none rounded-2xl">
       {/* Search bar — sits below the device status bar (safe-area), narrows on
-            desktop when the side panel is open. Es un botón con pinta de input:
-            al tocarlo abre el overlay de búsqueda a pantalla completa (evita el
-            congelado del teclado nativo con el mapa fullscreen detrás). */}
+            desktop when the side panel is open. Móvil: botón con pinta de
+            input que abre el overlay a pantalla completa (evita el congelado
+            del teclado nativo con el mapa fullscreen detrás). Escritorio:
+            input inline con dropdown propio debajo, estilo Wanderlog — el
+            mapa nunca se oculta ni hay overlay de por medio. */}
       <div
         className={cn(
           'absolute left-3 z-10 transition-all duration-300',
@@ -687,11 +689,12 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
         <button
           type="button"
           onClick={() => setSearchOpen(true)}
-          className="relative w-full text-left pl-9 pr-3 py-3 bg-surface/95 backdrop-blur-sm border border-ink/10 rounded-xl text-sm text-ink-faint shadow-card hover:border-brand-400/30 transition-colors"
+          className="md:hidden relative w-full text-left pl-9 pr-3 py-3 bg-surface/95 backdrop-blur-sm border border-ink/10 rounded-xl text-sm text-ink-faint shadow-card hover:border-brand-400/30 transition-colors"
         >
           <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-ink-faint pointer-events-none" />
           Buscar restaurante, atracción, hotel…
         </button>
+        <DesktopSearchBar onSelect={setSelected} className="hidden md:block" />
       </div>
 
       <SearchOverlay
