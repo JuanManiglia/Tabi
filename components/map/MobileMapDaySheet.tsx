@@ -8,6 +8,7 @@ import { type Flight, type TransportType, getTransportForDay } from '@/lib/trips
 import { DAY_COLORS, TRAVEL_MODE_CONFIG, type TravelMode } from '@/lib/trips/routes'
 import { CATEGORY_CONFIG } from '@/components/itinerary/categoryConfig'
 import { estimateArrivals, computeDaySummary, buildApproxDurations, fmtHM, DEFAULT_TRAVEL_MIN } from '@/lib/trips/schedule'
+import { usePhotoRetry } from '@/hooks/usePhotoRetry'
 
 /** Mismo estilo que fmtDur en DayColumn/SegmentConnector/DirectionsPanel (Xh Ymin). */
 const fmtDur = (min: number) =>
@@ -16,6 +17,7 @@ const fmtDur = (min: number) =>
     : `${min} min`
 
 interface Props {
+  tripId: string
   days: DayWithPlaces[]
   flights?: Flight[]
   onPlaceFocus: (place: Place) => void
@@ -53,7 +55,7 @@ const TRANSPORT: Record<TransportType, { label: string; icon: React.ElementType;
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 
-export function MobileMapDaySheet({ days, flights = [], onPlaceFocus, bottomOffset = 80, segmentDurations = {}, segmentModes = {}, tripDayEndMin = 1320, tripDayStartMin = 540, initialActiveId, onActiveChange }: Props) {
+export function MobileMapDaySheet({ tripId, days, flights = [], onPlaceFocus, bottomOffset = 80, segmentDurations = {}, segmentModes = {}, tripDayEndMin = 1320, tripDayStartMin = 540, initialActiveId, onActiveChange }: Props) {
   const firstId = useMemo(() => days.find(d => d.places.length > 0)?.id ?? days[0]?.id ?? '', [days])
   const [activeId, setActiveId] = useState(() =>
     initialActiveId && days.some(d => d.id === initialActiveId) ? initialActiveId : firstId,
@@ -242,6 +244,7 @@ export function MobileMapDaySheet({ days, flights = [], onPlaceFocus, bottomOffs
                 <div className="border-b border-ink/[0.05] last:border-0">
                   <PlaceRow
                     place={p}
+                    tripId={tripId}
                     index={i + 1}
                     dayColor={dayColor}
                     onFocus={() => onPlaceFocus(p)}
@@ -308,10 +311,12 @@ function TransportRow({ flight }: { flight: Flight }) {
   )
 }
 
-function PlaceRow({ place, index, dayColor, onFocus, estimatedArrival, overflow }: { place: Place; index: number; dayColor: string; onFocus: () => void; estimatedArrival?: string; overflow?: boolean }) {
+function PlaceRow({ place, tripId, index, dayColor, onFocus, estimatedArrival, overflow }: { place: Place; tripId: string; index: number; dayColor: string; onFocus: () => void; estimatedArrival?: string; overflow?: boolean }) {
   const config = CATEGORY_CONFIG[place.category]
   const Icon   = config.icon
   const time   = place.start_time ? place.start_time.slice(0, 5) : null
+  // Auto-reparar foto rota — un intento por sesión, cae al icono de categoría.
+  const { url: photoUrl, onError: onPhotoError } = usePhotoRetry(place.id, tripId, place.photo_url)
   return (
     <button onClick={onFocus} className="w-full flex items-center gap-3 py-2.5 text-left transition-colors active:bg-ink/[0.03]">
       <div className="flex-shrink-0 w-7 h-7 rounded-full flex items-center justify-center ring-2 ring-surface" style={{ background: dayColor }}>
@@ -336,8 +341,8 @@ function PlaceRow({ place, index, dayColor, onFocus, estimatedArrival, overflow 
           {place.address && <span className="text-[11px] text-ink-faint truncate">· {place.address.split(',')[0]}</span>}
         </div>
       </div>
-      {place.photo_url ? (
-        <img src={place.photo_url} alt={place.title} className="flex-shrink-0 w-[58px] h-[58px] rounded-2xl object-cover ring-1 ring-ink/[0.06]" loading="lazy" />
+      {photoUrl ? (
+        <img src={photoUrl} alt={place.title} className="flex-shrink-0 w-[58px] h-[58px] rounded-2xl object-cover ring-1 ring-ink/[0.06]" loading="lazy" onError={onPhotoError} />
       ) : (
         <div className="flex-shrink-0 w-[58px] h-[58px] rounded-2xl flex items-center justify-center" style={{ background: `${config.dot}14` }}>
           <Icon size={20} style={{ color: config.dot }} />

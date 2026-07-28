@@ -11,6 +11,7 @@ import { CATEGORY_CONFIG } from './categoryConfig'
 import { useCurrency, currencySymbol } from '@/lib/context/CurrencyContext'
 import { ExpenseSheet } from './ExpenseSheet'
 import { tapLight } from '@/lib/haptics'
+import { usePhotoRetry } from '@/hooks/usePhotoRetry'
 
 interface PlaceItemProps {
   place: Place
@@ -97,6 +98,10 @@ export function PlaceItem({
   // ⭐ imprescindible — update optimista, compartido con colaboradores.
   const [starred, setStarred] = useState(place.starred)
   useEffect(() => { setStarred(place.starred) }, [place.starred])
+
+  // Auto-reparar foto rota (photo name de Google caducado) — un intento por
+  // sesión, cae al fallback de icono sin dejar el <img> roto en pantalla.
+  const { url: photoUrl, onError: onPhotoError } = usePhotoRetry(place.id, tripId, place.photo_url)
   const toggleStarred = async () => {
     tapLight()
     const next = !starred
@@ -182,7 +187,7 @@ export function PlaceItem({
       >
 
         {/* Hero photo on top, or a slim category header when there's no photo */}
-        {place.photo_url ? (
+        {photoUrl ? (
           <button
             type="button"
             onClick={() => !overlay && onFocus?.(place)}
@@ -190,10 +195,11 @@ export function PlaceItem({
             aria-label="Ver detalles"
           >
             <img
-              src={place.photo_url}
+              src={photoUrl}
               alt={place.title}
               className="w-full h-full object-cover transition-transform duration-[450ms] ease-[cubic-bezier(0.4,0,0.2,1)] group-hover/photo:scale-105"
               loading="lazy"
+              onError={onPhotoError}
             />
             <span className="absolute inset-x-0 top-0 h-14 bg-gradient-to-b from-black/35 to-transparent pointer-events-none" />
             {timeLabel && (

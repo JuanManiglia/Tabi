@@ -770,6 +770,7 @@ function MobileMapSection({ trip, itinerary, items, wishlistPlaces, onWishlistAd
       />
       {!placeCardOpen && !searchOpen && (
         <MobileMapDaySheet
+          tripId={trip.id}
           days={daysForMap}
           flights={flights}
           onPlaceFocus={onPlaceFocus}

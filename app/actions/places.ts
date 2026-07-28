@@ -225,6 +225,33 @@ export async function backfillPlaceCoords(tripId: string): Promise<{ fixed: Back
   return { fixed }
 }
 
+/**
+ * Re-pide la foto de una parada YA guardada — para cuando photo_url apunta a
+ * un photo name de Google caducado y la <img> falla al cargar en el cliente
+ * (a diferencia de backfillPlacePhotos, que solo repara photo_url IS NULL y
+ * por tanto se salta las rotas). Mismo fetchPlacePhotoUrl memoizado+con cuota.
+ * Si Google ya no devuelve fotos para ese lugar, escribe photo_url = null
+ * explícitamente — la UI cae al fallback de icono y el backfill no lo vuelve
+ * a intentar (la respuesta "sin foto" ya queda cacheada en fetchPlacePhotoUrl).
+ * Sin gate de ownership (mismo patrón que updateSegmentMode/togglePlaceStarred
+ * — RLS decide), un solo intento por parada lo controla el cliente.
+ */
+export async function refreshPlacePhoto(placeId: string, tripId: string): Promise<string | null> {
+  const supabase = await createClient()
+  const { data: place } = await supabase
+    .from('places')
+    .select('google_place_id')
+    .eq('id', placeId)
+    .eq('trip_id', tripId)
+    .maybeSingle()
+  if (!place?.google_place_id) return null
+
+  const url = await fetchPlacePhotoUrl(place.google_place_id)
+  const { error } = await supabase.from('places').update({ photo_url: url }).eq('id', placeId).eq('trip_id', tripId)
+  if (error) return null
+  return url
+}
+
 export type BackfilledPhoto = { id: string; photo_url: string }
 
 const PHOTO_BACKFILL_BATCH = 20

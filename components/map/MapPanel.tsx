@@ -7,7 +7,7 @@ import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { type DayWithPlaces, type Place, type PlaceCategory } from '@/lib/trips/places'
 import { type TravelMode, DAY_COLORS } from '@/lib/trips/routes'
-import { createPlace, updatePlaceNotes, updatePlaceExpense, togglePlaceStarred } from '@/app/actions/places'
+import { createPlace, updatePlaceNotes, updatePlaceExpense, togglePlaceStarred, refreshPlacePhoto } from '@/app/actions/places'
 import { useCurrency, currencySymbol } from '@/lib/context/CurrencyContext'
 import { addToWishlist } from '@/app/actions/wishlist'
 import { type PlaceLocation, type DirectionStep } from '@/app/actions/routes'
@@ -155,6 +155,38 @@ function todayHoursFrom(oh: { weekdayDescriptions?: string[] } | null | undefine
 function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focusRequest, segmentModes, onDurationsComputed, onTransitStepsComputed, wishlistPlaces, onWishlistAdd, onPlacePanelOpenChange, onSearchOpenChange, onItinerarySelect, closedPlaceIds, permanentlyClosedIds }: Props) {
   const [selected, setSelected]           = useState<SelectedPlace | null>(null)
   const [galleryIdx, setGalleryIdx]       = useState(0)
+  // Auto-reparar la foto de portada si está rota (photo name de Google
+  // caducado) — un intento por sesión (mismo guard que usePhotoRetry, para
+  // compartir el tope si la misma parada se ve rota en más de un sitio).
+  // Solo tiene sentido para paradas guardadas (savedPlaceId = fila real en
+  // BD); un POI externo del buscador no tiene photo_url que reparar, así que
+  // solo cae al icono.
+  const handlePhotoError = useCallback(() => {
+    const placeId = selected?.savedPlaceId
+    if (!placeId) {
+      setSelected(prev => prev ? { ...prev, photoUrl: null, photoUrls: [] } : prev)
+      return
+    }
+    const guardKey = `tabi:photoretry:${placeId}`
+    let alreadyTried = false
+    try {
+      alreadyTried = !!sessionStorage.getItem(guardKey)
+      if (!alreadyTried) sessionStorage.setItem(guardKey, '1')
+    } catch { /* sessionStorage no disponible — trata como no intentado */ }
+
+    if (alreadyTried) {
+      setSelected(prev => (prev?.savedPlaceId === placeId) ? { ...prev, photoUrl: null, photoUrls: [] } : prev)
+      return
+    }
+    refreshPlacePhoto(placeId, tripId).then(newUrl => {
+      setSelected(prev => {
+        if (!prev || prev.savedPlaceId !== placeId) return prev
+        return newUrl ? { ...prev, photoUrl: newUrl, photoUrls: [newUrl] } : { ...prev, photoUrl: null, photoUrls: [] }
+      })
+    }).catch(() => {
+      setSelected(prev => (prev?.savedPlaceId === placeId) ? { ...prev, photoUrl: null, photoUrls: [] } : prev)
+    })
+  }, [selected?.savedPlaceId, tripId])
   // Wanderlog-style place-card actions (only for saved places)
   const currency = useCurrency()
   const symbol   = currencySymbol(currency)
@@ -1052,6 +1084,7 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
                       src={selected.photoUrls[galleryIdx] ?? selected.photoUrl}
                       alt={selected.name}
                       className="w-full h-full object-cover"
+                      onError={handlePhotoError}
                     />
                     <div className="absolute inset-0 bg-gradient-to-t from-surface/85 via-transparent to-black/15" />
                     {/* Photo counter */}
