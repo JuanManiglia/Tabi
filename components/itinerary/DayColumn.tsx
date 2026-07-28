@@ -12,7 +12,7 @@ import { type TravelMode, DAY_COLORS, gmapsDayUrl } from '@/lib/trips/routes'
 import { createPlace, estimateDurationsAI, type AdjustedDuration } from '@/app/actions/places'
 import { updateDayTitle, updateDayEndOverride } from '@/app/actions/trips'
 import { estimateArrivals, fmtHM, parseHM, lateArrival } from '@/lib/trips/schedule'
-import { suggestSkips } from '@/lib/trips/daySuggestor'
+import { suggestSkips, countSkipSuggestions } from '@/lib/trips/daySuggestor'
 import { PlaceItem } from './PlaceItem'
 import { AddPlaceInline } from './AddPlaceInline'
 import { SuggestPlacesButton } from './SuggestPlacesButton'
@@ -153,6 +153,10 @@ export function DayColumn({
       .map(d => ({ id: d.id, day_number: d.day_number, date: d.date, places: allItems[d.id] ?? [] })),
     [allDays, allItems, day.id],
   )
+  // Nº de paradas afectadas por el sugeridor — badge visible aunque el día
+  // esté colapsado (el banner en sí solo se ve al expandir el cuerpo).
+  const skipCount = useMemo(() => countSkipSuggestions(skipSuggestions), [skipSuggestions])
+
   const fmtDur = (min: number) =>
     min >= 60
       ? `${Math.floor(min / 60)}h${min % 60 > 0 ? ` ${min % 60}min` : ''}`
@@ -252,6 +256,18 @@ export function DayColumn({
                   >
                     <AlertTriangle size={11} />
                     {closedCount === 1 ? '1 cierre' : `${closedCount} cierres`}
+                  </span>
+                </>
+              )}
+              {skipCount > 0 && (
+                <>
+                  <span className="text-ink-faint/30">·</span>
+                  <span
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-600 dark:text-amber-400"
+                    title={`El sugeridor tiene ${skipCount} ${skipCount === 1 ? 'sugerencia' : 'sugerencias'} para este día — expándelo para verla${skipCount === 1 ? '' : 's'}`}
+                  >
+                    <AlertTriangle size={11} />
+                    {skipCount} {skipCount === 1 ? 'sugerencia' : 'sugerencias'}
                   </span>
                 </>
               )}

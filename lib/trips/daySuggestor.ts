@@ -118,3 +118,11 @@ export function suggestSkips(input: SuggestSkipsInput): SkipSuggestion[] {
 
   return suggestions
 }
+
+/** Nº de paradas afectadas por las sugerencias (un rescate con varias
+ *  skipIds cuenta cada una) — para badges compactos tipo "⚠ N sugerencias". */
+export function countSkipSuggestions(suggestions: SkipSuggestion[]): number {
+  let n = 0
+  for (const s of suggestions) n += s.kind === 'rescue-starred' ? s.skipIds.length : 1
+  return n
+}
