@@ -67,7 +67,7 @@ export function MobileMapDaySheet({ days, flights = [], onPlaceFocus, bottomOffs
     window.addEventListener('storage', read)
     return () => { window.removeEventListener('tabi:visited-change', read); window.removeEventListener('storage', read) }
   }, [isToday, places])
-  const arrivals      = useMemo(
+  const { arrivals, overflowIds } = useMemo(
     () => estimateArrivals(places, segmentDurations, isToday ? { nowMin, visitedIds } : {}),
     [places, segmentDurations, isToday, nowMin, visitedIds],
   )
@@ -156,7 +156,14 @@ export function MobileMapDaySheet({ days, flights = [], onPlaceFocus, bottomOffs
         ) : (
           places.map((p, i) => (
             <div key={p.id} className="border-b border-ink/[0.05] last:border-0">
-              <PlaceRow place={p} index={i + 1} dayColor={dayColor} onFocus={() => onPlaceFocus(p)} estimatedArrival={arrivals[p.id] != null ? fmtHM(arrivals[p.id]) : undefined} />
+              <PlaceRow
+                place={p}
+                index={i + 1}
+                dayColor={dayColor}
+                onFocus={() => onPlaceFocus(p)}
+                estimatedArrival={!overflowIds.has(p.id) && arrivals[p.id] != null ? fmtHM(arrivals[p.id]) : undefined}
+                overflow={overflowIds.has(p.id)}
+              />
               {p.segment_note && <NoteRow text={p.segment_note} />}
             </div>
           ))
@@ -204,7 +211,7 @@ function TransportRow({ flight }: { flight: Flight }) {
   )
 }
 
-function PlaceRow({ place, index, dayColor, onFocus, estimatedArrival }: { place: Place; index: number; dayColor: string; onFocus: () => void; estimatedArrival?: string }) {
+function PlaceRow({ place, index, dayColor, onFocus, estimatedArrival, overflow }: { place: Place; index: number; dayColor: string; onFocus: () => void; estimatedArrival?: string; overflow?: boolean }) {
   const config = CATEGORY_CONFIG[place.category]
   const Icon   = config.icon
   const time   = place.start_time ? place.start_time.slice(0, 5) : null
@@ -219,7 +226,11 @@ function PlaceRow({ place, index, dayColor, onFocus, estimatedArrival }: { place
           <span className={cn('inline-flex flex-shrink-0 items-center gap-1 text-[9.5px] font-semibold px-1.5 py-0.5 rounded-full', config.bg, config.text)}>
             <Icon size={8} strokeWidth={2.5} />{config.label}
           </span>
-          {time
+          {overflow ? (
+            <span className="flex-shrink-0 text-[10.5px] font-semibold text-ink-faint bg-ink/[0.06] px-1.5 py-0.5 rounded-full" title="No hay tiempo suficiente para llegar dentro del horario del día">
+              No cabe hoy
+            </span>
+          ) : time
             ? <span className="flex-shrink-0 text-[10.5px] font-bold text-ink-muted tabular-nums">{time}</span>
             : estimatedArrival && <span className="flex-shrink-0 text-[10.5px] font-semibold text-ink-faint tabular-nums" title="Hora aproximada de llegada">~{estimatedArrival}</span>}
           {place.address && <span className="text-[11px] text-ink-faint truncate">· {place.address.split(',')[0]}</span>}

@@ -2,11 +2,20 @@
 // encadena la hora aproximada de llegada al resto sumando lo que dura cada visita
 // + el trayecto hasta la siguiente. Lógica pura (sin red ni UI), testeable.
 
-const DEFAULT_VISIT_MIN  = 60      // si la parada no tiene duración fijada
-const DEFAULT_TRAVEL_MIN = 15      // si no hay ruta calculada para ese tramo
-const DEFAULT_START_MIN  = 9 * 60  // 09:00 — inicio por defecto si el día no tiene ninguna hora fija
+import { type PlaceCategory } from './places'
 
-type SchedulePlace = { id: string; start_time: string | null; duration_min: number | null }
+// Duración de visita por defecto según categoría — sustituye al fijo de 60 min
+// cuando la parada no tiene `duration_min` puesto a mano.
+export const DWELL_BY_CATEGORY: Record<PlaceCategory, number> = {
+  attraction: 90, nature: 60, food: 75, hotel: 20, transport: 20,
+  event: 120, shopping: 40, nightlife: 90, sport: 120, wellness: 90, custom: 45,
+}
+
+const DEFAULT_TRAVEL_MIN   = 15      // si no hay ruta calculada para ese tramo
+const DEFAULT_START_MIN    = 9 * 60  // 09:00 — inicio por defecto si el día no tiene ninguna hora fija
+const DEFAULT_DAY_END_MIN  = 22 * 60 // 22:00 — límite hardcodeado hasta que llegue la config por viaje/día (W2b)
+
+type SchedulePlace = { id: string; start_time: string | null; duration_min: number | null; category: PlaceCategory }
 
 /** "HH:MM" o "HH:MM:SS" → minutos desde medianoche. null si no parsea. */
 export function parseHM(s: string | null | undefined): number | null {
@@ -45,12 +54,23 @@ export type EstimateOpts = {
   nowMin?: number
   /** Paradas ya visitadas (modo en vivo): se saltan, no se estiman. */
   visitedIds?: Set<string>
+  /** Fin del día (minutos desde medianoche): una parada estimada que llega
+   *  después desborda. Hardcodeado a 22:00 hasta la config por viaje/día (W2b). */
+  dayEndMin?: number
+}
+
+export type EstimateResult = {
+  /** Por id de parada, la hora ESTIMADA de llegada (minutos). */
+  arrivals: Record<string, number>
+  /** Ids de paradas estimadas cuya llegada cae después de `dayEndMin`. */
+  overflowIds: Set<string>
 }
 
 /**
  * Devuelve, por id de parada, la hora ESTIMADA de llegada (minutos) para las
  * paradas SIN hora fija, encadenando (duración de visita + trayecto). Las que ya
- * tienen hora fija no se incluyen (su hora real se muestra tal cual).
+ * tienen hora fija no se incluyen (su hora real se muestra tal cual). También
+ * marca qué paradas estimadas desbordan el fin del día (`arrival > dayEndMin`).
  *
  * Ancla normal: la primera parada con hora fija; si no hay ninguna, la primera
  * a las 09:00 por defecto. En modo EN VIVO (nowMin) se saltan las visitadas y se
@@ -61,10 +81,11 @@ export function estimateArrivals(
   places: SchedulePlace[],
   segmentDurations: Record<string, number | null>,
   opts: EstimateOpts = {},
-): Record<string, number> {
-  const { defaultStartMin = DEFAULT_START_MIN, nowMin, visitedIds } = opts
+): EstimateResult {
+  const { defaultStartMin = DEFAULT_START_MIN, nowMin, visitedIds, dayEndMin = DEFAULT_DAY_END_MIN } = opts
   const live = nowMin != null
-  const out: Record<string, number> = {}
+  const arrivals: Record<string, number> = {}
+  const overflowIds = new Set<string>()
   const anyExplicit = places.some(p => parseHM(p.start_time) != null)
   let clock: number | null = null // hora de SALIDA de la parada anterior, una vez anclado
   for (let i = 0; i < places.length; i++) {
@@ -73,7 +94,7 @@ export function estimateArrivals(
     const explicit = parseHM(p.start_time)
     // En vivo, ignoramos horas fijas ya pasadas (usamos "ahora"); las futuras sí anclan.
     if (explicit != null && (!live || explicit >= nowMin!)) {
-      clock = explicit + (p.duration_min ?? DEFAULT_VISIT_MIN)
+      clock = explicit + (p.duration_min ?? DWELL_BY_CATEGORY[p.category] ?? 45)
       continue // hora fija: no es estimación
     }
     let arrival: number
@@ -90,8 +111,9 @@ export function estimateArrivals(
       const travel = segmentDurations[`${prev.id}-${p.id}`] ?? DEFAULT_TRAVEL_MIN
       arrival = clock + travel
     }
-    out[p.id] = arrival
-    clock = arrival + (p.duration_min ?? DEFAULT_VISIT_MIN)
+    arrivals[p.id] = arrival
+    if (arrival > dayEndMin) overflowIds.add(p.id)
+    clock = arrival + (p.duration_min ?? DWELL_BY_CATEGORY[p.category] ?? 45)
   }
-  return out
+  return { arrivals, overflowIds }
 }

@@ -116,7 +116,7 @@ export function DayColumn({
     return () => { window.removeEventListener('tabi:visited-change', read); window.removeEventListener('storage', read) }
   }, [isToday, places])
 
-  const arrivals = useMemo(
+  const { arrivals, overflowIds } = useMemo(
     () => estimateArrivals(places, segmentDurations, isToday ? { nowMin, visitedIds } : {}),
     [places, segmentDurations, isToday, nowMin, visitedIds],
   )
@@ -380,7 +380,8 @@ export function DayColumn({
                       onExpenseChange={onExpenseChange}
                       closedWarning={closedPlaceIds?.has(place.id)}
                       permanentlyClosed={permanentlyClosedIds?.has(place.id)}
-                      estimatedArrival={arrivals[place.id] != null ? fmtHM(arrivals[place.id]) : undefined}
+                      estimatedArrival={!overflowIds.has(place.id) && arrivals[place.id] != null ? fmtHM(arrivals[place.id]) : undefined}
+                      overflow={overflowIds.has(place.id)}
                       closingInfo={(() => {
                         const s = lateArrival(arrivals[place.id], closingByPlaceId?.[place.id])
                         return s ? { status: s, closeTime: fmtHM(closingByPlaceId![place.id]) } : undefined

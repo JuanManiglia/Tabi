@@ -29,6 +29,8 @@ interface PlaceItemProps {
   estimatedArrival?: string
   /** Aviso de cierre: llegas cuando ya cerró ('late') o con poco margen ('tight'). */
   closingInfo?: { status: 'late' | 'tight'; closeTime: string }
+  /** true cuando la llegada estimada cae después del fin del día (no cabe). */
+  overflow?: boolean
   /** true cuando su pin está seleccionado en el mapa (sincronización) */
   highlighted?: boolean
 }
@@ -43,7 +45,7 @@ const fmtDuration = (min: number) =>
 
 export function PlaceItem({
   place, tripId, overlay, orderNumber, dayColor,
-  onFocus, onDelete, onExpenseChange, closedWarning, permanentlyClosed, estimatedArrival, closingInfo, highlighted,
+  onFocus, onDelete, onExpenseChange, closedWarning, permanentlyClosed, estimatedArrival, closingInfo, overflow, highlighted,
 }: PlaceItemProps) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: place.id })
 
@@ -309,6 +311,13 @@ export function PlaceItem({
             >
               <AlertTriangle size={10} strokeWidth={2.5} />
               Cierra {closingInfo.closeTime} · vas justo
+            </span>
+          ) : !overlay && overflow ? (
+            <span
+              className="inline-flex w-fit items-center gap-1 text-[10.5px] font-semibold px-2 py-0.5 rounded-full bg-ink/[0.06] text-ink-faint"
+              title="No hay tiempo suficiente para llegar dentro del horario del día. Reordena o mueve esta parada a otro día."
+            >
+              No cabe hoy
             </span>
           ) : null}
 
