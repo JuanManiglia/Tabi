@@ -30,6 +30,13 @@ interface Props {
   tripDayEndMin?: number
   /** Inicio del día por defecto del viaje (min desde medianoche) — cada día puede anularlo. */
   tripDayStartMin?: number
+  /** Día a abrir al montar (p. ej. el último visto en la lista del itinerario).
+   *  Solo se lee al montar — el sheet se remonta entero al cambiar de pestaña,
+   *  así que no hace falta sincronizar en caliente. */
+  initialActiveId?: string
+  /** Se llama cuando el usuario cambia de día en el sheet, para que la lista
+   *  del itinerario pueda abrir en el mismo día al volver a esa pestaña. */
+  onActiveChange?: (id: string) => void
 }
 
 // Exportado: MapPanel usa la misma cifra para dar margen extra al fitBounds
@@ -46,9 +53,11 @@ const TRANSPORT: Record<TransportType, { label: string; icon: React.ElementType;
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 
-export function MobileMapDaySheet({ days, flights = [], onPlaceFocus, bottomOffset = 80, segmentDurations = {}, segmentModes = {}, tripDayEndMin = 1320, tripDayStartMin = 540 }: Props) {
+export function MobileMapDaySheet({ days, flights = [], onPlaceFocus, bottomOffset = 80, segmentDurations = {}, segmentModes = {}, tripDayEndMin = 1320, tripDayStartMin = 540, initialActiveId, onActiveChange }: Props) {
   const firstId = useMemo(() => days.find(d => d.places.length > 0)?.id ?? days[0]?.id ?? '', [days])
-  const [activeId, setActiveId] = useState(firstId)
+  const [activeId, setActiveId] = useState(() =>
+    initialActiveId && days.some(d => d.id === initialActiveId) ? initialActiveId : firstId,
+  )
   const [mode, setMode] = useState<'collapsed' | 'peek' | 'expanded'>('peek')
 
   const active        = days.find(d => d.id === activeId) ?? days[0]
@@ -162,7 +171,7 @@ export function MobileMapDaySheet({ days, flights = [], onPlaceFocus, bottomOffs
             return (
               <button
                 key={d.id}
-                onClick={() => setActiveId(d.id)}
+                onClick={() => { setActiveId(d.id); onActiveChange?.(d.id) }}
                 className={cn(
                   'flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[12px] font-semibold whitespace-nowrap transition-colors flex-shrink-0 border',
                   isActive

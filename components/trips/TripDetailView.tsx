@@ -60,6 +60,11 @@ export function TripDetailView({ trip, itinerary, initialStays, initialWishlist,
     trip.status === 'active' ? 'today' : 'itinerary',
   )
   const [notesTab, setNotesTab]           = useState<'notes' | 'diary'>('diary')
+  // Día activo compartido entre la lista del itinerario (móvil) y el sheet del
+  // mapa (móvil) — al cambiar de pestaña, cada uno abre en el día que se
+  // estaba mirando en el otro. Null = sin preferencia, cada uno usa su propio
+  // default (primer día). No afecta a desktop (TripSidebar no lo usa).
+  const [activeDayId, setActiveDayId]     = useState<string | null>(null)
   const [items, setItems]                 = useState<PlaceMap>(() => buildMap(itinerary))
   const [tripCurrency, setTripCurrency]   = useState(trip.currency ?? 'EUR')
   const [sessionWishlist, setSessionWishlist] = useState<Place[]>([])
@@ -212,6 +217,8 @@ export function TripDetailView({ trip, itinerary, initialStays, initialWishlist,
             flights={initialFlights}
             closedPlaceIds={mobileClosedIds}
             permanentlyClosedIds={mobilePermClosedIds}
+            activeDayId={activeDayId}
+            onActiveDayChange={setActiveDayId}
           />
         )}
 
@@ -237,6 +244,8 @@ export function TripDetailView({ trip, itinerary, initialStays, initialWishlist,
                 flights={initialFlights}
                 placesLimit={placesLimit}
                 onNavigate={setActiveSection}
+                activeDayId={activeDayId}
+                onActiveDayChange={setActiveDayId}
               />
             )}
             {activeSection === 'before' && (
@@ -330,18 +339,54 @@ export function TripDetailView({ trip, itinerary, initialStays, initialWishlist,
 
 // ─── Mobile day selector (Wanderlog-style horizontal day chips) ────────────────
 
-function DaySelector({ days, items }: { days: DayWithPlaces[]; items: PlaceMap }) {
-  const [activeId, setActiveId] = useState<string | null>(days[0]?.id ?? null)
+interface DaySelectorProps {
+  days: DayWithPlaces[]
+  items: PlaceMap
+  /** Día a abrir al montar (p. ej. el último visto en el sheet del mapa). Solo
+   *  se lee al montar — este componente se remonta entero al cambiar de
+   *  pestaña, así que no hace falta sincronizar en caliente. */
+  initialActiveId?: string | null
+  /** Se llama cuando el usuario cambia de día aquí (scroll o clic en un chip),
+   *  para que el sheet del mapa pueda abrir en el mismo día al volver al mapa. */
+  onActiveChange?: (id: string) => void
+}
+
+function DaySelector({ days, items, initialActiveId, onActiveChange }: DaySelectorProps) {
+  const [activeId, setActiveId] = useState<string | null>(() => initialActiveId ?? days[0]?.id ?? null)
   const chipsRef = useRef<Record<string, HTMLButtonElement | null>>({})
+  // Justo tras un salto programático (ver abajo), el observer puede tardar
+  // más de un ciclo en asentarse — el día anterior sigue rozando su margen
+  // con el borde inferior en un segundo reporte tardío. Se ignoran los
+  // reportes de una ventana corta tras el salto en vez de solo el primero.
+  const jumpedAtRef = useRef(0)
+
+  // Al montar (p. ej. al volver de la pestaña de mapa), si el día activo no es
+  // el primero de forma natural, salta ahí — con behavior:'instant' explícito,
+  // porque `html { scroll-behavior: smooth }` (globals.css) hace que
+  // scrollIntoView() sin behavior explícito anime igualmente, y el observer de
+  // abajo pillaría el scroll a medias, sobrescribiendo el día activo con lo
+  // que va pasando por arriba antes de llegar al destino.
+  useEffect(() => {
+    if (initialActiveId && initialActiveId !== days[0]?.id) {
+      jumpedAtRef.current = Date.now()
+      document.getElementById(`day-${initialActiveId}`)?.scrollIntoView({ block: 'start', behavior: 'instant' })
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   // Scroll-spy: highlight the day whose card sits near the top of the viewport.
   useEffect(() => {
     const observer = new IntersectionObserver(
       entries => {
+        if (Date.now() - jumpedAtRef.current < 300) return
         const top = entries
           .filter(e => e.isIntersecting)
           .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)[0]
-        if (top) setActiveId(top.target.id.replace('day-', ''))
+        if (top) {
+          const id = top.target.id.replace('day-', '')
+          setActiveId(id)
+          onActiveChange?.(id)
+        }
       },
       { rootMargin: '-80px 0px -70% 0px' },
     )
@@ -350,7 +395,7 @@ function DaySelector({ days, items }: { days: DayWithPlaces[]; items: PlaceMap }
       if (el) observer.observe(el)
     })
     return () => observer.disconnect()
-  }, [days])
+  }, [days, onActiveChange])
 
   // Keep the active chip centred in the horizontal strip.
   useEffect(() => {
@@ -358,7 +403,12 @@ function DaySelector({ days, items }: { days: DayWithPlaces[]; items: PlaceMap }
   }, [activeId])
 
   const go = (id: string) => {
+    // Mismo motivo que el salto al montar: durante el scroll (aquí animado a
+    // propósito, es un clic explícito) el observer puede reportar el chip
+    // anterior de forma ambigua a medio camino y pisar esta elección.
+    jumpedAtRef.current = Date.now()
     setActiveId(id)
+    onActiveChange?.(id)
     document.getElementById(`day-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
   }
 
@@ -417,6 +467,10 @@ interface ItineraryTabProps {
   flights: Flight[]
   placesLimit: number
   onNavigate: (section: TripSection) => void
+  /** Día a abrir al montar el selector de días móvil (p. ej. el último visto
+   *  en el sheet del mapa) — hilo compartido con MobileMapSection. */
+  activeDayId?: string | null
+  onActiveDayChange?: (id: string) => void
 }
 
 // Conflictos de horario: paradas que suelen cerrar el día planificado (ámbar) o
@@ -469,7 +523,7 @@ function useClosedPlaces(tripId: string, itinerary: DayWithPlaces[], items: Plac
   return { closedPlaceIds, permanentlyClosedIds, closingByPlaceId }
 }
 
-function ItineraryTab({ trip, itinerary, items, setItems, onExpenseChange, accommodations, wishlistPlaces, onWishlistAdd, isLive, focusRequest, onPlaceFocus, flights, placesLimit, onNavigate }: ItineraryTabProps) {
+function ItineraryTab({ trip, itinerary, items, setItems, onExpenseChange, accommodations, wishlistPlaces, onWishlistAdd, isLive, focusRequest, onPlaceFocus, flights, placesLimit, onNavigate, activeDayId, onActiveDayChange }: ItineraryTabProps) {
   const isDesktop = useIsDesktop()
   // Hidratado UNA vez desde next_mode (persistido) de cada parada de origen —
   // igual que `items` se hidrata de `itinerary` con buildMap().
@@ -554,7 +608,7 @@ function ItineraryTab({ trip, itinerary, items, setItems, onExpenseChange, accom
   return (
     <div className="flex gap-5 items-start">
       <div className="w-full md:w-[460px] flex-shrink-0">
-        <DaySelector days={itinerary} items={items} />
+        <DaySelector days={itinerary} items={items} initialActiveId={activeDayId} onActiveChange={onActiveDayChange} />
         <PlacesQuotaBar used={placesUsed} limit={placesLimit} />
         {isLive && (
           <div className="flex items-center gap-1.5 mb-3 text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
@@ -630,9 +684,13 @@ interface MobileMapProps {
   flights: Flight[]
   closedPlaceIds?: Set<string>
   permanentlyClosedIds?: Set<string>
+  /** Día a abrir al montar el sheet del mapa (p. ej. el último visto en la
+   *  lista del itinerario) — hilo compartido con ItineraryTab. */
+  activeDayId?: string | null
+  onActiveDayChange?: (id: string) => void
 }
 
-function MobileMapSection({ trip, itinerary, items, wishlistPlaces, onWishlistAdd, onPlaceAdded, focusRequest, onPlaceFocus, flights, closedPlaceIds, permanentlyClosedIds }: MobileMapProps & { focusRequest: { place: Place; key: number } | null; onPlaceFocus: (place: Place) => void }) {
+function MobileMapSection({ trip, itinerary, items, wishlistPlaces, onWishlistAdd, onPlaceAdded, focusRequest, onPlaceFocus, flights, closedPlaceIds, permanentlyClosedIds, activeDayId, onActiveDayChange }: MobileMapProps & { focusRequest: { place: Place; key: number } | null; onPlaceFocus: (place: Place) => void }) {
   const daysForMap = useMemo(
     () => itinerary.map(d => ({ ...d, places: items[d.id] ?? [] })),
     [itinerary, items],
@@ -689,7 +747,19 @@ function MobileMapSection({ trip, itinerary, items, wishlistPlaces, onWishlistAd
         closedPlaceIds={closedPlaceIds}
         permanentlyClosedIds={permanentlyClosedIds}
       />
-      {!placeCardOpen && !searchOpen && <MobileMapDaySheet days={daysForMap} flights={flights} onPlaceFocus={onPlaceFocus} segmentDurations={durations} segmentModes={segmentModes} tripDayEndMin={trip.day_end_min} tripDayStartMin={trip.day_start_min} />}
+      {!placeCardOpen && !searchOpen && (
+        <MobileMapDaySheet
+          days={daysForMap}
+          flights={flights}
+          onPlaceFocus={onPlaceFocus}
+          segmentDurations={durations}
+          segmentModes={segmentModes}
+          tripDayEndMin={trip.day_end_min}
+          tripDayStartMin={trip.day_start_min}
+          initialActiveId={activeDayId ?? undefined}
+          onActiveChange={onActiveDayChange}
+        />
+      )}
     </div>
   )
 }
