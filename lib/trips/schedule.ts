@@ -11,7 +11,10 @@ export const DWELL_BY_CATEGORY: Record<PlaceCategory, number> = {
   event: 120, shopping: 40, nightlife: 90, sport: 120, wellness: 90, custom: 45,
 }
 
-const DEFAULT_TRAVEL_MIN   = 15      // si no hay ruta calculada para ese tramo
+// Salto por defecto entre dos paradas consecutivas cuando no hay ruta calculada
+// para ese tramo — exportado porque otras piezas (p. ej. el resumen de
+// trayectos del day sheet móvil) necesitan la misma cifra para no infra-contar.
+export const DEFAULT_TRAVEL_MIN = 15
 const DEFAULT_START_MIN    = 9 * 60  // 09:00 — inicio por defecto si el día no tiene ninguna hora fija
 const DEFAULT_DAY_END_MIN  = 22 * 60 // 22:00 — límite hardcodeado hasta que llegue la config por viaje/día (W2b)
 

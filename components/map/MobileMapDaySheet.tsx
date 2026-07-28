@@ -1,13 +1,19 @@
 'use client'
-import { useState, useMemo, useEffect } from 'react'
+import { Fragment, useState, useMemo, useEffect } from 'react'
 import { motion } from 'framer-motion'
-import { ChevronUp, ChevronDown, MapPin, StickyNote, Plane, TrainFront, Bus, ArrowRight, Star } from 'lucide-react'
+import { ChevronUp, ChevronDown, MapPin, StickyNote, Plane, TrainFront, Bus, ArrowRight, Star, Footprints } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { type DayWithPlaces, type Place } from '@/lib/trips/places'
 import { type Flight, type TransportType, getTransportForDay } from '@/lib/trips/flights'
 import { DAY_COLORS } from '@/lib/trips/routes'
 import { CATEGORY_CONFIG } from '@/components/itinerary/categoryConfig'
-import { estimateArrivals, fmtHM } from '@/lib/trips/schedule'
+import { estimateArrivals, fmtHM, DEFAULT_TRAVEL_MIN } from '@/lib/trips/schedule'
+
+/** Mismo estilo que fmtDur en DayColumn/SegmentConnector/DirectionsPanel (Xh Ymin). */
+const fmtDur = (min: number) =>
+  min >= 60
+    ? `${Math.floor(min / 60)}h${min % 60 > 0 ? ` ${min % 60}min` : ''}`
+    : `${min} min`
 
 interface Props {
   days: DayWithPlaces[]
@@ -39,7 +45,9 @@ export function MobileMapDaySheet({ days, flights = [], onPlaceFocus, bottomOffs
   const [mode, setMode] = useState<'collapsed' | 'peek' | 'expanded'>('peek')
 
   const active        = days.find(d => d.id === activeId) ?? days[0]
-  const places        = active?.places ?? []
+  // Memoizado: sin esto, cada render crea un array `[]` nuevo cuando el día
+  // activo no tiene paradas, invalidando los useMemo/useEffect de abajo.
+  const places        = useMemo(() => active?.places ?? [], [active])
   // Cronograma EN VIVO si el día activo es HOY: ancla en la hora actual desde la
   // primera parada sin visitar y recalcula al marcar visitado (mismo motor que
   // el itinerario). Otros días: estimación normal con los trayectos reales.
@@ -78,6 +86,19 @@ export function MobileMapDaySheet({ days, flights = [], onPlaceFocus, bottomOffs
   const dayIndex      = Math.max(0, days.findIndex(d => d.id === active?.id))
   const dayColor      = DAY_COLORS[dayIndex % DAY_COLORS.length]
   const transportToday = getTransportForDay(flights, active?.date ?? null)
+
+  // Resumen del día: suma de trayectos consecutivos (real si se calculó,
+  // salto por defecto si no — para no infra-contar) + nº de paradas.
+  const { totalTrekMin, trekIsEstimate } = useMemo(() => {
+    let total = 0
+    let estimate = false
+    for (let i = 0; i < places.length - 1; i++) {
+      const real = segmentDurations[`${places[i].id}-${places[i + 1].id}`]
+      if (real != null) { total += real }
+      else { total += DEFAULT_TRAVEL_MIN; estimate = true }
+    }
+    return { totalTrekMin: total, trekIsEstimate: estimate }
+  }, [places, segmentDurations])
 
   const peekHeight      = typeof window !== 'undefined' ? Math.round(window.innerHeight * PEEK_RATIO) : 360
   const expandedHeight  = typeof window !== 'undefined' ? Math.round(window.innerHeight * EXPANDED_RATIO) : 560
@@ -149,6 +170,20 @@ export function MobileMapDaySheet({ days, flights = [], onPlaceFocus, bottomOffs
         </div>
       </div>
 
+      {/* Resumen del día: trayectos totales + nº de paradas */}
+      {places.length > 0 && (
+        <div className="flex-shrink-0 flex items-center gap-1.5 px-4 pb-2 text-[11.5px] text-ink-faint">
+          {places.length >= 2 && (
+            <>
+              <Footprints size={12} className="flex-shrink-0" />
+              <span className="tabular-nums">{trekIsEstimate ? '~' : ''}{fmtDur(totalTrekMin)} de trayectos</span>
+              <span className="text-ink-faint/30">·</span>
+            </>
+          )}
+          <span>{places.length} {places.length === 1 ? 'parada' : 'paradas'}</span>
+        </div>
+      )}
+
       {/* Itinerary list for the selected day */}
       <div className="flex-1 overflow-y-auto px-4 pb-6">
         {transportToday.map(t => (
@@ -158,19 +193,35 @@ export function MobileMapDaySheet({ days, flights = [], onPlaceFocus, bottomOffs
         {places.length === 0 && transportToday.length === 0 ? (
           <EmptyDay />
         ) : (
-          places.map((p, i) => (
-            <div key={p.id} className="border-b border-ink/[0.05] last:border-0">
-              <PlaceRow
-                place={p}
-                index={i + 1}
-                dayColor={dayColor}
-                onFocus={() => onPlaceFocus(p)}
-                estimatedArrival={!overflowIds.has(p.id) && arrivals[p.id] != null ? fmtHM(arrivals[p.id]) : undefined}
-                overflow={overflowIds.has(p.id)}
-              />
-              {p.segment_note && <NoteRow text={p.segment_note} />}
-            </div>
-          ))
+          places.map((p, i) => {
+            const next = places[i + 1]
+            const realSegMin = next ? segmentDurations[`${p.id}-${next.id}`] : null
+            return (
+              <Fragment key={p.id}>
+                <div className="border-b border-ink/[0.05] last:border-0">
+                  <PlaceRow
+                    place={p}
+                    index={i + 1}
+                    dayColor={dayColor}
+                    onFocus={() => onPlaceFocus(p)}
+                    estimatedArrival={!overflowIds.has(p.id) && arrivals[p.id] != null ? fmtHM(arrivals[p.id]) : undefined}
+                    overflow={overflowIds.has(p.id)}
+                  />
+                  {p.segment_note && <NoteRow text={p.segment_note} />}
+                </div>
+                {/* Conector de trayecto — sutil, sin borde propio, alineado al
+                    contenido de la fila (mismo indent que NoteRow). */}
+                {next && (
+                  <div className="flex items-center gap-1.5 pl-10 py-1.5 text-[11px] text-ink-faint">
+                    <Footprints size={11} className="flex-shrink-0" />
+                    <span className="tabular-nums">
+                      {realSegMin == null && '~'}{fmtDur(realSegMin ?? DEFAULT_TRAVEL_MIN)}
+                    </span>
+                  </div>
+                )}
+              </Fragment>
+            )
+          })
         )}
       </div>
 
