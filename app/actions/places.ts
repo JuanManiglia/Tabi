@@ -7,6 +7,7 @@ import { awardXp, reevaluateBadges } from '@/lib/gamification/server'
 import { getEffectiveSubscription } from '@/lib/subscriptions/server'
 import { placesPerTripFor } from '@/lib/subscriptions/tiers'
 import { geocodePlace } from '@/lib/maps/geocode'
+import { fetchPlacePhotoUrl } from '@/lib/maps/placePhoto'
 import { maybePublishTemplate } from './templates'
 import { generateDurationEstimates } from './ai'
 import { placesNeedingDuration } from '@/lib/trips/aiDurations'
@@ -218,6 +219,46 @@ export async function backfillPlaceCoords(tripId: string): Promise<{ fixed: Back
     }
     const { error } = await supabase.from('places').update(patch).eq('id', p.id)
     if (!error) fixed.push({ id: p.id, ...patch })
+  }))
+
+  if (fixed.length > 0) revalidatePath(`/trips/${tripId}`)
+  return { fixed }
+}
+
+export type BackfilledPhoto = { id: string; photo_url: string }
+
+const PHOTO_BACKFILL_BATCH = 20
+
+/**
+ * Self-heal para lugares con google_place_id pero sin photo_url — p. ej. una
+ * sugerencia guardada antes de que existiera este backfill, o un lugar cuyo
+ * place_id vino sin foto en su momento (caso real: "Asakusa Underground").
+ * Pide hasta PHOTO_BACKFILL_BATCH lugares sin foto del viaje (quota'd +
+ * memoizado) y devuelve las filas arregladas para que el cliente parchee su
+ * estado en el sitio. Best-effort: los fallos dejan el lugar como estaba (se
+ * reintenta en la próxima carga, tras el guard de 2h del lado del cliente).
+ */
+export async function backfillPlacePhotos(tripId: string): Promise<{ fixed: BackfilledPhoto[] }> {
+  const supabase = await createClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) return { fixed: [] }
+
+  const { data: places } = await supabase
+    .from('places')
+    .select('id, google_place_id')
+    .eq('trip_id', tripId)
+    .is('photo_url', null)
+    .not('google_place_id', 'is', null)
+    .limit(PHOTO_BACKFILL_BATCH)
+  if (!places?.length) return { fixed: [] }
+
+  const fixed: BackfilledPhoto[] = []
+  await Promise.all(places.map(async p => {
+    if (!p.google_place_id) return
+    const url = await fetchPlacePhotoUrl(p.google_place_id)
+    if (!url) return
+    const { error } = await supabase.from('places').update({ photo_url: url }).eq('id', p.id)
+    if (!error) fixed.push({ id: p.id, photo_url: url })
   }))
 
   if (fixed.length > 0) revalidatePath(`/trips/${tripId}`)
