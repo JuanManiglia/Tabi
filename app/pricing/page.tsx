@@ -95,7 +95,7 @@ export default function PricingPage() {
                 <div>
                   <div className={cn(
                     'inline-flex items-center justify-center w-10 h-10 rounded-xl mb-3',
-                    isHighlight ? 'bg-brand-400/12 text-brand-400' : 'bg-ink/[0.06] text-ink-muted',
+                    isHighlight ? 'bg-brand-400/[0.12] text-brand-400' : 'bg-ink/[0.06] text-ink-muted',
                   )}>
                     <Icon size={18} />
                   </div>
@@ -173,7 +173,7 @@ export default function PricingPage() {
         {/* Pro temporal callout */}
         <section className="rounded-2xl border border-ink/[0.08] bg-surface p-6 md:p-8 max-w-3xl mx-auto">
           <div className="flex items-start gap-4">
-            <div className="flex-shrink-0 w-11 h-11 rounded-xl bg-brand-400/12 flex items-center justify-center text-brand-400">
+            <div className="flex-shrink-0 w-11 h-11 rounded-xl bg-brand-400/[0.12] flex items-center justify-center text-brand-400">
               <Sparkles size={20} />
             </div>
             <div>

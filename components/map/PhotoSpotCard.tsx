@@ -66,7 +66,7 @@ export function PhotoSpotCard({ spot, onClose }: Props) {
     <AnimatePresence>
       {spot && (
         <div
-          data-tabi-version="photo-spot-card-v1"
+          data-tabi-version="photo-spot-card-v2"
           className="fixed left-1/2 -translate-x-1/2 z-[65] w-full max-w-[420px] px-3 pointer-events-none"
           style={{ top: 'calc(env(safe-area-inset-top, 0px) + 76px)' }}
         >
@@ -75,7 +75,7 @@ export function PhotoSpotCard({ spot, onClose }: Props) {
             animate={{ opacity: 1, y: 0,   scale: 1    }}
             exit={{ opacity: 0, y: -8, scale: 0.97 }}
             transition={{ duration: 0.24, ease: EASE }}
-            className="bg-surface/97 backdrop-blur-xl rounded-2xl border border-ink/10 shadow-modal overflow-hidden pointer-events-auto"
+            className="bg-surface rounded-2xl border border-ink/10 shadow-modal overflow-hidden pointer-events-auto"
           >
             {/* Photo */}
             <div className="relative aspect-[4/3] bg-surface-subtle">
