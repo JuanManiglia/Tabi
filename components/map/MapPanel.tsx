@@ -728,8 +728,11 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
           visibility:hidden, esto lo saca del layout, así el resize del
           WebView al abrir el teclado no tiene que relayoutear el mapa (hasta
           17 DayRouteLayer con polilíneas) ni el resto. El <Map> de vis.gl NO
-          se desmonta (solo su wrapper), para no perder su estado/instancia. */}
-      <div style={{ display: searchOpen ? 'none' : undefined }}>
+          se desmonta (solo su wrapper), para no perder su estado/instancia.
+          OJO: el wrapper NECESITA altura (h-full, como la tenía el Map cuando
+          era hijo directo del root) — sin clases de tamaño su altura era
+          auto=0 y el mapa (h-full) quedaba invisible en toda la app. */}
+      <div className="h-full min-h-0" style={{ display: searchOpen ? 'none' : undefined }}>
       {/* POI loading pill */}
       <AnimatePresence>
         {loadingPoi && (
