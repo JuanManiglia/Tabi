@@ -4,6 +4,7 @@
 import { type Accommodation } from './accommodations'
 import { type DayWithPlaces, type Place } from './places'
 import { type Flight } from './flights'
+import { haversineKm } from './schedule'
 
 // ─── Fechas ───────────────────────────────────────────────────────────────────
 
@@ -59,13 +60,6 @@ export function missingLodgingRanges(
 export type LongLeg = { fromTitle: string; toTitle: string; km: number; date: string | null; toDayId: string }
 
 const LONG_LEG_KM = 120 // por encima de esto es cambio de ciudad, no una parada más
-
-function haversineKm(a: { lat: number; lng: number }, b: { lat: number; lng: number }): number {
-  const R = 6371, toRad = (d: number) => (d * Math.PI) / 180
-  const dLat = toRad(b.lat - a.lat), dLng = toRad(b.lng - a.lng)
-  const s = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(a.lat)) * Math.cos(toRad(b.lat)) * Math.sin(dLng / 2) ** 2
-  return 2 * R * Math.asin(Math.sqrt(s))
-}
 
 /**
  * Saltos >120 km entre paradas consecutivas del itinerario que NO tienen un

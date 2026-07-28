@@ -10,6 +10,9 @@ import { type DirectionStep } from '@/app/actions/routes'
 interface Props {
   mode: TravelMode
   durationMin: number | null
+  /** true si durationMin viene de la estimación por distancia+modo, no de una
+   *  ruta real calculada — se muestra con "~" y en estilo más apagado. */
+  isEstimate?: boolean
   transitSteps?: DirectionStep[]
   onModeChange: (mode: TravelMode) => void
   note?: string | null
@@ -28,7 +31,7 @@ const MODE_VERB: Record<TravelMode, string> = {
   BICYCLING:    'en bici',
 }
 
-export function SegmentConnector({ mode, durationMin, transitSteps, onModeChange, note, toPlaceId, tripId, onRouteFocus, onInsertHere }: Props) {
+export function SegmentConnector({ mode, durationMin, isEstimate, transitSteps, onModeChange, note, toPlaceId, tripId, onRouteFocus, onInsertHere }: Props) {
   const [editing,    setEditing]    = useState(false)
   const [noteValue,  setNoteValue]  = useState(note ?? '')
   const [saving,     setSaving]     = useState(false)
@@ -66,7 +69,9 @@ export function SegmentConnector({ mode, durationMin, transitSteps, onModeChange
         >
           <ModeIcon size={11} />
           {durationMin != null && (
-            <span className="tabular-nums">{fmtDur(durationMin)} {MODE_VERB[mode]}</span>
+            <span className={cn('tabular-nums', isEstimate && 'italic opacity-70')}>
+              {isEstimate && '~'}{fmtDur(durationMin)} {MODE_VERB[mode]}
+            </span>
           )}
         </button>
 

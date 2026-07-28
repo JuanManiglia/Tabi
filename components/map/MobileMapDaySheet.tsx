@@ -7,7 +7,7 @@ import { type DayWithPlaces, type Place } from '@/lib/trips/places'
 import { type Flight, type TransportType, getTransportForDay } from '@/lib/trips/flights'
 import { DAY_COLORS, TRAVEL_MODE_CONFIG, type TravelMode } from '@/lib/trips/routes'
 import { CATEGORY_CONFIG } from '@/components/itinerary/categoryConfig'
-import { estimateArrivals, computeDaySummary, fmtHM, DEFAULT_TRAVEL_MIN } from '@/lib/trips/schedule'
+import { estimateArrivals, computeDaySummary, buildApproxDurations, fmtHM, DEFAULT_TRAVEL_MIN } from '@/lib/trips/schedule'
 
 /** Mismo estilo que fmtDur en DayColumn/SegmentConnector/DirectionsPanel (Xh Ymin). */
 const fmtDur = (min: number) =>
@@ -97,14 +97,23 @@ export function MobileMapDaySheet({ days, flights = [], onPlaceFocus, bottomOffs
   const effectiveDayEndMin = active?.day_end_min ?? tripDayEndMin
   // Inicio efectivo del día: mismo hilo que el fin.
   const effectiveDayStartMin = active?.day_start_min ?? tripDayStartMin
+
+  // Trayecto aproximado por modo (distancia + velocidad media) para tramos sin
+  // ruta real calculada todavía — lo real (segmentDurations) siempre pisa.
+  const approxDurations = useMemo(() => buildApproxDurations(places, segmentModes), [places, segmentModes])
+  const effectiveSegmentDurations = useMemo(
+    () => ({ ...approxDurations, ...segmentDurations }),
+    [approxDurations, segmentDurations],
+  )
+
   const { arrivals, overflowIds } = useMemo(
     () => estimateArrivals(
-      places, segmentDurations,
+      places, effectiveSegmentDurations,
       isToday
         ? { nowMin, visitedIds, dayEndMin: effectiveDayEndMin, defaultStartMin: effectiveDayStartMin }
         : { dayEndMin: effectiveDayEndMin, defaultStartMin: effectiveDayStartMin },
     ),
-    [places, segmentDurations, isToday, nowMin, visitedIds, effectiveDayEndMin, effectiveDayStartMin],
+    [places, effectiveSegmentDurations, isToday, nowMin, visitedIds, effectiveDayEndMin, effectiveDayStartMin],
   )
   const dayIndex      = Math.max(0, days.findIndex(d => d.id === active?.id))
   const dayColor      = DAY_COLORS[dayIndex % DAY_COLORS.length]
@@ -113,8 +122,8 @@ export function MobileMapDaySheet({ days, flights = [], onPlaceFocus, bottomOffs
   // Resumen honesto del día: trayectos + visitas + hora de fin (computeDaySummary,
   // reutilizando `arrivals` de arriba).
   const daySummary = useMemo(
-    () => computeDaySummary(places, segmentDurations, arrivals),
-    [places, segmentDurations, arrivals],
+    () => computeDaySummary(places, effectiveSegmentDurations, arrivals),
+    [places, effectiveSegmentDurations, arrivals],
   )
 
   const peekHeight      = typeof window !== 'undefined' ? Math.round(window.innerHeight * PEEK_RATIO) : 360
@@ -225,6 +234,7 @@ export function MobileMapDaySheet({ days, flights = [], onPlaceFocus, bottomOffs
             const next = places[i + 1]
             const segKey = next ? `${p.id}-${next.id}` : null
             const realSegMin = segKey ? segmentDurations[segKey] : null
+            const approxSegMin = segKey ? approxDurations[segKey] : undefined
             const segMode = segKey ? segmentModes[segKey] : undefined
             const ModeIcon = (segMode && TRAVEL_MODE_CONFIG.find(c => c.id === segMode)?.icon) || Footprints
             return (
@@ -247,7 +257,7 @@ export function MobileMapDaySheet({ days, flights = [], onPlaceFocus, bottomOffs
                   <div className="flex items-center gap-1.5 pl-10 py-1.5 text-[11px] text-ink-faint">
                     <ModeIcon size={11} className="flex-shrink-0" />
                     <span className="tabular-nums">
-                      {realSegMin == null && '~'}{fmtDur(realSegMin ?? DEFAULT_TRAVEL_MIN)}
+                      {realSegMin == null && '~'}{fmtDur(realSegMin ?? approxSegMin ?? DEFAULT_TRAVEL_MIN)}
                     </span>
                   </div>
                 )}

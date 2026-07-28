@@ -11,7 +11,7 @@ import { type Flight, type TransportType, getTransportForDay } from '@/lib/trips
 import { type TravelMode, DAY_COLORS, gmapsDayUrl } from '@/lib/trips/routes'
 import { createPlace, estimateDurationsAI, type AdjustedDuration } from '@/app/actions/places'
 import { updateDayTitle, updateDayEndOverride, updateDayStartOverride } from '@/app/actions/trips'
-import { estimateArrivals, computeDaySummary, fmtHM, parseHM, lateArrival } from '@/lib/trips/schedule'
+import { estimateArrivals, computeDaySummary, buildApproxDurations, fmtHM, parseHM, lateArrival } from '@/lib/trips/schedule'
 import { suggestSkips, countSkipSuggestions } from '@/lib/trips/daySuggestor'
 import { PlaceItem } from './PlaceItem'
 import { AddPlaceInline } from './AddPlaceInline'
@@ -133,34 +133,44 @@ export function DayColumn({
   const effectiveDayEndMin = day.day_end_min ?? tripDayEndMin
   // Inicio efectivo del día: mismo hilo que el fin, para anclar el cronograma no-EN VIVO.
   const effectiveDayStartMin = day.day_start_min ?? tripDayStartMin
+
+  // Trayecto aproximado por modo (distancia + velocidad media) para tramos sin
+  // ruta real calculada todavía — mejor que el salto plano de antes. Lo real
+  // (segmentDurations, de Google Directions) SIEMPRE pisa lo aproximado.
+  const approxDurations = useMemo(() => buildApproxDurations(places, segmentModes), [places, segmentModes])
+  const effectiveSegmentDurations = useMemo(
+    () => ({ ...approxDurations, ...segmentDurations }),
+    [approxDurations, segmentDurations],
+  )
+
   const { arrivals, overflowIds } = useMemo(
     () => estimateArrivals(
-      places, segmentDurations,
+      places, effectiveSegmentDurations,
       isToday
         ? { nowMin, visitedIds, dayEndMin: effectiveDayEndMin, defaultStartMin: effectiveDayStartMin }
         : { dayEndMin: effectiveDayEndMin, defaultStartMin: effectiveDayStartMin },
     ),
-    [places, segmentDurations, isToday, nowMin, visitedIds, effectiveDayEndMin, effectiveDayStartMin],
+    [places, effectiveSegmentDurations, isToday, nowMin, visitedIds, effectiveDayEndMin, effectiveDayStartMin],
   )
 
   // Resumen honesto del día (trayectos + visitas + hora de fin) — mismo motor
   // que el sheet móvil (computeDaySummary), reutilizando `arrivals` de arriba.
   const daySummary = useMemo(
-    () => computeDaySummary(places, segmentDurations, arrivals),
-    [places, segmentDurations, arrivals],
+    () => computeDaySummary(places, effectiveSegmentDurations, arrivals),
+    [places, effectiveSegmentDurations, arrivals],
   )
 
   // Sugeridor de saltos: mismas entradas que el cronograma de arriba, más
   // cierres (closingByPlaceId) y ⭐ — decide qué paradas no van a caber.
   const skipSuggestions = useMemo(
     () => suggestSkips({
-      places, segmentDurations,
+      places, segmentDurations: effectiveSegmentDurations,
       closingByPlaceId: closingByPlaceId ?? {},
       dayEndMin: effectiveDayEndMin,
       defaultStartMin: effectiveDayStartMin,
       ...(isToday ? { nowMin, visitedIds } : {}),
     }),
-    [places, segmentDurations, closingByPlaceId, effectiveDayEndMin, effectiveDayStartMin, isToday, nowMin, visitedIds],
+    [places, effectiveSegmentDurations, closingByPlaceId, effectiveDayEndMin, effectiveDayStartMin, isToday, nowMin, visitedIds],
   )
   const otherDaysForMove = useMemo(
     () => allDays
@@ -436,7 +446,8 @@ export function DayColumn({
                     {segKey && insertAfterId !== prevPlace.id && (
                       <SegmentConnector
                         mode={segmentModes[segKey] ?? 'WALKING'}
-                        durationMin={segmentDurations[segKey] ?? null}
+                        durationMin={segmentDurations[segKey] ?? approxDurations[segKey] ?? null}
+                        isEstimate={segmentDurations[segKey] == null && approxDurations[segKey] != null}
                         transitSteps={segmentTransit?.[segKey]}
                         onModeChange={mode => onSegmentModeChange(prevPlace.id, place.id, mode)}
                         note={place.segment_note}

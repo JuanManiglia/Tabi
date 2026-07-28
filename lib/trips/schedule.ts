@@ -3,6 +3,7 @@
 // + el trayecto hasta la siguiente. Lógica pura (sin red ni UI), testeable.
 
 import { type PlaceCategory } from './places'
+import { type TravelMode } from './routes'
 
 // Duración de visita por defecto según categoría — sustituye al fijo de 60 min
 // cuando la parada no tiene `duration_min` puesto a mano.
@@ -176,4 +177,63 @@ export function computeDaySummary(
   }
 
   return { totalTrekMin, trekIsEstimate, totalDwellMin, dwellIsEstimate, endMin, endIsEstimate }
+}
+
+// ─── Distancia y trayecto aproximado por modo ──────────────────────────────────
+// Cuando aún no hay una ruta real calculada (Google Directions) para un tramo,
+// estimamos su duración a partir de la distancia en línea recta y el modo de
+// transporte elegido — mejor que el salto plano DEFAULT_TRAVEL_MIN, que no
+// distinguía "15 min a pie" de "15 min en tren". En cuanto hay ruta real, esa
+// manda siempre (los llamadores mezclan `{ ...aprox, ...reales }`).
+
+/** Distancia en línea recta (km) entre dos puntos — fórmula haversine. */
+export function haversineKm(a: { lat: number; lng: number }, b: { lat: number; lng: number }): number {
+  const R = 6371, toRad = (d: number) => (d * Math.PI) / 180
+  const dLat = toRad(b.lat - a.lat), dLng = toRad(b.lng - a.lng)
+  const s = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(a.lat)) * Math.cos(toRad(b.lat)) * Math.sin(dLng / 2) ** 2
+  return 2 * R * Math.asin(Math.sqrt(s))
+}
+
+// Velocidad media (km/h) y espera fija (min: transbordo, aparcar…) por modo.
+const MODE_SPEED_KMH: Record<TravelMode, number> = {
+  WALKING: 4.5, BICYCLING: 13, DRIVING: 30, TRANSIT: 14, TRANSIT_RAIL: 32,
+}
+const MODE_WAIT_MIN: Record<TravelMode, number> = {
+  WALKING: 0, BICYCLING: 0, DRIVING: 2, TRANSIT: 6, TRANSIT_RAIL: 8,
+}
+// Las calles reales no son una línea recta — corrige la distancia haversine.
+const DETOUR_FACTOR = 1.3
+
+/**
+ * Minutos aproximados de trayecto para una distancia en línea recta (km) con
+ * el modo dado: espera fija + (distancia × factor de rodeo ÷ velocidad media).
+ * Redondeado, con un mínimo de 1 minuto.
+ */
+export function approxTravelMin(km: number, mode: TravelMode): number {
+  const min = MODE_WAIT_MIN[mode] + (km * DETOUR_FACTOR / MODE_SPEED_KMH[mode]) * 60
+  return Math.max(1, Math.round(min))
+}
+
+type ApproxPlace = { id: string; lat: number | null; lng: number | null }
+
+/**
+ * Duraciones aproximadas por tramo (`${fromId}-${toId}` → min) para paradas
+ * consecutivas con coordenadas en ambos extremos, usando el modo elegido para
+ * ese tramo (WALKING si no hay ninguno persistido — mismo default que el resto
+ * de la UI). Los llamadores deben mezclar esto con las duraciones reales ya
+ * calculadas (`{ ...aprox, ...reales }`, lo real siempre pisa) antes de
+ * pasarlo a estimateArrivals/computeDaySummary.
+ */
+export function buildApproxDurations(
+  places: ApproxPlace[],
+  segmentModes: Record<string, TravelMode>,
+): Record<string, number> {
+  const out: Record<string, number> = {}
+  for (let i = 0; i < places.length - 1; i++) {
+    const from = places[i], to = places[i + 1]
+    if (from.lat == null || from.lng == null || to.lat == null || to.lng == null) continue
+    const key = `${from.id}-${to.id}`
+    out[key] = approxTravelMin(haversineKm({ lat: from.lat, lng: from.lng }, { lat: to.lat, lng: to.lng }), segmentModes[key] ?? 'WALKING')
+  }
+  return out
 }

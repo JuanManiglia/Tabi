@@ -65,6 +65,30 @@ export function TripDetailView({ trip, itinerary, initialStays, initialWishlist,
   // estaba mirando en el otro. Null = sin preferencia, cada uno usa su propio
   // default (primer día). No afecta a desktop (TripSidebar no lo usa).
   const [activeDayId, setActiveDayId]     = useState<string | null>(null)
+  // Modo de trayecto por tramo — única fuente compartida entre la lista
+  // (ItineraryTab, con el picker) y el mapa móvil (MobileMapSection, de solo
+  // lectura). Antes MobileMapSection tenía su propia copia congelada al
+  // montar (deriveSegmentModes de itinerary) y nunca veía los cambios hechos
+  // en la lista sin recargar. Hidratado UNA vez desde next_mode (persistido);
+  // useState (no useMemo) para identidad ESTABLE entre renders sin cambios
+  // reales — MobileMapSection la pasa a DayRouteLayer, que ya tuvo un bucle
+  // infinito por identidades inestables en sus deps.
+  const [segmentModes, setSegmentModes]   = useState<Record<string, TravelMode>>(() => deriveSegmentModes(itinerary))
+  const handleSegmentModeChange = useCallback((fromId: string, toId: string, mode: TravelMode) => {
+    const key = `${fromId}-${toId}`
+    setSegmentModes(prev => {
+      const prevMode = prev[key]
+      if (prevMode === mode) return prev
+      updateSegmentMode(fromId, trip.id, mode).catch(() => {
+        setSegmentModes(cur => {
+          if (prevMode == null) { const { [key]: _omit, ...rest } = cur; return rest }
+          return { ...cur, [key]: prevMode }
+        })
+        toast.error('No se pudo guardar el modo de trayecto')
+      })
+      return { ...prev, [key]: mode }
+    })
+  }, [trip.id])
   const [items, setItems]                 = useState<PlaceMap>(() => buildMap(itinerary))
   const [tripCurrency, setTripCurrency]   = useState(trip.currency ?? 'EUR')
   const [sessionWishlist, setSessionWishlist] = useState<Place[]>([])
@@ -219,6 +243,7 @@ export function TripDetailView({ trip, itinerary, initialStays, initialWishlist,
             permanentlyClosedIds={mobilePermClosedIds}
             activeDayId={activeDayId}
             onActiveDayChange={setActiveDayId}
+            segmentModes={segmentModes}
           />
         )}
 
@@ -246,6 +271,8 @@ export function TripDetailView({ trip, itinerary, initialStays, initialWishlist,
                 onNavigate={setActiveSection}
                 activeDayId={activeDayId}
                 onActiveDayChange={setActiveDayId}
+                segmentModes={segmentModes}
+                onSegmentModeChange={handleSegmentModeChange}
               />
             )}
             {activeSection === 'before' && (
@@ -471,6 +498,11 @@ interface ItineraryTabProps {
    *  en el sheet del mapa) — hilo compartido con MobileMapSection. */
   activeDayId?: string | null
   onActiveDayChange?: (id: string) => void
+  /** Modo de trayecto por tramo — única fuente en TripDetailView, compartida
+   *  con MobileMapSection, para que el mapa móvil vea los cambios de modo
+   *  hechos aquí sin recargar la página. */
+  segmentModes: Record<string, TravelMode>
+  onSegmentModeChange: (fromId: string, toId: string, mode: TravelMode) => void
 }
 
 // Conflictos de horario: paradas que suelen cerrar el día planificado (ámbar) o
@@ -523,11 +555,8 @@ function useClosedPlaces(tripId: string, itinerary: DayWithPlaces[], items: Plac
   return { closedPlaceIds, permanentlyClosedIds, closingByPlaceId }
 }
 
-function ItineraryTab({ trip, itinerary, items, setItems, onExpenseChange, accommodations, wishlistPlaces, onWishlistAdd, isLive, focusRequest, onPlaceFocus, flights, placesLimit, onNavigate, activeDayId, onActiveDayChange }: ItineraryTabProps) {
+function ItineraryTab({ trip, itinerary, items, setItems, onExpenseChange, accommodations, wishlistPlaces, onWishlistAdd, isLive, focusRequest, onPlaceFocus, flights, placesLimit, onNavigate, activeDayId, onActiveDayChange, segmentModes, onSegmentModeChange }: ItineraryTabProps) {
   const isDesktop = useIsDesktop()
-  // Hidratado UNA vez desde next_mode (persistido) de cada parada de origen —
-  // igual que `items` se hidrata de `itinerary` con buildMap().
-  const [segmentModes,     setSegmentModes]     = useState<Record<string, TravelMode>>(() => deriveSegmentModes(itinerary))
   const [segmentDurations, setSegmentDurations] = useState<Record<string, number | null>>({})
   const [segmentTransit,   setSegmentTransit]   = useState<Record<string, DirectionStep[]>>({})
   // Sincronización mapa → itinerario: al clicar un pin, se resalta su parada
@@ -538,19 +567,13 @@ function ItineraryTab({ trip, itinerary, items, setItems, onExpenseChange, accom
     document.getElementById(`place-${mapSelectedId}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
   }, [mapSelectedId])
 
+  // Al cambiar de modo, la duración real cacheada para ese tramo ya no vale —
+  // se limpia aquí (efecto local de UI) mientras el estado del modo en sí
+  // (única fuente, compartida con MobileMapSection) vive en TripDetailView.
   const handleSegmentModeChange = useCallback((fromId: string, toId: string, mode: TravelMode) => {
-    const key = `${fromId}-${toId}`
-    const prevMode = segmentModes[key]
-    setSegmentModes(prev => ({ ...prev, [key]: mode }))
-    setSegmentDurations(prev => ({ ...prev, [key]: null }))
-    updateSegmentMode(fromId, trip.id, mode).catch(() => {
-      setSegmentModes(prev => {
-        if (prevMode == null) { const { [key]: _omit, ...rest } = prev; return rest }
-        return { ...prev, [key]: prevMode }
-      })
-      toast.error('No se pudo guardar el modo de trayecto')
-    })
-  }, [segmentModes, trip.id])
+    setSegmentDurations(prev => ({ ...prev, [`${fromId}-${toId}`]: null }))
+    onSegmentModeChange(fromId, toId, mode)
+  }, [onSegmentModeChange])
 
   const handleDurationsComputed = useCallback((durations: Record<string, number>) => {
     setSegmentDurations(prev => ({ ...prev, ...durations }))
@@ -688,21 +711,19 @@ interface MobileMapProps {
    *  lista del itinerario) — hilo compartido con ItineraryTab. */
   activeDayId?: string | null
   onActiveDayChange?: (id: string) => void
+  /** Modo de trayecto por tramo — única fuente en TripDetailView, compartida
+   *  con ItineraryTab, para que un cambio de modo en la lista se vea aquí sin
+   *  recargar. De solo lectura en el mapa/sheet móvil (el picker vive en la
+   *  lista); útil también para el cálculo de rutas reales del mapa. */
+  segmentModes: Record<string, TravelMode>
 }
 
-function MobileMapSection({ trip, itinerary, items, wishlistPlaces, onWishlistAdd, onPlaceAdded, focusRequest, onPlaceFocus, flights, closedPlaceIds, permanentlyClosedIds, activeDayId, onActiveDayChange }: MobileMapProps & { focusRequest: { place: Place; key: number } | null; onPlaceFocus: (place: Place) => void }) {
+function MobileMapSection({ trip, itinerary, items, wishlistPlaces, onWishlistAdd, onPlaceAdded, focusRequest, onPlaceFocus, flights, closedPlaceIds, permanentlyClosedIds, activeDayId, onActiveDayChange, segmentModes }: MobileMapProps & { focusRequest: { place: Place; key: number } | null; onPlaceFocus: (place: Place) => void }) {
   const daysForMap = useMemo(
     () => itinerary.map(d => ({ ...d, places: items[d.id] ?? [] })),
     [itinerary, items],
   )
   const allPlaces = useMemo(() => daysForMap.flatMap(d => d.places), [daysForMap])
-  // Hidratado UNA vez desde next_mode — de solo lectura aquí (no hay picker
-  // de modo en el mapa/sheet móvil, solo en la lista de ItineraryBoard).
-  // useState (no useMemo) a propósito: misma identidad ESTABLE entre renders
-  // que antes daba el objeto {} constante — si esto se recrea en cada render
-  // vuelve a entrar en las deps del efecto de rutas de DayRouteLayer y las
-  // recalcula en bucle (ver el bucle infinito ya arreglado en el mapa móvil).
-  const [segmentModes] = useState<Record<string, TravelMode>>(() => deriveSegmentModes(itinerary))
   const defaultCenter = useMemo(() => {
     const dest = trip.destinations.find(d => d.lat && d.lng)
     return dest ? { lat: dest.lat!, lng: dest.lng! } : undefined
