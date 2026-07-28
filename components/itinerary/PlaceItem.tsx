@@ -2,14 +2,16 @@
 import { useState, useRef, useEffect } from 'react'
 import { useSortable } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
-import { AlertTriangle, GripVertical, Trash2, Clock, Check, Star } from 'lucide-react'
+import { AlertTriangle, GripVertical, Trash2, Clock, Check, Star, Timer } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { type Place } from '@/lib/trips/places'
-import { deletePlace, updatePlaceNotes, updatePlaceExpense, togglePlaceStarred } from '@/app/actions/places'
+import { effectiveDwellMin } from '@/lib/trips/schedule'
+import { deletePlace, updatePlaceNotes, updatePlaceExpense, togglePlaceStarred, updatePlaceDuration } from '@/app/actions/places'
 import { CATEGORY_CONFIG } from './categoryConfig'
 import { useCurrency, currencySymbol } from '@/lib/context/CurrencyContext'
 import { ExpenseSheet } from './ExpenseSheet'
+import { DurationEditor } from './DurationEditor'
 import { tapLight } from '@/lib/haptics'
 import { usePhotoRetry } from '@/hooks/usePhotoRetry'
 
@@ -99,6 +101,23 @@ export function PlaceItem({
   const [starred, setStarred] = useState(place.starred)
   useEffect(() => { setStarred(place.starred) }, [place.starred])
 
+  // Estancia (duration_min/duration_source) — update optimista con revert,
+  // igual patrón que starred/costValue. La cadena de horas se recalcula sola
+  // porque DayColumn lee duration_min del mismo estado del viaje.
+  const [durationMin,    setDurationMin]    = useState(place.duration_min)
+  const [durationSource, setDurationSource] = useState(place.duration_source)
+  useEffect(() => { setDurationMin(place.duration_min); setDurationSource(place.duration_source) }, [place.duration_min, place.duration_source])
+  const handleDurationChange = async (minutes: number | null) => {
+    const prevMin = durationMin, prevSource = durationSource
+    setDurationMin(minutes)
+    setDurationSource(minutes == null ? null : 'manual')
+    try { await updatePlaceDuration(place.id, tripId, minutes) }
+    catch {
+      setDurationMin(prevMin); setDurationSource(prevSource)
+      toast.error('No se pudo actualizar la duración')
+    }
+  }
+
   // Auto-reparar foto rota (photo name de Google caducado) — un intento por
   // sesión, cae al fallback de icono sin dejar el <img> roto en pantalla.
   const { url: photoUrl, onError: onPhotoError } = usePhotoRetry(place.id, tripId, place.photo_url)
@@ -142,7 +161,10 @@ export function PlaceItem({
   const timeLabel = place.start_time
     ? place.start_time.slice(0, 5) + (place.end_time ? ` – ${place.end_time.slice(0, 5)}` : '')
     : null
-  const durLabel  = place.duration_min ? fmtDuration(place.duration_min) : null
+  // Estancia efectiva — SIEMPRE resuelve a algo (manual, o si no, el default
+  // de categoría) para que la cadena de horas nunca parezca "mágica".
+  const dwellMin      = effectiveDwellMin({ title: place.title, category: place.category, duration_min: durationMin })
+  const isManualDwell = durationSource === 'manual'
 
   return (
     <div
@@ -355,21 +377,37 @@ export function PlaceItem({
             </span>
           ) : null}
 
-          {/* Duration (start time shows as a pill on the photo / header) */}
-          {(durLabel || estimatedArrival) && (
-            <p className="flex items-center gap-1.5 text-[11.5px] text-ink-muted leading-tight">
-              <Clock size={11} className="text-ink-faint flex-shrink-0" />
-              <span>
-                {estimatedArrival && (
-                  <span className="text-ink-faint" title="Hora aproximada de llegada (estimada con los tiempos de trayecto)">
-                    ~{estimatedArrival}
-                  </span>
-                )}
-                {estimatedArrival && durLabel && ' · '}
-                {durLabel}
+          {/* Llegada estimada + estancia editable — siempre visibles (la
+              estancia efectiva siempre resuelve a algo) para que la cadena
+              de horas nunca parezca "mágica". Manual = firme, ai/default = ~. */}
+          <p className="flex items-center gap-1.5 text-[11.5px] text-ink-muted leading-tight flex-wrap">
+            {estimatedArrival && (
+              <span className="inline-flex items-center gap-1 text-ink-faint" title="Hora aproximada de llegada (estimada con los tiempos de trayecto)">
+                <Clock size={11} className="flex-shrink-0" />
+                ~{estimatedArrival}
               </span>
-            </p>
-          )}
+            )}
+            {estimatedArrival && <span className="text-ink-faint/40">·</span>}
+            <DurationEditor
+              value={durationMin}
+              onChange={handleDurationChange}
+              trigger={({ onClick }) => (
+                <button
+                  onClick={onClick}
+                  disabled={overlay}
+                  className={cn(
+                    'inline-flex items-center gap-1 transition-colors',
+                    overlay ? 'pointer-events-none' : 'hover:text-brand-400',
+                    isManualDwell ? 'text-ink-muted font-medium' : 'text-ink-faint',
+                  )}
+                  title="Duración de la visita — toca para cambiarla"
+                >
+                  <Timer size={11} className="flex-shrink-0" />
+                  {isManualDwell ? fmtDuration(dwellMin) : `~${fmtDuration(dwellMin)}`}
+                </button>
+              )}
+            />
+          </p>
 
           {/* Cost — visible when set */}
           {!overlay && costValue != null && (

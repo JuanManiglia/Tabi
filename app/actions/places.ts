@@ -122,6 +122,24 @@ export async function updateSegmentMode(fromPlaceId: string, tripId: string, mod
 }
 
 /**
+ * Estancia manual del usuario para una parada — pisa el default de categoría
+ * y cualquier imputación de la IA. `minutes: null` vuelve al default de
+ * categoría (botón "Quitar (usar default)" del editor): limpia duration_min
+ * Y duration_source, no solo el primero, para no dejar un source='manual'
+ * huérfano sin valor. Update optimista en el cliente, con revert si falla.
+ */
+export async function updatePlaceDuration(placeId: string, tripId: string, minutes: number | null): Promise<void> {
+  const supabase = await createClient()
+  const { error } = await supabase
+    .from('places')
+    .update({ duration_min: minutes, duration_source: minutes == null ? null : 'manual' })
+    .eq('id', placeId)
+    .eq('trip_id', tripId)
+  if (error) throw error
+  revalidatePath(`/trips/${tripId}`)
+}
+
+/**
  * "Ajustar duraciones con IA": rellena duration_min con IA (Haiku) SOLO donde
  * está NULL — nunca pisa una duración puesta a mano. Sin `dayId` corre sobre
  * todo el viaje (paradas ya asignadas a un día; la lista de deseos no tiene

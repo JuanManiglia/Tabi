@@ -6,10 +6,34 @@ import { type PlaceCategory } from './places'
 import { type TravelMode } from './routes'
 
 // Duración de visita por defecto según categoría — sustituye al fijo de 60 min
-// cuando la parada no tiene `duration_min` puesto a mano.
+// cuando la parada no tiene `duration_min` puesto a mano. transport a 5 min
+// (un transbordo, no una visita) y attraction a 45 (90 inflaba de más el
+// cronograma en la mayoría de atracciones); la excepción real — un aeropuerto
+// SÍ necesita bastante más que 5 min — la cubre effectiveDwellMin() de abajo.
 export const DWELL_BY_CATEGORY: Record<PlaceCategory, number> = {
-  attraction: 90, nature: 60, food: 75, hotel: 20, transport: 20,
+  attraction: 45, nature: 60, food: 75, hotel: 20, transport: 5,
   event: 120, shopping: 40, nightlife: 90, sport: 120, wellness: 90, custom: 45,
+}
+
+// Heurística de aeropuerto: "transport" cubre desde un transbordo de 5 min
+// hasta facturar+seguridad+embarque, que es MUCHO más — si el título lo
+// delata, usamos ese tiempo en vez del default plano de transbordo.
+const AIRPORT_RE = /airport|aeropuerto|空港/i
+const AIRPORT_DWELL_MIN = 45
+
+export type DwellPlace = { title: string; category: PlaceCategory; duration_min: number | null }
+
+/**
+ * Estancia EFECTIVA de una parada — punto único de resolución, para que el
+ * conector, la cadena de llegadas, el resumen del día y el sugeridor de
+ * saltos usen siempre el mismo número. Manual (duration_min) siempre gana;
+ * si no hay manual, la heurística de aeropuerto; si no, el default de
+ * categoría.
+ */
+export function effectiveDwellMin(p: DwellPlace): number {
+  if (p.duration_min != null) return p.duration_min
+  if (p.category === 'transport' && AIRPORT_RE.test(p.title)) return AIRPORT_DWELL_MIN
+  return DWELL_BY_CATEGORY[p.category] ?? 45
 }
 
 // Salto por defecto entre dos paradas consecutivas cuando no hay ruta calculada
@@ -19,7 +43,7 @@ export const DEFAULT_TRAVEL_MIN = 15
 const DEFAULT_START_MIN    = 9 * 60  // 09:00 — inicio por defecto si el día no tiene ninguna hora fija
 const DEFAULT_DAY_END_MIN  = 22 * 60 // 22:00 — límite hardcodeado hasta que llegue la config por viaje/día (W2b)
 
-type SchedulePlace = { id: string; start_time: string | null; duration_min: number | null; category: PlaceCategory }
+type SchedulePlace = { id: string; title: string; start_time: string | null; duration_min: number | null; category: PlaceCategory }
 
 /** "HH:MM" o "HH:MM:SS" → minutos desde medianoche. null si no parsea. */
 export function parseHM(s: string | null | undefined): number | null {
@@ -98,7 +122,7 @@ export function estimateArrivals(
     const explicit = parseHM(p.start_time)
     // En vivo, ignoramos horas fijas ya pasadas (usamos "ahora"); las futuras sí anclan.
     if (explicit != null && (!live || explicit >= nowMin!)) {
-      clock = explicit + (p.duration_min ?? DWELL_BY_CATEGORY[p.category] ?? 45)
+      clock = explicit + effectiveDwellMin(p)
       continue // hora fija: no es estimación
     }
     let arrival: number
@@ -117,7 +141,7 @@ export function estimateArrivals(
     }
     arrivals[p.id] = arrival
     if (arrival > dayEndMin) overflowIds.add(p.id)
-    clock = arrival + (p.duration_min ?? DWELL_BY_CATEGORY[p.category] ?? 45)
+    clock = arrival + effectiveDwellMin(p)
   }
   return { arrivals, overflowIds }
 }
@@ -160,7 +184,7 @@ export function computeDaySummary(
   let dwellIsEstimate = false
   for (const p of places) {
     if (p.duration_min != null) { totalDwellMin += p.duration_min }
-    else { totalDwellMin += DWELL_BY_CATEGORY[p.category] ?? 45; dwellIsEstimate = true }
+    else { totalDwellMin += effectiveDwellMin(p); dwellIsEstimate = true }
   }
 
   let endMin: number | null = null
@@ -170,8 +194,7 @@ export function computeDaySummary(
     const explicitStart = parseHM(last.start_time)
     const lastArrival = explicitStart ?? arrivals[last.id]
     if (lastArrival != null) {
-      const lastDwell = last.duration_min ?? DWELL_BY_CATEGORY[last.category] ?? 45
-      endMin = lastArrival + lastDwell
+      endMin = lastArrival + effectiveDwellMin(last)
       endIsEstimate = explicitStart == null || last.duration_min == null
     }
   }

@@ -10,6 +10,7 @@ export interface PlaceExport {
   start_time: string | null
   end_time: string | null
   duration_min: number | null
+  duration_source: string | null
   cost: number | null
   is_shared: boolean
   split_count: number

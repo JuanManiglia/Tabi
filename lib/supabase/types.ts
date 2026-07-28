@@ -21,6 +21,7 @@ export type Database = {
           cost: number | null
           created_at: string | null
           duration_min: number | null
+          duration_source: string | null
           end_time: string | null
           google_place_id: string | null
           id: string
@@ -42,6 +43,7 @@ export type Database = {
           cost?: number | null
           created_at?: string | null
           duration_min?: number | null
+          duration_source?: string | null
           end_time?: string | null
           google_place_id?: string | null
           id?: string
@@ -63,6 +65,7 @@ export type Database = {
           cost?: number | null
           created_at?: string | null
           duration_min?: number | null
+          duration_source?: string | null
           end_time?: string | null
           google_place_id?: string | null
           id?: string

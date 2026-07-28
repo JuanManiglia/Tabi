@@ -1,13 +1,13 @@
 'use client'
 import { Fragment, useState, useMemo, useEffect } from 'react'
 import { motion } from 'framer-motion'
-import { ChevronUp, ChevronDown, Clock, MapPin, StickyNote, Plane, TrainFront, Bus, ArrowRight, Star, Footprints } from 'lucide-react'
+import { ChevronUp, ChevronDown, Clock, MapPin, StickyNote, Plane, TrainFront, Bus, ArrowRight, Star, Footprints, Timer } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { type DayWithPlaces, type Place } from '@/lib/trips/places'
 import { type Flight, type TransportType, getTransportForDay } from '@/lib/trips/flights'
 import { DAY_COLORS, TRAVEL_MODE_CONFIG, type TravelMode } from '@/lib/trips/routes'
 import { CATEGORY_CONFIG } from '@/components/itinerary/categoryConfig'
-import { estimateArrivals, computeDaySummary, buildApproxDurations, mergeSegmentDurations, fmtHM, DEFAULT_TRAVEL_MIN } from '@/lib/trips/schedule'
+import { estimateArrivals, computeDaySummary, buildApproxDurations, mergeSegmentDurations, effectiveDwellMin, fmtHM, DEFAULT_TRAVEL_MIN } from '@/lib/trips/schedule'
 import { usePhotoRetry } from '@/hooks/usePhotoRetry'
 
 /** Mismo estilo que fmtDur en DayColumn/SegmentConnector/DirectionsPanel (Xh Ymin). */
@@ -315,6 +315,11 @@ function PlaceRow({ place, tripId, index, dayColor, onFocus, estimatedArrival, o
   const config = CATEGORY_CONFIG[place.category]
   const Icon   = config.icon
   const time   = place.start_time ? place.start_time.slice(0, 5) : null
+  // Estancia efectiva — mismo cálculo que la tarjeta del itinerario, siempre
+  // visible (manual = firme, ai/default = ~). Sin editor aquí (fila dentro de
+  // un <button>, ver PlaceItem.tsx para el tap-to-edit).
+  const dwellMin      = effectiveDwellMin({ title: place.title, category: place.category, duration_min: place.duration_min })
+  const isManualDwell = place.duration_source === 'manual'
   // Auto-reparar foto rota — un intento por sesión, cae al icono de categoría.
   const { url: photoUrl, onError: onPhotoError } = usePhotoRetry(place.id, tripId, place.photo_url)
   return (
@@ -335,9 +340,20 @@ function PlaceRow({ place, tripId, index, dayColor, onFocus, estimatedArrival, o
             <span className="flex-shrink-0 text-[10.5px] font-semibold text-ink-faint bg-ink/[0.06] px-1.5 py-0.5 rounded-full" title="No hay tiempo suficiente para llegar dentro del horario del día">
               No cabe hoy
             </span>
-          ) : time
-            ? <span className="flex-shrink-0 text-[10.5px] font-bold text-ink-muted tabular-nums">{time}</span>
-            : estimatedArrival && <span className="flex-shrink-0 text-[10.5px] font-semibold text-ink-faint tabular-nums" title="Hora aproximada de llegada">~{estimatedArrival}</span>}
+          ) : (
+            <>
+              {time
+                ? <span className="flex-shrink-0 text-[10.5px] font-bold text-ink-muted tabular-nums">{time}</span>
+                : estimatedArrival && <span className="flex-shrink-0 text-[10.5px] font-semibold text-ink-faint tabular-nums" title="Hora aproximada de llegada">~{estimatedArrival}</span>}
+              <span
+                className={cn('flex-shrink-0 inline-flex items-center gap-0.5 text-[10.5px] tabular-nums', isManualDwell ? 'font-bold text-ink-muted' : 'font-semibold text-ink-faint')}
+                title="Duración de la visita"
+              >
+                <Timer size={9} className="flex-shrink-0" />
+                {isManualDwell ? fmtDur(dwellMin) : `~${fmtDur(dwellMin)}`}
+              </span>
+            </>
+          )}
           {place.address && <span className="text-[11px] text-ink-faint truncate">· {place.address.split(',')[0]}</span>}
         </div>
       </div>

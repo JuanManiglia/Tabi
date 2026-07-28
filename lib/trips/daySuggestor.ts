@@ -7,11 +7,12 @@
 // puesta a mano es una decisión explícita del usuario y queda fuera del
 // sugeridor.
 
-import { estimateArrivals, DWELL_BY_CATEGORY, type EstimateOpts } from './schedule'
+import { estimateArrivals, effectiveDwellMin, type EstimateOpts } from './schedule'
 import { type PlaceCategory } from './places'
 
 export type SuggestorPlace = {
   id: string
+  title: string
   category: PlaceCategory
   duration_min: number | null
   starred: boolean
@@ -45,7 +46,7 @@ export type SuggestSkipsInput = {
 }
 
 const RESCUE_MARGIN_MIN = 15
-const durationOf = (p: SuggestorPlace) => p.duration_min ?? DWELL_BY_CATEGORY[p.category] ?? 45
+const durationOf = (p: SuggestorPlace) => effectiveDwellMin(p)
 
 export function suggestSkips(input: SuggestSkipsInput): SkipSuggestion[] {
   const { places, segmentDurations, closingByPlaceId, dayEndMin, defaultStartMin, nowMin, visitedIds } = input

@@ -19,6 +19,10 @@ export interface Place {
   start_time: string | null
   end_time: string | null
   duration_min: number | null
+  /** Origen de duration_min: 'manual' (el usuario la editó), 'ai' (imputada
+   *  por el asistente) o null (todavía no hay nada, se usa el default de
+   *  categoría). Controla si el chip de estancia se muestra firme o con "~". */
+  duration_source: string | null
   cost: number | null
   is_shared: boolean
   split_count: number
@@ -58,7 +62,7 @@ export async function getTripItinerary(tripId: string): Promise<DayWithPlaces[]>
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const { data: places, error: placesError } = await (supabase
     .from('places')
-    .select('id, trip_id, trip_day_id, title, category, notes, address, lat, lng, google_place_id, photo_url, start_time, end_time, duration_min, cost, is_shared, split_count, segment_note, sort_order, starred, next_mode')
+    .select('id, trip_id, trip_day_id, title, category, notes, address, lat, lng, google_place_id, photo_url, start_time, end_time, duration_min, duration_source, cost, is_shared, split_count, segment_note, sort_order, starred, next_mode')
     .eq('trip_id', tripId)
     .order('sort_order') as any) as { data: Place[] | null; error: { message: string } | null }
 

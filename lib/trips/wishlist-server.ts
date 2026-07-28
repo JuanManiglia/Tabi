@@ -1,7 +1,7 @@
 import { createClient } from '@/lib/supabase/server'
 import { type Place } from './places'
 
-const PLACE_SELECT = 'id, trip_id, trip_day_id, title, category, notes, address, lat, lng, google_place_id, photo_url, start_time, end_time, duration_min, cost, is_shared, split_count, segment_note, sort_order, starred, next_mode'
+const PLACE_SELECT = 'id, trip_id, trip_day_id, title, category, notes, address, lat, lng, google_place_id, photo_url, start_time, end_time, duration_min, duration_source, cost, is_shared, split_count, segment_note, sort_order, starred, next_mode'
 
 export async function getWishlistPlaces(tripId: string): Promise<Place[]> {
   const supabase = await createClient()

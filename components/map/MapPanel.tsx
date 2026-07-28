@@ -2,12 +2,14 @@
 import { useState, useRef, useEffect, useCallback, useMemo } from 'react'
 import { APIProvider, Map, useMap, useMapsLibrary, type MapMouseEvent } from '@vis.gl/react-google-maps'
 import { motion, AnimatePresence } from 'framer-motion'
-import { Search, X, Plus, ChevronDown, ChevronLeft, ChevronRight, Star, Phone, Globe, MapPin, Heart, Bus, Crosshair, Camera, Clock, Navigation, Check, StickyNote, Wallet, Utensils, Sparkles, AlertTriangle, ZoomIn } from 'lucide-react'
+import { Search, X, Plus, ChevronDown, ChevronLeft, ChevronRight, Star, Phone, Globe, MapPin, Heart, Bus, Crosshair, Camera, Clock, Navigation, Check, StickyNote, Wallet, Utensils, Sparkles, AlertTriangle, ZoomIn, Timer } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { type DayWithPlaces, type Place, type PlaceCategory } from '@/lib/trips/places'
 import { type TravelMode, DAY_COLORS } from '@/lib/trips/routes'
-import { createPlace, updatePlaceNotes, updatePlaceExpense, togglePlaceStarred, refreshPlacePhoto } from '@/app/actions/places'
+import { effectiveDwellMin } from '@/lib/trips/schedule'
+import { createPlace, updatePlaceNotes, updatePlaceExpense, togglePlaceStarred, updatePlaceDuration, refreshPlacePhoto } from '@/app/actions/places'
+import { DurationEditor } from '@/components/itinerary/DurationEditor'
 import { useCurrency, currencySymbol } from '@/lib/context/CurrencyContext'
 import { addToWishlist } from '@/app/actions/wishlist'
 import { type PlaceLocation, type DirectionStep } from '@/app/actions/routes'
@@ -84,6 +86,10 @@ export interface SelectedPlace {
   savedPlaceId?: string
   /** ⭐ imprescindible — solo tiene sentido cuando `savedPlaceId` está presente. */
   starred?: boolean
+  /** Estancia manual/IA, solo tiene sentido cuando `savedPlaceId` está presente
+   *  (default de categoría si es null — ver effectiveDwellMin). */
+  durationMin?: number | null
+  durationSource?: string | null
 }
 
 interface Props {
@@ -151,6 +157,10 @@ function todayHoursFrom(oh: { weekdayDescriptions?: string[] } | null | undefine
   const idx = (new Date().getDay() + 6) % 7 // weekdayDescriptions is Mon→Sun
   return wd[idx]?.replace(/^[^:]+:\s*/, '') ?? null
 }
+
+/** Mismo estilo que fmtDur en DayColumn/SegmentConnector/MobileMapDaySheet. */
+const fmtDur = (min: number) =>
+  min >= 60 ? `${Math.floor(min / 60)}h${min % 60 > 0 ? ` ${min % 60}min` : ''}` : `${min} min`
 
 function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focusRequest, segmentModes, onDurationsComputed, onTransitStepsComputed, wishlistPlaces, onWishlistAdd, onPlacePanelOpenChange, onSearchOpenChange, onItinerarySelect, closedPlaceIds, permanentlyClosedIds }: Props) {
   const [selected, setSelected]           = useState<SelectedPlace | null>(null)
@@ -422,6 +432,8 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
       saved:         true,
       savedPlaceId:  place.id,
       starred:       place.starred,
+      durationMin:    place.duration_min,
+      durationSource: place.duration_source,
     })
     if (!place.google_place_id || !placesLib) return
 
@@ -641,6 +653,21 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
     }
   }
 
+  // Estancia — mismo patrón optimista que el ⭐ de arriba. Solo actualiza la
+  // ficha en memoria (igual que starred aquí): la cadena de horas del
+  // itinerario se refresca sola en su próxima carga (revalidatePath).
+  const handleDurationChange = async (minutes: number | null) => {
+    if (!selected?.savedPlaceId) return
+    const id = selected.savedPlaceId
+    const prevMin = selected.durationMin, prevSource = selected.durationSource
+    setSelected(prev => (prev && prev.savedPlaceId === id) ? { ...prev, durationMin: minutes, durationSource: minutes == null ? null : 'manual' } : prev)
+    try { await updatePlaceDuration(id, tripId, minutes) }
+    catch {
+      setSelected(prev => (prev && prev.savedPlaceId === id) ? { ...prev, durationMin: prevMin, durationSource: prevSource } : prev)
+      toast.error('No se pudo actualizar la duración')
+    }
+  }
+
   const handleWishlist = async () => {
     if (!selected || wished || wishing) return
     setWishing(true)
@@ -669,7 +696,7 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
         lng:             selected.lng,
         google_place_id: selected.googlePlaceId,
         photo_url:       selected.photoUrl,
-        start_time: null, end_time: null, duration_min: null,
+        start_time: null, end_time: null, duration_min: null, duration_source: null,
         cost: null, is_shared: false, split_count: 1, segment_note: null,
         starred: false, next_mode: null,
         sort_order,
@@ -712,7 +739,7 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
         google_place_id: selected.googlePlaceId,
         photo_url:       selected.photoUrl,
         notes: null, start_time: null, end_time: null,
-        duration_min: null, cost: null,
+        duration_min: null, duration_source: null, cost: null,
         is_shared: false, split_count: 1, segment_note: null,
         starred: false, next_mode: null,
         sort_order: maxSort + 1,
@@ -1211,6 +1238,35 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
                   <span>{selected.todayHours}</span>
                 </p>
               )}
+
+              {/* Estancia — solo para paradas guardadas del itinerario (default
+                  de categoría si no hay edición manual). Misma cadena de
+                  resolución que la tarjeta del itinerario (effectiveDwellMin). */}
+              {selected.saved && selected.savedPlaceId && (() => {
+                const dwellMin      = effectiveDwellMin({ title: selected.name, category: selected.category, duration_min: selected.durationMin ?? null })
+                const isManualDwell = selected.durationSource === 'manual'
+                return (
+                  <p className="flex items-center gap-1.5 text-xs text-ink-muted mb-3">
+                    <DurationEditor
+                      value={selected.durationMin ?? null}
+                      onChange={handleDurationChange}
+                      trigger={({ onClick }) => (
+                        <button
+                          onClick={onClick}
+                          className={cn(
+                            'inline-flex items-center gap-1.5 transition-colors hover:text-brand-400',
+                            isManualDwell ? 'text-ink-muted font-medium' : 'text-ink-faint',
+                          )}
+                          title="Duración de la visita — toca para cambiarla"
+                        >
+                          <Timer size={12} className="flex-shrink-0" />
+                          {isManualDwell ? fmtDur(dwellMin) : `~${fmtDur(dwellMin)}`}
+                        </button>
+                      )}
+                    />
+                  </p>
+                )
+              })()}
 
               {/* Description */}
               {selected.description && (
