@@ -1461,6 +1461,14 @@ function DayRouteLayer({ dayIndex, active, emphasized, places, segmentModes, onD
   const [segments, setSegments]   = useState<RouteSegment[]>([])
   const [computing, setComputing] = useState(false)
 
+  // Callbacks en refs: si un padre pasa lambdas recreadas en cada render, NO
+  // deben re-disparar el cálculo de rutas (una lambda inline en el mapa móvil
+  // provocó un bucle infinito rutas→setState→render→rutas que congelaba la app).
+  const onDurationsRef = useRef(onDurationsComputed)
+  onDurationsRef.current = onDurationsComputed
+  const onTransitRef = useRef(onTransitStepsComputed)
+  onTransitRef.current = onTransitStepsComputed
+
   const color   = DAY_COLORS[dayIndex % DAY_COLORS.length]
   const ordered = useMemo(
     () => places.filter(p => p.lat != null && p.lng != null),
@@ -1510,12 +1518,12 @@ function DayRouteLayer({ dayIndex, active, emphasized, places, segmentModes, onD
         if (!r.fallback && r.durationMin != null) durations[key] = r.durationMin
         if (r.steps) transitSteps[key] = r.steps
       })
-      onDurationsComputed(durations)
-      if (Object.keys(transitSteps).length > 0) onTransitStepsComputed?.(transitSteps)
+      onDurationsRef.current(durations)
+      if (Object.keys(transitSteps).length > 0) onTransitRef.current?.(transitSteps)
     })()
 
     return () => { cancelled = true; setComputing(false) }
-  }, [map, active, ordered, segmentModes, onDurationsComputed, onTransitStepsComputed])
+  }, [map, active, ordered, segmentModes])
 
   return (
     <>

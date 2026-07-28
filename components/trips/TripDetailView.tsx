@@ -587,6 +587,10 @@ interface MobileMapProps {
   permanentlyClosedIds?: Set<string>
 }
 
+// Identidad ESTABLE entre renders: si esto se recrea en cada render, entra en
+// las deps del efecto de rutas de cada DayRouteLayer y las recalcula en bucle.
+const MOBILE_SEGMENT_MODES: Record<string, TravelMode> = {}
+
 function MobileMapSection({ trip, itinerary, items, wishlistPlaces, onWishlistAdd, onPlaceAdded, focusRequest, onPlaceFocus, flights, closedPlaceIds, permanentlyClosedIds }: MobileMapProps & { focusRequest: { place: Place; key: number } | null; onPlaceFocus: (place: Place) => void }) {
   const daysForMap = useMemo(
     () => itinerary.map(d => ({ ...d, places: items[d.id] ?? [] })),
@@ -606,6 +610,18 @@ function MobileMapSection({ trip, itinerary, items, wishlistPlaces, onWishlistAd
   // Duraciones de trayecto que calcula el mapa → alimentan la hora estimada de
   // llegada en la lista del día (antes usaba un salto por defecto).
   const [durations, setDurations] = useState<Record<string, number>>({})
+  // CRÍTICO: identidad estable + bail-out si nada cambió. La versión inline
+  // (lambda nueva por render + objeto nuevo en cada setDurations) creaba un
+  // bucle infinito: rutas → setState → re-render → deps "nuevas" → rutas…
+  // que congelaba por completo el mapa en el móvil.
+  const handleDurationsComputed = useCallback((d: Record<string, number>) => {
+    setDurations(prev => {
+      for (const k in d) {
+        if (prev[k] !== d[k]) return { ...prev, ...d }
+      }
+      return prev // sin cambios → React no re-renderiza
+    })
+  }, [])
 
   return (
     <div className="md:hidden fixed inset-0 z-10 top-0">
@@ -616,8 +632,8 @@ function MobileMapSection({ trip, itinerary, items, wishlistPlaces, onWishlistAd
         defaultCenter={defaultCenter}
         onPlaceAdded={onPlaceAdded}
         focusRequest={focusRequest}
-        segmentModes={{}}
-        onDurationsComputed={d => setDurations(prev => ({ ...prev, ...d }))}
+        segmentModes={MOBILE_SEGMENT_MODES}
+        onDurationsComputed={handleDurationsComputed}
         wishlistPlaces={wishlistPlaces}
         onWishlistAdd={onWishlistAdd}
         onPlacePanelOpenChange={setPlaceCardOpen}
