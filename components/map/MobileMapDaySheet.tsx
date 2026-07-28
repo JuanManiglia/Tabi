@@ -7,7 +7,7 @@ import { type DayWithPlaces, type Place } from '@/lib/trips/places'
 import { type Flight, type TransportType, getTransportForDay } from '@/lib/trips/flights'
 import { DAY_COLORS, TRAVEL_MODE_CONFIG, type TravelMode } from '@/lib/trips/routes'
 import { CATEGORY_CONFIG } from '@/components/itinerary/categoryConfig'
-import { estimateArrivals, computeDaySummary, buildApproxDurations, fmtHM, DEFAULT_TRAVEL_MIN } from '@/lib/trips/schedule'
+import { estimateArrivals, computeDaySummary, buildApproxDurations, mergeSegmentDurations, fmtHM, DEFAULT_TRAVEL_MIN } from '@/lib/trips/schedule'
 import { usePhotoRetry } from '@/hooks/usePhotoRetry'
 
 /** Mismo estilo que fmtDur en DayColumn/SegmentConnector/DirectionsPanel (Xh Ymin). */
@@ -104,7 +104,7 @@ export function MobileMapDaySheet({ tripId, days, flights = [], onPlaceFocus, bo
   // ruta real calculada todavía — lo real (segmentDurations) siempre pisa.
   const approxDurations = useMemo(() => buildApproxDurations(places, segmentModes), [places, segmentModes])
   const effectiveSegmentDurations = useMemo(
-    () => ({ ...approxDurations, ...segmentDurations }),
+    () => mergeSegmentDurations(approxDurations, segmentDurations),
     [approxDurations, segmentDurations],
   )
 
@@ -236,7 +236,7 @@ export function MobileMapDaySheet({ tripId, days, flights = [], onPlaceFocus, bo
             const next = places[i + 1]
             const segKey = next ? `${p.id}-${next.id}` : null
             const realSegMin = segKey ? segmentDurations[segKey] : null
-            const approxSegMin = segKey ? approxDurations[segKey] : undefined
+            const effectiveSegMin = segKey ? effectiveSegmentDurations[segKey] : null
             const segMode = segKey ? segmentModes[segKey] : undefined
             const ModeIcon = (segMode && TRAVEL_MODE_CONFIG.find(c => c.id === segMode)?.icon) || Footprints
             return (
@@ -260,7 +260,7 @@ export function MobileMapDaySheet({ tripId, days, flights = [], onPlaceFocus, bo
                   <div className="flex items-center gap-1.5 pl-10 py-1.5 text-[11px] text-ink-faint">
                     <ModeIcon size={11} className="flex-shrink-0" />
                     <span className="tabular-nums">
-                      {realSegMin == null && '~'}{fmtDur(realSegMin ?? approxSegMin ?? DEFAULT_TRAVEL_MIN)}
+                      {realSegMin == null && '~'}{fmtDur(effectiveSegMin ?? DEFAULT_TRAVEL_MIN)}
                     </span>
                   </div>
                 )}

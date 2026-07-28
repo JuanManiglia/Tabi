@@ -74,6 +74,28 @@ export function TripDetailView({ trip, itinerary, initialStays, initialWishlist,
   // reales — MobileMapSection la pasa a DayRouteLayer, que ya tuvo un bucle
   // infinito por identidades inestables en sus deps.
   const [segmentModes, setSegmentModes]   = useState<Record<string, TravelMode>>(() => deriveSegmentModes(itinerary))
+  // Duración REAL por tramo (Google Directions) — única fuente compartida
+  // entre ItineraryTab (mapa de escritorio, isDesktop-gated) y MobileMapSection
+  // (mapa móvil, siempre montado en la pestaña Mapa). Antes cada uno tenía su
+  // propia copia: en móvil, ItineraryTab nunca recibía rutas reales (su
+  // MapPanel no se monta ahí), así que la lista mostraba SIEMPRE el
+  // aproximado mientras el sheet del mapa (con su propio MapPanel) sí tenía
+  // el real — mismo tramo, dos números distintos en la misma sesión. Ahora
+  // cualquiera de los dos MapPanel que esté montado alimenta este único
+  // Record, y ambos consumidores (DayColumn, MobileMapDaySheet) lo leen.
+  const [segmentDurations, setSegmentDurations] = useState<Record<string, number | null>>({})
+  // CRÍTICO: identidad estable + bail-out si nada cambió (igual que antes en
+  // MobileMapSection) — una versión inline recreaba el objeto en cada
+  // render y volvía a entrar en las deps del efecto de rutas del mapa,
+  // causando el bucle infinito ya arreglado en el mapa móvil.
+  const handleDurationsComputed = useCallback((d: Record<string, number>) => {
+    setSegmentDurations(prev => {
+      for (const k in d) {
+        if (prev[k] !== d[k]) return { ...prev, ...d }
+      }
+      return prev // sin cambios → React no re-renderiza
+    })
+  }, [])
   const handleSegmentModeChange = useCallback((fromId: string, toId: string, mode: TravelMode) => {
     const key = `${fromId}-${toId}`
     setSegmentModes(prev => {
@@ -88,6 +110,11 @@ export function TripDetailView({ trip, itinerary, initialStays, initialWishlist,
       })
       return { ...prev, [key]: mode }
     })
+    // La duración real cacheada para ese tramo era del modo anterior — se
+    // invalida (no se borra) para que el tramo muestre el aproximado del
+    // modo nuevo hasta que llegue la ruta real fresca, en vez de arrastrar
+    // el real viejo (o caer al salto plano por defecto).
+    setSegmentDurations(prev => (key in prev && prev[key] === null) ? prev : { ...prev, [key]: null })
   }, [trip.id])
   const [items, setItems]                 = useState<PlaceMap>(() => buildMap(itinerary))
   const [tripCurrency, setTripCurrency]   = useState(trip.currency ?? 'EUR')
@@ -244,6 +271,8 @@ export function TripDetailView({ trip, itinerary, initialStays, initialWishlist,
             activeDayId={activeDayId}
             onActiveDayChange={setActiveDayId}
             segmentModes={segmentModes}
+            segmentDurations={segmentDurations}
+            onDurationsComputed={handleDurationsComputed}
           />
         )}
 
@@ -273,6 +302,8 @@ export function TripDetailView({ trip, itinerary, initialStays, initialWishlist,
                 onActiveDayChange={setActiveDayId}
                 segmentModes={segmentModes}
                 onSegmentModeChange={handleSegmentModeChange}
+                segmentDurations={segmentDurations}
+                onDurationsComputed={handleDurationsComputed}
               />
             )}
             {activeSection === 'before' && (
@@ -503,6 +534,12 @@ interface ItineraryTabProps {
    *  hechos aquí sin recargar la página. */
   segmentModes: Record<string, TravelMode>
   onSegmentModeChange: (fromId: string, toId: string, mode: TravelMode) => void
+  /** Duración real por tramo (Google Directions) — única fuente en
+   *  TripDetailView, compartida con MobileMapSection (antes cada uno tenía
+   *  su propia copia y el mismo tramo mostraba números distintos según la
+   *  pantalla). */
+  segmentDurations: Record<string, number | null>
+  onDurationsComputed: (durations: Record<string, number>) => void
 }
 
 // Conflictos de horario: paradas que suelen cerrar el día planificado (ámbar) o
@@ -555,9 +592,8 @@ function useClosedPlaces(tripId: string, itinerary: DayWithPlaces[], items: Plac
   return { closedPlaceIds, permanentlyClosedIds, closingByPlaceId }
 }
 
-function ItineraryTab({ trip, itinerary, items, setItems, onExpenseChange, accommodations, wishlistPlaces, onWishlistAdd, isLive, focusRequest, onPlaceFocus, flights, placesLimit, onNavigate, activeDayId, onActiveDayChange, segmentModes, onSegmentModeChange }: ItineraryTabProps) {
+function ItineraryTab({ trip, itinerary, items, setItems, onExpenseChange, accommodations, wishlistPlaces, onWishlistAdd, isLive, focusRequest, onPlaceFocus, flights, placesLimit, onNavigate, activeDayId, onActiveDayChange, segmentModes, onSegmentModeChange, segmentDurations, onDurationsComputed }: ItineraryTabProps) {
   const isDesktop = useIsDesktop()
-  const [segmentDurations, setSegmentDurations] = useState<Record<string, number | null>>({})
   const [segmentTransit,   setSegmentTransit]   = useState<Record<string, DirectionStep[]>>({})
   // Sincronización mapa → itinerario: al clicar un pin, se resalta su parada
   // en la lista y se hace scroll hasta ella.
@@ -566,18 +602,6 @@ function ItineraryTab({ trip, itinerary, items, setItems, onExpenseChange, accom
     if (!mapSelectedId) return
     document.getElementById(`place-${mapSelectedId}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
   }, [mapSelectedId])
-
-  // Al cambiar de modo, la duración real cacheada para ese tramo ya no vale —
-  // se limpia aquí (efecto local de UI) mientras el estado del modo en sí
-  // (única fuente, compartida con MobileMapSection) vive en TripDetailView.
-  const handleSegmentModeChange = useCallback((fromId: string, toId: string, mode: TravelMode) => {
-    setSegmentDurations(prev => ({ ...prev, [`${fromId}-${toId}`]: null }))
-    onSegmentModeChange(fromId, toId, mode)
-  }, [onSegmentModeChange])
-
-  const handleDurationsComputed = useCallback((durations: Record<string, number>) => {
-    setSegmentDurations(prev => ({ ...prev, ...durations }))
-  }, [])
 
   const handleTransitStepsComputed = useCallback((steps: Record<string, DirectionStep[]>) => {
     setSegmentTransit(prev => ({ ...prev, ...steps }))
@@ -649,7 +673,7 @@ function ItineraryTab({ trip, itinerary, items, setItems, onExpenseChange, accom
           segmentModes={segmentModes}
           segmentDurations={segmentDurations}
           segmentTransit={segmentTransit}
-          onSegmentModeChange={handleSegmentModeChange}
+          onSegmentModeChange={onSegmentModeChange}
           onPlaceFocus={onPlaceFocus}
           onExpenseChange={onExpenseChange}
           accommodations={accommodations}
@@ -681,7 +705,7 @@ function ItineraryTab({ trip, itinerary, items, setItems, onExpenseChange, accom
             onPlaceAdded={handlePlaceAdded}
             focusRequest={focusRequest}
             segmentModes={segmentModes}
-            onDurationsComputed={handleDurationsComputed}
+            onDurationsComputed={onDurationsComputed}
             onTransitStepsComputed={handleTransitStepsComputed}
             wishlistPlaces={wishlistPlaces}
             onWishlistAdd={onWishlistAdd}
@@ -716,9 +740,17 @@ interface MobileMapProps {
    *  recargar. De solo lectura en el mapa/sheet móvil (el picker vive en la
    *  lista); útil también para el cálculo de rutas reales del mapa. */
   segmentModes: Record<string, TravelMode>
+  /** Duración real por tramo (Google Directions) — única fuente en
+   *  TripDetailView, compartida con ItineraryTab (antes cada uno tenía su
+   *  propia copia: en móvil, ItineraryTab nunca la recibía porque su MapPanel
+   *  no se monta ahí, así que la lista mostraba siempre el aproximado
+   *  mientras el sheet del mapa sí tenía el real). El MapPanel de aquí
+   *  también alimenta este mismo Record. */
+  segmentDurations: Record<string, number | null>
+  onDurationsComputed: (durations: Record<string, number>) => void
 }
 
-function MobileMapSection({ trip, itinerary, items, wishlistPlaces, onWishlistAdd, onPlaceAdded, focusRequest, onPlaceFocus, flights, closedPlaceIds, permanentlyClosedIds, activeDayId, onActiveDayChange, segmentModes }: MobileMapProps & { focusRequest: { place: Place; key: number } | null; onPlaceFocus: (place: Place) => void }) {
+function MobileMapSection({ trip, itinerary, items, wishlistPlaces, onWishlistAdd, onPlaceAdded, focusRequest, onPlaceFocus, flights, closedPlaceIds, permanentlyClosedIds, activeDayId, onActiveDayChange, segmentModes, segmentDurations, onDurationsComputed }: MobileMapProps & { focusRequest: { place: Place; key: number } | null; onPlaceFocus: (place: Place) => void }) {
   const daysForMap = useMemo(
     () => itinerary.map(d => ({ ...d, places: items[d.id] ?? [] })),
     [itinerary, items],
@@ -734,21 +766,6 @@ function MobileMapSection({ trip, itinerary, items, wishlistPlaces, onWishlistAd
   // Y también mientras el overlay de búsqueda está abierto — menos chrome
   // flotante que relayoutear durante el resize del teclado nativo.
   const [searchOpen, setSearchOpen] = useState(false)
-  // Duraciones de trayecto que calcula el mapa → alimentan la hora estimada de
-  // llegada en la lista del día (antes usaba un salto por defecto).
-  const [durations, setDurations] = useState<Record<string, number>>({})
-  // CRÍTICO: identidad estable + bail-out si nada cambió. La versión inline
-  // (lambda nueva por render + objeto nuevo en cada setDurations) creaba un
-  // bucle infinito: rutas → setState → re-render → deps "nuevas" → rutas…
-  // que congelaba por completo el mapa en el móvil.
-  const handleDurationsComputed = useCallback((d: Record<string, number>) => {
-    setDurations(prev => {
-      for (const k in d) {
-        if (prev[k] !== d[k]) return { ...prev, ...d }
-      }
-      return prev // sin cambios → React no re-renderiza
-    })
-  }, [])
 
   return (
     <div className="md:hidden fixed inset-0 z-10 top-0">
@@ -760,7 +777,7 @@ function MobileMapSection({ trip, itinerary, items, wishlistPlaces, onWishlistAd
         onPlaceAdded={onPlaceAdded}
         focusRequest={focusRequest}
         segmentModes={segmentModes}
-        onDurationsComputed={handleDurationsComputed}
+        onDurationsComputed={onDurationsComputed}
         wishlistPlaces={wishlistPlaces}
         onWishlistAdd={onWishlistAdd}
         onPlacePanelOpenChange={setPlaceCardOpen}
@@ -774,7 +791,7 @@ function MobileMapSection({ trip, itinerary, items, wishlistPlaces, onWishlistAd
           days={daysForMap}
           flights={flights}
           onPlaceFocus={onPlaceFocus}
-          segmentDurations={durations}
+          segmentDurations={segmentDurations}
           segmentModes={segmentModes}
           tripDayEndMin={trip.day_end_min}
           tripDayStartMin={trip.day_start_min}

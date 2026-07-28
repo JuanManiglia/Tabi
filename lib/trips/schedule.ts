@@ -194,23 +194,45 @@ export function haversineKm(a: { lat: number; lng: number }, b: { lat: number; l
   return 2 * R * Math.asin(Math.sqrt(s))
 }
 
-// Velocidad media (km/h) y espera fija (min: transbordo, aparcar…) por modo.
-const MODE_SPEED_KMH: Record<TravelMode, number> = {
-  WALKING: 4.5, BICYCLING: 13, DRIVING: 30, TRANSIT: 14, TRANSIT_RAIL: 32,
+// Velocidad media (km/h) y espera fija (min: transbordo, aparcar…) por modo y
+// tramo de distancia — una velocidad fija por modo subestimaba mucho los
+// trayectos largos (p. ej. un expreso aeropuerto-ciudad a 55 km no va a la
+// misma velocidad media que un tren de cercanías de 3 paradas).
+type SpeedTier = { maxKm: number; speedKmh: number; waitMin: number }
+
+// Ordenados de menor a mayor distancia; el último tramo (maxKm: Infinity)
+// siempre aplica como resto. WALKING/BICYCLING no varían con la distancia.
+const MODE_SPEED_TIERS: Record<TravelMode, SpeedTier[]> = {
+  WALKING:      [{ maxKm: Infinity, speedKmh: 4.5, waitMin: 0 }],
+  BICYCLING:    [{ maxKm: Infinity, speedKmh: 13,  waitMin: 0 }],
+  DRIVING: [
+    { maxKm: 10,       speedKmh: 28, waitMin: 2 },
+    { maxKm: 40,       speedKmh: 50, waitMin: 3 },
+    { maxKm: Infinity, speedKmh: 80, waitMin: 5 },
+  ],
+  TRANSIT: [ // bus
+    { maxKm: 10,       speedKmh: 14, waitMin: 6 },
+    { maxKm: Infinity, speedKmh: 30, waitMin: 8 },
+  ],
+  TRANSIT_RAIL: [
+    { maxKm: 8,        speedKmh: 30, waitMin: 8 },
+    { maxKm: 25,       speedKmh: 45, waitMin: 8 },
+    { maxKm: Infinity, speedKmh: 75, waitMin: 10 },
+  ],
 }
-const MODE_WAIT_MIN: Record<TravelMode, number> = {
-  WALKING: 0, BICYCLING: 0, DRIVING: 2, TRANSIT: 6, TRANSIT_RAIL: 8,
-}
-// Las calles reales no son una línea recta — corrige la distancia haversine.
+// Las calles/vías reales no son una línea recta — corrige la distancia haversine.
 const DETOUR_FACTOR = 1.3
 
 /**
  * Minutos aproximados de trayecto para una distancia en línea recta (km) con
- * el modo dado: espera fija + (distancia × factor de rodeo ÷ velocidad media).
- * Redondeado, con un mínimo de 1 minuto.
+ * el modo dado: espera fija + (distancia × factor de rodeo ÷ velocidad media),
+ * eligiendo velocidad/espera según el tramo de distancia (un expreso de 55 km
+ * no es una prolongación lineal de un tren de cercanías de 3 km). Redondeado,
+ * con un mínimo de 1 minuto.
  */
 export function approxTravelMin(km: number, mode: TravelMode): number {
-  const min = MODE_WAIT_MIN[mode] + (km * DETOUR_FACTOR / MODE_SPEED_KMH[mode]) * 60
+  const tier = MODE_SPEED_TIERS[mode].find(t => km < t.maxKm) ?? MODE_SPEED_TIERS[mode][MODE_SPEED_TIERS[mode].length - 1]
+  const min = tier.waitMin + (km * DETOUR_FACTOR / tier.speedKmh) * 60
   return Math.max(1, Math.round(min))
 }
 
@@ -234,6 +256,30 @@ export function buildApproxDurations(
     if (from.lat == null || from.lng == null || to.lat == null || to.lng == null) continue
     const key = `${from.id}-${to.id}`
     out[key] = approxTravelMin(haversineKm({ lat: from.lat, lng: from.lng }, { lat: to.lat, lng: to.lng }), segmentModes[key] ?? 'WALKING')
+  }
+  return out
+}
+
+/**
+ * Fuente ÚNICA para mezclar aproximado + real — todo lo que muestra un tramo
+ * (el conector, las horas de llegada, el resumen del día, el sugeridor de
+ * saltos) debe leer de AQUÍ, nunca recomponer la mezcla por su cuenta; ese
+ * camino paralelo es justo lo que causaba que el conector mostrara un número
+ * distinto al de la cadena de llegadas para el MISMO tramo.
+ *
+ * `real[key] == null` (tramo recién invalidado por un cambio de modo, a la
+ * espera de que llegue la ruta fresca) NO pisa el aproximado — si pisara, un
+ * tramo pendiente caería al salto plano por defecto en vez de mostrar la
+ * mejor estimación disponible mientras tanto.
+ */
+export function mergeSegmentDurations(
+  approx: Record<string, number>,
+  real: Record<string, number | null>,
+): Record<string, number | null> {
+  const out: Record<string, number | null> = { ...approx }
+  for (const key in real) {
+    const v = real[key]
+    if (v != null) out[key] = v
   }
   return out
 }

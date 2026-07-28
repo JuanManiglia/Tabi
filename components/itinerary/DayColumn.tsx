@@ -11,7 +11,7 @@ import { type Flight, type TransportType, getTransportForDay } from '@/lib/trips
 import { type TravelMode, DAY_COLORS, gmapsDayUrl } from '@/lib/trips/routes'
 import { createPlace, estimateDurationsAI, type AdjustedDuration } from '@/app/actions/places'
 import { updateDayTitle, updateDayEndOverride, updateDayStartOverride } from '@/app/actions/trips'
-import { estimateArrivals, computeDaySummary, buildApproxDurations, fmtHM, parseHM, lateArrival } from '@/lib/trips/schedule'
+import { estimateArrivals, computeDaySummary, buildApproxDurations, mergeSegmentDurations, fmtHM, parseHM, lateArrival } from '@/lib/trips/schedule'
 import { suggestSkips, countSkipSuggestions } from '@/lib/trips/daySuggestor'
 import { PlaceItem } from './PlaceItem'
 import { AddPlaceInline } from './AddPlaceInline'
@@ -139,7 +139,7 @@ export function DayColumn({
   // (segmentDurations, de Google Directions) SIEMPRE pisa lo aproximado.
   const approxDurations = useMemo(() => buildApproxDurations(places, segmentModes), [places, segmentModes])
   const effectiveSegmentDurations = useMemo(
-    () => ({ ...approxDurations, ...segmentDurations }),
+    () => mergeSegmentDurations(approxDurations, segmentDurations),
     [approxDurations, segmentDurations],
   )
 
@@ -446,8 +446,8 @@ export function DayColumn({
                     {segKey && insertAfterId !== prevPlace.id && (
                       <SegmentConnector
                         mode={segmentModes[segKey] ?? 'WALKING'}
-                        durationMin={segmentDurations[segKey] ?? approxDurations[segKey] ?? null}
-                        isEstimate={segmentDurations[segKey] == null && approxDurations[segKey] != null}
+                        durationMin={effectiveSegmentDurations[segKey] ?? null}
+                        isEstimate={segmentDurations[segKey] == null && effectiveSegmentDurations[segKey] != null}
                         transitSteps={segmentTransit?.[segKey]}
                         onModeChange={mode => onSegmentModeChange(prevPlace.id, place.id, mode)}
                         note={place.segment_note}
