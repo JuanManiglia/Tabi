@@ -2,6 +2,7 @@
 import { revalidatePath } from 'next/cache'
 import { createClient } from '@/lib/supabase/server'
 import { type PlaceCategory } from '@/lib/trips/places'
+import { type TravelMode } from '@/lib/trips/routes'
 import { awardXp, reevaluateBadges } from '@/lib/gamification/server'
 import { getEffectiveSubscription } from '@/lib/subscriptions/server'
 import { placesPerTripFor } from '@/lib/subscriptions/tiers'
@@ -100,6 +101,22 @@ export async function updateSegmentNote(placeId: string, note: string, tripId: s
 export async function togglePlaceStarred(placeId: string, starred: boolean): Promise<void> {
   const supabase = await createClient()
   const { error } = await supabase.from('places').update({ starred }).eq('id', placeId)
+  if (error) throw error
+}
+
+/**
+ * Modo de trayecto persistente para el tramo que SALE de `fromPlaceId` (a
+ * pie / tren / bus / coche / bici) — sobrevive a recargas y se comparte con
+ * colaboradores, en vez de vivir solo en estado de cliente. `mode: null`
+ * vuelve al modo por defecto (a pie). Update optimista en el cliente.
+ */
+export async function updateSegmentMode(fromPlaceId: string, tripId: string, mode: TravelMode | null): Promise<void> {
+  const supabase = await createClient()
+  const { error } = await supabase
+    .from('places')
+    .update({ next_mode: mode })
+    .eq('id', fromPlaceId)
+    .eq('trip_id', tripId)
   if (error) throw error
 }
 

@@ -26,6 +26,7 @@ export type Database = {
           id: string
           lat: number | null
           lng: number | null
+          next_mode: string | null
           notes: string | null
           photo_url: string | null
           sort_order: number | null
@@ -46,6 +47,7 @@ export type Database = {
           id?: string
           lat?: number | null
           lng?: number | null
+          next_mode?: string | null
           notes?: string | null
           photo_url?: string | null
           sort_order?: number | null
@@ -66,6 +68,7 @@ export type Database = {
           id?: string
           lat?: number | null
           lng?: number | null
+          next_mode?: string | null
           notes?: string | null
           photo_url?: string | null
           sort_order?: number | null

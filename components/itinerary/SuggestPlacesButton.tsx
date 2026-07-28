@@ -192,6 +192,7 @@ export function SuggestPlacesButton({ tripId, dayId, dayNumber, tripTitle, desti
         split_count:     1,
         segment_note:    null,
         starred:         false,
+        next_mode:       null,
         sort_order:      maxSort + 1,
       })
       setAdded(prev => new Set(prev).add(idx))

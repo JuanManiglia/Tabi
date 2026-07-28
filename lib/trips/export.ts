@@ -16,6 +16,7 @@ export interface PlaceExport {
   segment_note: string | null
   sort_order: number
   starred: boolean
+  next_mode: string | null
 }
 
 export interface TripExportData {

@@ -639,7 +639,7 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
         photo_url:       selected.photoUrl,
         start_time: null, end_time: null, duration_min: null,
         cost: null, is_shared: false, split_count: 1, segment_note: null,
-        starred: false,
+        starred: false, next_mode: null,
         sort_order,
       })
       toast.success(`"${selected.name}" guardado en lista de deseos`)
@@ -682,7 +682,7 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
         notes: null, start_time: null, end_time: null,
         duration_min: null, cost: null,
         is_shared: false, split_count: 1, segment_note: null,
-        starred: false,
+        starred: false, next_mode: null,
         sort_order: maxSort + 1,
       })
       toast.success(`"${selected.name}" añadido al día ${days.findIndex(d => d.id === selectedDayId) + 1}`)

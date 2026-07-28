@@ -1,4 +1,5 @@
 import { Footprints, Bike, Bus, TrainFront, Car } from 'lucide-react'
+import { type DayWithPlaces } from './places'
 
 // TRANSIT = bus; TRANSIT_RAIL = metro/tren (ambos van a Google como 'transit'
 // pero con distinto filtro transit_mode). Ver app/actions/routes.ts.
@@ -16,6 +17,28 @@ export const TRAVEL_MODE_CONFIG = [
   { id: 'TRANSIT_RAIL' as TravelMode, icon: TrainFront, label: 'Tren / Metro', shortLabel: 'Tren'  },
   { id: 'DRIVING'      as TravelMode, icon: Car,        label: 'Coche',       shortLabel: 'Coche' },
 ]
+
+const VALID_TRAVEL_MODES = new Set<string>(TRAVEL_MODE_CONFIG.map(c => c.id))
+
+/**
+ * Reconstruye el mapa de modos por tramo (`${fromId}-${toId}` → modo)
+ * leyendo `next_mode` (persistido) de la parada de origen de cada tramo.
+ * Ignora valores no reconocidos (datos legacy antes de esta columna, o
+ * corrupción) — esos tramos simplemente caen al modo por defecto (a pie).
+ */
+export function deriveSegmentModes(days: DayWithPlaces[]): Record<string, TravelMode> {
+  const out: Record<string, TravelMode> = {}
+  for (const day of days) {
+    const places = day.places
+    for (let i = 0; i < places.length - 1; i++) {
+      const mode = places[i].next_mode
+      if (mode && VALID_TRAVEL_MODES.has(mode)) {
+        out[`${places[i].id}-${places[i + 1].id}`] = mode as TravelMode
+      }
+    }
+  }
+  return out
+}
 
 /**
  * Deep link that opens a day's route in the Google Maps app/web — free, no

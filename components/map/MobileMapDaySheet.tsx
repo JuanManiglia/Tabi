@@ -5,7 +5,7 @@ import { ChevronUp, ChevronDown, MapPin, StickyNote, Plane, TrainFront, Bus, Arr
 import { cn } from '@/lib/utils'
 import { type DayWithPlaces, type Place } from '@/lib/trips/places'
 import { type Flight, type TransportType, getTransportForDay } from '@/lib/trips/flights'
-import { DAY_COLORS } from '@/lib/trips/routes'
+import { DAY_COLORS, TRAVEL_MODE_CONFIG, type TravelMode } from '@/lib/trips/routes'
 import { CATEGORY_CONFIG } from '@/components/itinerary/categoryConfig'
 import { estimateArrivals, fmtHM, DEFAULT_TRAVEL_MIN } from '@/lib/trips/schedule'
 
@@ -23,6 +23,9 @@ interface Props {
   /** Duraciones de trayecto por tramo (`${fromId}-${toId}` → min) para estimar
    *  mejor la hora de llegada. Si falta, se usa un salto por defecto. */
   segmentDurations?: Record<string, number | null>
+  /** Modo de trayecto por tramo (`${fromId}-${toId}` → modo), hidratado de
+   *  next_mode — de solo lectura aquí, el picker vive en la lista del itinerario. */
+  segmentModes?: Record<string, TravelMode>
   /** Fin del día por defecto del viaje (min desde medianoche) — cada día puede anularlo. */
   tripDayEndMin?: number
 }
@@ -41,7 +44,7 @@ const TRANSPORT: Record<TransportType, { label: string; icon: React.ElementType;
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 
-export function MobileMapDaySheet({ days, flights = [], onPlaceFocus, bottomOffset = 80, segmentDurations = {}, tripDayEndMin = 1320 }: Props) {
+export function MobileMapDaySheet({ days, flights = [], onPlaceFocus, bottomOffset = 80, segmentDurations = {}, segmentModes = {}, tripDayEndMin = 1320 }: Props) {
   const firstId = useMemo(() => days.find(d => d.places.length > 0)?.id ?? days[0]?.id ?? '', [days])
   const [activeId, setActiveId] = useState(firstId)
   const [mode, setMode] = useState<'collapsed' | 'peek' | 'expanded'>('peek')
@@ -197,7 +200,10 @@ export function MobileMapDaySheet({ days, flights = [], onPlaceFocus, bottomOffs
         ) : (
           places.map((p, i) => {
             const next = places[i + 1]
-            const realSegMin = next ? segmentDurations[`${p.id}-${next.id}`] : null
+            const segKey = next ? `${p.id}-${next.id}` : null
+            const realSegMin = segKey ? segmentDurations[segKey] : null
+            const segMode = segKey ? segmentModes[segKey] : undefined
+            const ModeIcon = (segMode && TRAVEL_MODE_CONFIG.find(c => c.id === segMode)?.icon) || Footprints
             return (
               <Fragment key={p.id}>
                 <div className="border-b border-ink/[0.05] last:border-0">
@@ -212,10 +218,11 @@ export function MobileMapDaySheet({ days, flights = [], onPlaceFocus, bottomOffs
                   {p.segment_note && <NoteRow text={p.segment_note} />}
                 </div>
                 {/* Conector de trayecto — sutil, sin borde propio, alineado al
-                    contenido de la fila (mismo indent que NoteRow). */}
+                    contenido de la fila (mismo indent que NoteRow). Icono según
+                    el modo persistido (next_mode); a pie si no hay ninguno. */}
                 {next && (
                   <div className="flex items-center gap-1.5 pl-10 py-1.5 text-[11px] text-ink-faint">
-                    <Footprints size={11} className="flex-shrink-0" />
+                    <ModeIcon size={11} className="flex-shrink-0" />
                     <span className="tabular-nums">
                       {realSegMin == null && '~'}{fmtDur(realSegMin ?? DEFAULT_TRAVEL_MIN)}
                     </span>

@@ -26,6 +26,8 @@ export interface Place {
   sort_order: number
   /** ⭐ parada imprescindible — el sugeridor de saltos nunca la propone saltar. */
   starred: boolean
+  /** Modo de trayecto elegido para el tramo que SALE de esta parada (persistente). */
+  next_mode: string | null
 }
 
 export interface DayWithPlaces {
@@ -54,7 +56,7 @@ export async function getTripItinerary(tripId: string): Promise<DayWithPlaces[]>
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const { data: places, error: placesError } = await (supabase
     .from('places')
-    .select('id, trip_id, trip_day_id, title, category, notes, address, lat, lng, google_place_id, photo_url, start_time, end_time, duration_min, cost, is_shared, split_count, segment_note, sort_order, starred')
+    .select('id, trip_id, trip_day_id, title, category, notes, address, lat, lng, google_place_id, photo_url, start_time, end_time, duration_min, cost, is_shared, split_count, segment_note, sort_order, starred, next_mode')
     .eq('trip_id', tripId)
     .order('sort_order') as any) as { data: Place[] | null; error: { message: string } | null }
 

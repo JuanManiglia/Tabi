@@ -3,6 +3,7 @@ import Link from 'next/link'
 import { useState, useCallback, useMemo, useRef, useEffect } from 'react'
 import { useRealtimeItinerary } from '@/hooks/useRealtimeItinerary'
 import { AnimatePresence, motion } from 'framer-motion'
+import { toast } from 'sonner'
 import { Calendar, Users, FileText, BedDouble, Plane, Heart } from 'lucide-react'
 import { TripDetailHeader } from './TripDetailHeader'
 import { TripSidebar, TripBottomNav, TRIP_SECTIONS, type TripSection } from './TripSidebar'
@@ -25,8 +26,9 @@ import { ItineraryBoard, buildMap, type PlaceMap } from '@/components/itinerary/
 import { suggestionsByDay } from '@/lib/trips/suggestions'
 import { MapPanel } from '@/components/map/MapPanel'
 import { MobileMapDaySheet } from '@/components/map/MobileMapDaySheet'
-import { type TravelMode, DAY_COLORS } from '@/lib/trips/routes'
+import { type TravelMode, DAY_COLORS, deriveSegmentModes } from '@/lib/trips/routes'
 import { type DirectionStep } from '@/app/actions/routes'
+import { updateSegmentMode } from '@/app/actions/places'
 import { useIsDesktop } from '@/lib/hooks/useIsDesktop'
 import { CurrencyContext } from '@/lib/context/CurrencyContext'
 import { CollaboratorsSection } from './CollaboratorsSection'
@@ -438,7 +440,9 @@ function useClosedPlaces(tripId: string, itinerary: DayWithPlaces[], items: Plac
 
 function ItineraryTab({ trip, itinerary, items, setItems, onExpenseChange, accommodations, wishlistPlaces, onWishlistAdd, isLive, focusRequest, onPlaceFocus, flights, placesLimit, onNavigate }: ItineraryTabProps) {
   const isDesktop = useIsDesktop()
-  const [segmentModes,     setSegmentModes]     = useState<Record<string, TravelMode>>({})
+  // Hidratado UNA vez desde next_mode (persistido) de cada parada de origen —
+  // igual que `items` se hidrata de `itinerary` con buildMap().
+  const [segmentModes,     setSegmentModes]     = useState<Record<string, TravelMode>>(() => deriveSegmentModes(itinerary))
   const [segmentDurations, setSegmentDurations] = useState<Record<string, number | null>>({})
   const [segmentTransit,   setSegmentTransit]   = useState<Record<string, DirectionStep[]>>({})
   // Sincronización mapa → itinerario: al clicar un pin, se resalta su parada
@@ -450,9 +454,18 @@ function ItineraryTab({ trip, itinerary, items, setItems, onExpenseChange, accom
   }, [mapSelectedId])
 
   const handleSegmentModeChange = useCallback((fromId: string, toId: string, mode: TravelMode) => {
-    setSegmentModes(prev => ({ ...prev, [`${fromId}-${toId}`]: mode }))
-    setSegmentDurations(prev => ({ ...prev, [`${fromId}-${toId}`]: null }))
-  }, [])
+    const key = `${fromId}-${toId}`
+    const prevMode = segmentModes[key]
+    setSegmentModes(prev => ({ ...prev, [key]: mode }))
+    setSegmentDurations(prev => ({ ...prev, [key]: null }))
+    updateSegmentMode(fromId, trip.id, mode).catch(() => {
+      setSegmentModes(prev => {
+        if (prevMode == null) { const { [key]: _omit, ...rest } = prev; return rest }
+        return { ...prev, [key]: prevMode }
+      })
+      toast.error('No se pudo guardar el modo de trayecto')
+    })
+  }, [segmentModes, trip.id])
 
   const handleDurationsComputed = useCallback((durations: Record<string, number>) => {
     setSegmentDurations(prev => ({ ...prev, ...durations }))
@@ -587,16 +600,19 @@ interface MobileMapProps {
   permanentlyClosedIds?: Set<string>
 }
 
-// Identidad ESTABLE entre renders: si esto se recrea en cada render, entra en
-// las deps del efecto de rutas de cada DayRouteLayer y las recalcula en bucle.
-const MOBILE_SEGMENT_MODES: Record<string, TravelMode> = {}
-
 function MobileMapSection({ trip, itinerary, items, wishlistPlaces, onWishlistAdd, onPlaceAdded, focusRequest, onPlaceFocus, flights, closedPlaceIds, permanentlyClosedIds }: MobileMapProps & { focusRequest: { place: Place; key: number } | null; onPlaceFocus: (place: Place) => void }) {
   const daysForMap = useMemo(
     () => itinerary.map(d => ({ ...d, places: items[d.id] ?? [] })),
     [itinerary, items],
   )
   const allPlaces = useMemo(() => daysForMap.flatMap(d => d.places), [daysForMap])
+  // Hidratado UNA vez desde next_mode — de solo lectura aquí (no hay picker
+  // de modo en el mapa/sheet móvil, solo en la lista de ItineraryBoard).
+  // useState (no useMemo) a propósito: misma identidad ESTABLE entre renders
+  // que antes daba el objeto {} constante — si esto se recrea en cada render
+  // vuelve a entrar en las deps del efecto de rutas de DayRouteLayer y las
+  // recalcula en bucle (ver el bucle infinito ya arreglado en el mapa móvil).
+  const [segmentModes] = useState<Record<string, TravelMode>>(() => deriveSegmentModes(itinerary))
   const defaultCenter = useMemo(() => {
     const dest = trip.destinations.find(d => d.lat && d.lng)
     return dest ? { lat: dest.lat!, lng: dest.lng! } : undefined
@@ -632,7 +648,7 @@ function MobileMapSection({ trip, itinerary, items, wishlistPlaces, onWishlistAd
         defaultCenter={defaultCenter}
         onPlaceAdded={onPlaceAdded}
         focusRequest={focusRequest}
-        segmentModes={MOBILE_SEGMENT_MODES}
+        segmentModes={segmentModes}
         onDurationsComputed={handleDurationsComputed}
         wishlistPlaces={wishlistPlaces}
         onWishlistAdd={onWishlistAdd}
@@ -641,7 +657,7 @@ function MobileMapSection({ trip, itinerary, items, wishlistPlaces, onWishlistAd
         closedPlaceIds={closedPlaceIds}
         permanentlyClosedIds={permanentlyClosedIds}
       />
-      {!placeCardOpen && !searchOpen && <MobileMapDaySheet days={daysForMap} flights={flights} onPlaceFocus={onPlaceFocus} segmentDurations={durations} tripDayEndMin={trip.day_end_min} />}
+      {!placeCardOpen && !searchOpen && <MobileMapDaySheet days={daysForMap} flights={flights} onPlaceFocus={onPlaceFocus} segmentDurations={durations} segmentModes={segmentModes} tripDayEndMin={trip.day_end_min} />}
     </div>
   )
 }
