@@ -193,6 +193,39 @@ export function TripDetailView({ trip, itinerary, initialStays, initialWishlist,
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [trip.id])
 
+  // Self-heal: paradas sin duration_min todavía (default de categoría hasta
+  // ahora invisible en la cadena de horas). Mismo guard de 2h — primero mira
+  // la caché compartida place_dwell (gratis), solo gasta IA en lo que falte.
+  // El botón manual de "Ajustar duraciones con IA" (W4) sigue existiendo,
+  // ahora casi siempre no-op porque esto ya corrió al abrir el viaje.
+  useEffect(() => {
+    const missing = itinerary.some(d => d.places.some(p => p.duration_min == null))
+    if (!missing) return
+    const guardKey = `tabi:dwellfix:${trip.id}`
+    try {
+      const last = Number(window.localStorage.getItem(guardKey) ?? 0)
+      if (Date.now() - last < 2 * 60 * 60 * 1000) return
+      window.localStorage.setItem(guardKey, String(Date.now()))
+    } catch { /* storage unavailable — still attempt the fix */ }
+
+    import('@/app/actions/places').then(({ estimateDurationsAI }) =>
+      estimateDurationsAI(trip.id)
+    ).then(({ updated }) => {
+      if (!updated.length) return
+      setItems(prev => {
+        const next: PlaceMap = {}
+        for (const [dayId, arr] of Object.entries(prev)) {
+          next[dayId] = arr.map(p => {
+            const u = updated.find(x => x.id === p.id)
+            return u ? { ...p, duration_min: u.duration_min, duration_source: 'ai' } : p
+          })
+        }
+        return next
+      })
+    }).catch(() => { /* best-effort */ })
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [trip.id])
+
   const handlePlaceFocus = useCallback((place: Place) => {
     if (!place.lat || !place.lng) return
     setFocusRequest({ place, key: ++focusKeyRef.current })

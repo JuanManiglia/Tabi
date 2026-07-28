@@ -80,6 +80,14 @@ export function WishlistSection({ tripId, initialWishlist, itinerary, onAssigned
         : `Día ${day?.day_number}`
       onAssignedToDay({ ...place, trip_day_id: dayId }, dayId)
       toast.success(`"${place.title}" añadido al ${dayLabel}`)
+      // Imputación de estancia en segundo plano — sin await, la sincronización
+      // en vivo (useRealtimeItinerary) parchea duration_min/source cuando
+      // termine, no hace falta un callback dedicado aquí.
+      if (place.duration_min == null) {
+        import('@/app/actions/places').then(({ estimateDurationForPlace }) =>
+          estimateDurationForPlace(place.id, tripId)
+        ).catch(() => { /* best-effort */ })
+      }
     } catch {
       toast.error('No se pudo asignar')
       setWishlist(prev => [...prev, place])

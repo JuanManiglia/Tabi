@@ -481,6 +481,11 @@ export function DayColumn({
                               photo_url: p.photoUrl ?? null,
                               sort_order: p.sort_order,
                             })
+                            // Imputación de estancia en segundo plano ("agregar aquí")
+                            // — la sincronización en vivo parchea al terminar.
+                            import('@/app/actions/places').then(({ estimateDurationForPlace }) =>
+                              estimateDurationForPlace(p.id, tripId)
+                            ).catch(() => { /* best-effort */ })
                           }}
                           onCancel={() => setInsertAfterId(null)}
                         />
@@ -552,17 +557,24 @@ export function DayColumn({
               destination={destination}
               biasLat={lastPlace?.lat}
               biasLng={lastPlace?.lng}
-              onAdded={place => onPlaceAdded(day.id, {
-                id: place.id, trip_id: tripId, trip_day_id: day.id,
-                title: place.title, category: place.category as PlaceCategory,
-                notes: null, address: place.address ?? null, start_time: null, end_time: null,
-                duration_min: null, duration_source: null, cost: null, is_shared: false, split_count: 1,
-                segment_note: null, starred: false, next_mode: null,
-                lat: place.lat ?? null, lng: place.lng ?? null,
-                google_place_id: place.googlePlaceId ?? null,
-                photo_url: place.photoUrl ?? null,
-                sort_order: place.sort_order,
-              })}
+              onAdded={place => {
+                onPlaceAdded(day.id, {
+                  id: place.id, trip_id: tripId, trip_day_id: day.id,
+                  title: place.title, category: place.category as PlaceCategory,
+                  notes: null, address: place.address ?? null, start_time: null, end_time: null,
+                  duration_min: null, duration_source: null, cost: null, is_shared: false, split_count: 1,
+                  segment_note: null, starred: false, next_mode: null,
+                  lat: place.lat ?? null, lng: place.lng ?? null,
+                  google_place_id: place.googlePlaceId ?? null,
+                  photo_url: place.photoUrl ?? null,
+                  sort_order: place.sort_order,
+                })
+                // Imputación de estancia en segundo plano ("agregar aquí")
+                // — la sincronización en vivo parchea al terminar.
+                import('@/app/actions/places').then(({ estimateDurationForPlace }) =>
+                  estimateDurationForPlace(place.id, tripId)
+                ).catch(() => { /* best-effort */ })
+              }}
             />
             {foodAnchor && (
               <button

@@ -10,7 +10,7 @@ import { geocodePlace } from '@/lib/maps/geocode'
 import { fetchPlacePhotoUrl } from '@/lib/maps/placePhoto'
 import { maybePublishTemplate } from './templates'
 import { generateDurationEstimates } from './ai'
-import { placesNeedingDuration } from '@/lib/trips/aiDurations'
+import { placesNeedingDuration, splitDwellCacheHits } from '@/lib/trips/aiDurations'
 
 export async function createPlace(payload: {
   tripId: string
@@ -144,8 +144,38 @@ export async function updatePlaceDuration(placeId: string, tripId: string, minut
  * está NULL — nunca pisa una duración puesta a mano. Sin `dayId` corre sobre
  * todo el viaje (paradas ya asignadas a un día; la lista de deseos no tiene
  * cronograma, así que no aplica). Cuota vía generateDurationEstimates.
+ *
+ * Antes de gastar IA, consulta place_dwell (caché compartida entre viajes,
+ * ver migración 032) por google_place_id — un lugar que YA imputó otro
+ * viaje/usuario se copia gratis. Escribe siempre duration_source='ai' (nunca
+ * 'manual', eso solo lo pone updatePlaceDuration).
  */
 export type AdjustedDuration = { id: string; duration_min: number }
+
+/** Lee place_dwell para los google_place_id dados — falla suave (mapa vacío,
+ *  todo a IA) si la tabla todavía no existe (pre-migración 032). */
+async function dwellCacheLookup(sb: any, googlePlaceIds: string[]): Promise<Map<string, number>> {
+  const cache = new Map<string, number>()
+  if (!googlePlaceIds.length) return cache
+  try {
+    const { data } = await sb.from('place_dwell').select('place_id, minutes').in('place_id', googlePlaceIds)
+    for (const row of (data ?? []) as Array<{ place_id: string; minutes: number }>) cache.set(row.place_id, row.minutes)
+  } catch { /* tabla ausente — todo a IA */ }
+  return cache
+}
+
+/** Escribe duration_min+source='ai' y, si viene de un google_place_id nuevo
+ *  (no de un hit de caché ya existente), alimenta place_dwell — best-effort,
+ *  no bloquea la escritura principal si la tabla aún no existe. */
+async function applyAiDuration(sb: any, placeId: string, googlePlaceIdToCache: string | null, minutes: number): Promise<boolean> {
+  const { error } = await sb.from('places').update({ duration_min: minutes, duration_source: 'ai' }).eq('id', placeId)
+  if (error) return false
+  if (googlePlaceIdToCache) {
+    try { await sb.from('place_dwell').upsert({ place_id: googlePlaceIdToCache, minutes, fetched_at: new Date().toISOString() }) }
+    catch { /* caché compartida best-effort */ }
+  }
+  return true
+}
 
 export async function estimateDurationsAI(tripId: string, dayId?: string): Promise<{ adjusted: number; updated: AdjustedDuration[] }> {
   const supabase = await createClient()
@@ -154,7 +184,7 @@ export async function estimateDurationsAI(tripId: string, dayId?: string): Promi
 
   const base = supabase
     .from('places')
-    .select('id, title, category, address, duration_min')
+    .select('id, title, category, address, duration_min, google_place_id')
     .eq('trip_id', tripId)
     .is('duration_min', null)
   const { data, error } = dayId
@@ -163,21 +193,79 @@ export async function estimateDurationsAI(tripId: string, dayId?: string): Promi
   if (error || !data?.length) return { adjusted: 0, updated: [] }
 
   const candidates = placesNeedingDuration(data)
-    .map(p => ({ id: p.id, title: p.title, category: (p.category ?? 'custom') as PlaceCategory, address: p.address }))
   if (!candidates.length) return { adjusted: 0, updated: [] }
 
-  const estimates = await generateDurationEstimates(candidates)
-  const entries = Object.entries(estimates)
-  if (!entries.length) return { adjusted: 0, updated: [] }
+  const sb = supabase as any
+  const placeIds = Array.from(new Set(candidates.map(c => c.google_place_id).filter((id): id is string => !!id)))
+  const cache = await dwellCacheLookup(sb, placeIds)
+  const { hits, misses } = splitDwellCacheHits(candidates, cache)
 
-  const results = await Promise.all(entries.map(async ([id, duration_min]) => {
-    const { error: updErr } = await supabase.from('places').update({ duration_min }).eq('id', id)
-    return updErr ? null : { id, duration_min }
-  }))
+  const results: (AdjustedDuration | null)[] = []
+
+  // 1) Hits de caché: ya en place_dwell, sin gastar IA — no hace falta re-upsert.
+  if (hits.length) {
+    const hitResults = await Promise.all(hits.map(async h => {
+      const ok = await applyAiDuration(sb, h.id, null, h.duration_min)
+      return ok ? { id: h.id, duration_min: h.duration_min } : null
+    }))
+    results.push(...hitResults)
+  }
+
+  // 2) Misses → Haiku (lo existente), luego alimenta la caché compartida.
+  if (misses.length) {
+    const missCandidates = misses.map(p => ({ id: p.id, title: p.title, category: (p.category ?? 'custom') as PlaceCategory, address: p.address }))
+    const estimates = await generateDurationEstimates(missCandidates)
+    const missResults = await Promise.all(Object.entries(estimates).map(async ([id, duration_min]) => {
+      const src = misses.find(m => m.id === id)
+      const ok = await applyAiDuration(sb, id, src?.google_place_id ?? null, duration_min)
+      return ok ? { id, duration_min } : null
+    }))
+    results.push(...missResults)
+  }
+
   const updated = results.filter((r): r is AdjustedDuration => r !== null)
-
   if (updated.length > 0) revalidatePath(`/trips/${tripId}`)
   return { adjusted: updated.length, updated }
+}
+
+/**
+ * Imputación de estancia para UNA parada recién añadida al itinerario (mapa,
+ * búsqueda, wishlist→día, "agregar aquí") — mismo camino caché→IA que
+ * estimateDurationsAI pero acotado a un solo lugar, en segundo plano, para no
+ * lanzar un barrido del día entero cada vez que se añade un sitio.
+ */
+export async function estimateDurationForPlace(placeId: string, tripId: string): Promise<AdjustedDuration | null> {
+  const supabase = await createClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) return null
+
+  const { data: place } = await supabase
+    .from('places')
+    .select('id, title, category, address, duration_min, google_place_id')
+    .eq('id', placeId)
+    .eq('trip_id', tripId)
+    .maybeSingle()
+  if (!place || place.duration_min != null) return null // ya tiene valor (manual u otra imputación) — intocable
+
+  const sb = supabase as any
+  if (place.google_place_id) {
+    const cache = await dwellCacheLookup(sb, [place.google_place_id])
+    const cached = cache.get(place.google_place_id)
+    if (cached != null) {
+      const ok = await applyAiDuration(sb, placeId, null, cached)
+      if (ok) { revalidatePath(`/trips/${tripId}`); return { id: placeId, duration_min: cached } }
+    }
+  }
+
+  const estimates = await generateDurationEstimates([
+    { id: place.id, title: place.title, category: (place.category ?? 'custom') as PlaceCategory, address: place.address },
+  ])
+  const duration_min = estimates[place.id]
+  if (duration_min == null) return null
+  const ok = await applyAiDuration(sb, placeId, place.google_place_id, duration_min)
+  if (!ok) return null
+  revalidatePath(`/trips/${tripId}`)
+  return { id: placeId, duration_min }
 }
 
 export async function updatePlaceNotes(placeId: string, notes: string, tripId: string): Promise<void> {

@@ -746,6 +746,11 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
       })
       toast.success(`"${selected.name}" añadido al día ${days.findIndex(d => d.id === selectedDayId) + 1}`)
       setSelected(null)
+      // Imputación de estancia en segundo plano (mapa/búsqueda) — sin await,
+      // la sincronización en vivo parchea duration_min/source al terminar.
+      import('@/app/actions/places').then(({ estimateDurationForPlace }) =>
+        estimateDurationForPlace(id, tripId)
+      ).catch(() => { /* best-effort */ })
     } catch {
       toast.error('No se pudo añadir el lugar')
     } finally {
