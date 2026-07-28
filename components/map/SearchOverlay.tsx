@@ -175,8 +175,29 @@ interface OverlayProps {
  */
 export function SearchOverlay({ open, onClose, onSelect }: OverlayProps) {
   const { value, suggestions, loading, selectingId, onChange, selectSuggestion, reset } = usePlaceSearch(onSelect)
+  const inputRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => { if (open) reset() }, [open, reset])
+
+  // Foco diferido (mitigación congelado en móvil): con la APK aún compilada
+  // con Keyboard.resize:'native' (hasta recompilar con W5), enfocar el input
+  // AL INSTANTE de montar el overlay dispara el teclado nativo justo cuando
+  // el mapa todavía está en el árbol de layout, y el resize del WebView lo
+  // relayoutea entero. Dando dos frames + ~300ms de margen antes de enfocar,
+  // el mapa ya está fuera del layout (display:none, ver MapPanel) y el
+  // overlay ya está pintado cuando el teclado empieza a animar. Si el
+  // usuario toca el input antes, el foco nativo del navegador funciona igual.
+  useEffect(() => {
+    if (!open) return
+    let raf2 = 0
+    let timeoutId = 0
+    const raf1 = requestAnimationFrame(() => {
+      raf2 = requestAnimationFrame(() => {
+        timeoutId = window.setTimeout(() => { inputRef.current?.focus() }, 300)
+      })
+    })
+    return () => { cancelAnimationFrame(raf1); cancelAnimationFrame(raf2); clearTimeout(timeoutId) }
+  }, [open])
 
   useEffect(() => {
     if (!open) return
@@ -209,7 +230,7 @@ export function SearchOverlay({ open, onClose, onSelect }: OverlayProps) {
         <div className="relative flex-1">
           <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-ink-faint pointer-events-none" />
           <input
-            autoFocus
+            ref={inputRef}
             type="text"
             value={value}
             onChange={e => onChange(e.target.value)}

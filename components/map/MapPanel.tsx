@@ -92,6 +92,10 @@ interface Props {
   /** Notifies when the rich place panel opens/closes, so the mobile day sheet
    *  can hide and not cover the card's actions. */
   onPlacePanelOpenChange?: (open: boolean) => void
+  /** Notifies when el overlay de búsqueda (móvil) abre/cierra, para que el
+   *  padre también oculte el day sheet — chrome flotante de menos durante el
+   *  resize del teclado nativo (mitigación congelado, ver W1). */
+  onSearchOpenChange?: (open: boolean) => void
   /** Al clicar un pin del itinerario, notifica su id para resaltar y hacer
    *  scroll a esa parada en la lista (sincronización mapa → itinerario). */
   onItinerarySelect?: (placeId: string | null) => void
@@ -139,7 +143,7 @@ function todayHoursFrom(oh: { weekdayDescriptions?: string[] } | null | undefine
   return wd[idx]?.replace(/^[^:]+:\s*/, '') ?? null
 }
 
-function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focusRequest, segmentModes, onDurationsComputed, onTransitStepsComputed, wishlistPlaces, onWishlistAdd, onPlacePanelOpenChange, onItinerarySelect, closedPlaceIds, permanentlyClosedIds }: Props) {
+function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focusRequest, segmentModes, onDurationsComputed, onTransitStepsComputed, wishlistPlaces, onWishlistAdd, onPlacePanelOpenChange, onSearchOpenChange, onItinerarySelect, closedPlaceIds, permanentlyClosedIds }: Props) {
   const [selected, setSelected]           = useState<SelectedPlace | null>(null)
   const [galleryIdx, setGalleryIdx]       = useState(0)
   // Wanderlog-style place-card actions (only for saved places)
@@ -297,6 +301,7 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
       .finally(() => setReviewsLoading(false))
   }, [detailTab, reviews, selected?.googlePlaceId])
   useEffect(() => { onPlacePanelOpenChange?.(!!selected) }, [selected, onPlacePanelOpenChange])
+  useEffect(() => { onSearchOpenChange?.(searchOpen) }, [searchOpen, onSearchOpenChange])
   const map            = useMap()
   const placesLib      = useMapsLibrary('places')
   const hasFitBounds   = useRef(false)
@@ -306,6 +311,20 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
     map.panTo(userLocation)
     map.setZoom(Math.max(map.getZoom() ?? 14, 15))
   }, [map, userLocation])
+
+  // Al cerrar el overlay de búsqueda, el mapa vuelve de display:none — un
+  // contenedor con tamaño 0 mientras estuvo oculto puede dejar tiles grises
+  // hasta que se avisa a Google Maps del cambio de tamaño (patrón estándar:
+  // disparar 'resize' y reafirmar el centro, que el propio resize puede desplazar).
+  const wasSearchOpenRef = useRef(false)
+  useEffect(() => {
+    if (wasSearchOpenRef.current && !searchOpen && map) {
+      const center = map.getCenter()
+      google.maps.event.trigger(map, 'resize')
+      if (center) map.setCenter(center)
+    }
+    wasSearchOpenRef.current = searchOpen
+  }, [searchOpen, map])
 
   // Stable callbacks so child components don't see a fresh function reference on every
   // render — DirectionsPanel's useEffect depends on `onRouteComputed`, and an unstable
@@ -703,6 +722,14 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
         onSelect={setSelected}
       />
 
+      {/* Mitigación congelado (móvil, APK con Keyboard.resize:'native' hasta
+          recompilar): con el overlay de búsqueda abierto, TODO este chrome
+          (mapa + paneles flotantes) pasa a display:none — a diferencia de
+          visibility:hidden, esto lo saca del layout, así el resize del
+          WebView al abrir el teclado no tiene que relayoutear el mapa (hasta
+          17 DayRouteLayer con polilíneas) ni el resto. El <Map> de vis.gl NO
+          se desmonta (solo su wrapper), para no perder su estado/instancia. */}
+      <div style={{ display: searchOpen ? 'none' : undefined }}>
       {/* POI loading pill */}
       <AnimatePresence>
         {loadingPoi && (
@@ -735,7 +762,7 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
         streetViewControl={false}
         fullscreenControl={false}
         className="w-full h-full"
-        style={{ width: '100%', height: '100%', visibility: searchOpen ? 'hidden' : 'visible' }}
+        style={{ width: '100%', height: '100%' }}
         onClick={handleMapClick}
       >
         {days.map((day, i) => (
@@ -1372,6 +1399,7 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
           </motion.div>
         )}
       </AnimatePresence>
+      </div>
 
     </div>
   )

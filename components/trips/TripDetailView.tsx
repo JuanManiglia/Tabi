@@ -600,6 +600,9 @@ function MobileMapSection({ trip, itinerary, items, wishlistPlaces, onWishlistAd
 
   // Hide the day sheet while a place card is open so it doesn't cover the card's actions.
   const [placeCardOpen, setPlaceCardOpen] = useState(false)
+  // Y también mientras el overlay de búsqueda está abierto — menos chrome
+  // flotante que relayoutear durante el resize del teclado nativo.
+  const [searchOpen, setSearchOpen] = useState(false)
   // Duraciones de trayecto que calcula el mapa → alimentan la hora estimada de
   // llegada en la lista del día (antes usaba un salto por defecto).
   const [durations, setDurations] = useState<Record<string, number>>({})
@@ -618,10 +621,11 @@ function MobileMapSection({ trip, itinerary, items, wishlistPlaces, onWishlistAd
         wishlistPlaces={wishlistPlaces}
         onWishlistAdd={onWishlistAdd}
         onPlacePanelOpenChange={setPlaceCardOpen}
+        onSearchOpenChange={setSearchOpen}
         closedPlaceIds={closedPlaceIds}
         permanentlyClosedIds={permanentlyClosedIds}
       />
-      {!placeCardOpen && <MobileMapDaySheet days={daysForMap} flights={flights} onPlaceFocus={onPlaceFocus} segmentDurations={durations} tripDayEndMin={trip.day_end_min} />}
+      {!placeCardOpen && !searchOpen && <MobileMapDaySheet days={daysForMap} flights={flights} onPlaceFocus={onPlaceFocus} segmentDurations={durations} tripDayEndMin={trip.day_end_min} />}
     </div>
   )
 }
