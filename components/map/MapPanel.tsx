@@ -25,9 +25,18 @@ import { PhotoSpotCard } from './PhotoSpotCard'
 import { AddPhotoSpotModal } from './AddPhotoSpotModal'
 import { NearbyFoodSheet } from './NearbyFoodSheet'
 import { SearchOverlay, DesktopSearchBar } from './SearchOverlay'
+import { PEEK_RATIO } from './MobileMapDaySheet'
 import { type PhotoSpot } from '@/app/actions/photoSpots'
 
 const API_KEY = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY!
+
+// Móvil: la ficha/detalle de un lugar (y el botón de acercar) empujan el
+// mapa este % de la altura de pantalla hacia arriba, mismo patrón en los
+// tres sitios que centran/pantean a un lugar (antes 0.26 en uno de ellos,
+// 0.22 en otro — unificado a un solo valor para que el pin siempre caiga en
+// el mismo sitio pase lo que pase por dónde se seleccionó).
+const MOBILE_PAN_NUDGE_VH = 0.22
+const isMobileViewport = () => typeof window !== 'undefined' && window.matchMedia('(max-width: 767px)').matches
 
 // Cache enriched Place Details (rating / hours / gallery) per Google place id so
 // re-opening a card does not re-bill Place Details + Photos. 7-day TTL keeps
@@ -356,6 +365,10 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
     setSelectedItineraryId(place.id)
     onItinerarySelect?.(place.id)
     setGuide(''); setGuideTopic(null) // limpia la guía IA del lugar anterior
+    // Solo el pan inicial (sin nudge): setSelected() de abajo siempre dispara
+    // el useEffect de `selected`, que hace su propio panTo+zoom+nudge — si
+    // este panBy también nudgeara, el pin quedaría con doble desplazamiento
+    // (y se va fuera de pantalla). Una sola fuente de verdad para el nudge.
     if (map && place.lat != null && place.lng != null) map.panTo({ lat: place.lat, lng: place.lng })
     setSelected({
       googlePlaceId: place.google_place_id ?? `saved-${place.id}`,
@@ -445,7 +458,15 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
     }
     const bounds = new google.maps.LatLngBounds()
     withCoords.forEach(p => bounds.extend({ lat: p.lat!, lng: p.lng! }))
-    map.fitBounds(bounds, 60)
+    // Móvil: el day sheet en modo peek cubre ~PEEK_RATIO de la pantalla —
+    // padding inferior extra para que el fitBounds inicial no deje pines
+    // tapados detrás del sheet.
+    if (isMobileViewport()) {
+      const bottom = 60 + Math.round(window.innerHeight * PEEK_RATIO)
+      map.fitBounds(bounds, { top: 60, right: 60, bottom, left: 60 })
+    } else {
+      map.fitBounds(bounds, 60)
+    }
   }, [map, places])
 
   // Pan to place clicked in itinerary — focusRequest always has a new key, so same place re-triggers
@@ -459,11 +480,11 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
     if (selected && map) {
       map.panTo({ lat: selected.lat, lng: selected.lng })
       map.setZoom(15)
-      // On mobile the detail sheet covers the lower ~60% of the screen, so nudge
-      // the pin up into the visible top band (positive y pans the center south,
-      // which moves the marker upward on screen).
-      if (typeof window !== 'undefined' && window.matchMedia('(max-width: 767px)').matches) {
-        const dy = Math.round(window.innerHeight * 0.26)
+      // On mobile the detail sheet covers part of the screen, so nudge the pin
+      // up into the visible top band (positive y pans the center south, which
+      // moves the marker upward on screen).
+      if (isMobileViewport()) {
+        const dy = Math.round(window.innerHeight * MOBILE_PAN_NUDGE_VH)
         window.setTimeout(() => map.panBy(0, dy), 90)
       }
     }
@@ -938,8 +959,8 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
                     // En móvil el panel tapa la mitad inferior: sube el lugar a la
                     // zona visible del mapa (por encima del panel). setCenter es
                     // instantáneo, así que panBy parte del centro ya fijado.
-                    if (typeof window !== 'undefined' && window.matchMedia('(max-width: 767px)').matches) {
-                      map.panBy(0, Math.round(window.innerHeight * 0.22))
+                    if (isMobileViewport()) {
+                      map.panBy(0, Math.round(window.innerHeight * MOBILE_PAN_NUDGE_VH))
                     }
                   }}
                   className="w-9 h-9 flex items-center justify-center rounded-full text-ink-muted active:bg-ink/[0.05] transition-colors"

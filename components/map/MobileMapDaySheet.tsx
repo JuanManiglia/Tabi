@@ -27,7 +27,9 @@ interface Props {
   tripDayEndMin?: number
 }
 
-const PEEK_RATIO     = 0.46
+// Exportado: MapPanel usa la misma cifra para dar margen extra al fitBounds
+// inicial en móvil, así los pines no quedan detrás del sheet en modo peek.
+export const PEEK_RATIO = 0.46
 const EXPANDED_RATIO = 0.86
 const EASE_OUT       = [0.23, 1, 0.32, 1] as const
 
