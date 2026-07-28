@@ -76,7 +76,14 @@ const config: CapacitorConfig = {
       overlaysWebView: true,
     },
     Keyboard: {
-      resize: 'native',
+      // 'native' redimensionaba todo el WebView al abrir el teclado — con el
+      // mapa fullscreen detrás (hasta 17 DayRouteLayer con polilíneas) el
+      // repintado se atascaba (congelado del buscador, ver W1). 'body' es
+      // menos agresivo: solo desplaza el <body>, no relayoutea todo el árbol.
+      // Si al probar la próxima APK el jank persiste, pasar a 'none' y añadir
+      // scrollIntoView() al enfocar los inputs de la parte baja que queden
+      // tapados por el teclado (notas, formularios).
+      resize: 'body',
       resizeOnFullScreen: true,
     },
     LocalNotifications: {
