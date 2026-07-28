@@ -30,6 +30,7 @@ export type Database = {
           photo_url: string | null
           sort_order: number | null
           start_time: string | null
+          starred: boolean
           title: string
           trip_day_id: string | null
           trip_id: string
@@ -49,6 +50,7 @@ export type Database = {
           photo_url?: string | null
           sort_order?: number | null
           start_time?: string | null
+          starred?: boolean
           title: string
           trip_day_id?: string | null
           trip_id: string
@@ -68,6 +70,7 @@ export type Database = {
           photo_url?: string | null
           sort_order?: number | null
           start_time?: string | null
+          starred?: boolean
           title?: string
           trip_day_id?: string | null
           trip_id?: string

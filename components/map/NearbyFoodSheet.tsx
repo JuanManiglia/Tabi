@@ -63,7 +63,7 @@ export function NearbyFoodSheet({ open, center, days, tripId, fixedDayId, onClos
         id, trip_id: tripId, trip_day_id: target.id, title: f.name, category: 'food',
         notes: null, address: f.address, lat: f.lat, lng: f.lng, google_place_id: f.placeId, photo_url: f.photoUrl,
         start_time: null, end_time: null, duration_min: null, cost: null, is_shared: false, split_count: 1,
-        segment_note: null, sort_order: maxSort + 1,
+        segment_note: null, starred: false, sort_order: maxSort + 1,
       })
       setAdded(prev => new Set(prev).add(f.placeId))
       toast.success(`"${f.name}" añadido`)

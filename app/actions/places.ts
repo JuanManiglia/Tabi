@@ -94,6 +94,13 @@ export async function updateSegmentNote(placeId: string, note: string, tripId: s
   if (error) throw error
 }
 
+/** ⭐ imprescindible — binaria, compartida con colaboradores (update optimista en el cliente). */
+export async function togglePlaceStarred(placeId: string, starred: boolean): Promise<void> {
+  const supabase = await createClient()
+  const { error } = await supabase.from('places').update({ starred }).eq('id', placeId)
+  if (error) throw error
+}
+
 export async function updatePlaceNotes(placeId: string, notes: string, tripId: string): Promise<void> {
   const supabase = await createClient()
   const { error } = await supabase

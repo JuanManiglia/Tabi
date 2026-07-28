@@ -335,6 +335,7 @@ function AddWishSheet({ open, tripId, onClose, onCreated }: {
         is_shared:       false,
         split_count:     1,
         segment_note:    null,
+        starred:         false,
         sort_order:      result.sort_order,
       })
       reset()

@@ -2,11 +2,11 @@
 import { useState, useRef, useEffect } from 'react'
 import { useSortable } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
-import { AlertTriangle, GripVertical, Trash2, Clock, Check } from 'lucide-react'
+import { AlertTriangle, GripVertical, Trash2, Clock, Check, Star } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { type Place } from '@/lib/trips/places'
-import { deletePlace, updatePlaceNotes, updatePlaceExpense } from '@/app/actions/places'
+import { deletePlace, updatePlaceNotes, updatePlaceExpense, togglePlaceStarred } from '@/app/actions/places'
 import { CATEGORY_CONFIG } from './categoryConfig'
 import { useCurrency, currencySymbol } from '@/lib/context/CurrencyContext'
 import { ExpenseSheet } from './ExpenseSheet'
@@ -92,6 +92,17 @@ export function PlaceItem({
   const handleDelete = async () => {
     try { await deletePlace(place.id, tripId); onDelete?.(place.id) }
     catch { toast.error('No se pudo eliminar') }
+  }
+
+  // ⭐ imprescindible — update optimista, compartido con colaboradores.
+  const [starred, setStarred] = useState(place.starred)
+  useEffect(() => { setStarred(place.starred) }, [place.starred])
+  const toggleStarred = async () => {
+    tapLight()
+    const next = !starred
+    setStarred(next)
+    try { await togglePlaceStarred(place.id, next) }
+    catch { setStarred(!next); toast.error('No se pudo actualizar') }
   }
 
   const startEditNotes = () => {
@@ -241,23 +252,40 @@ export function PlaceItem({
             </div>
 
             {!overlay && (
-              /* En móvil siempre visibles (no hay hover) y con área táctil ≥40px;
-                 en escritorio se revelan al pasar el ratón. */
-              <div className="flex items-center gap-0.5 opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity flex-shrink-0 -mr-1">
+              <div className="flex items-center gap-0.5 flex-shrink-0 -mr-1">
+                {/* ⭐ imprescindible: siempre visible cuando está activa (no se
+                    oculta con el resto de acciones al quitar el ratón). */}
                 <button
-                  {...attributes} {...listeners}
-                  className="p-2 rounded-lg text-ink-faint hover:text-ink hover:bg-surface-subtle cursor-grab active:cursor-grabbing touch-none"
-                  aria-label="Reordenar"
+                  onClick={toggleStarred}
+                  aria-label={starred ? 'Quitar de imprescindibles' : 'Marcar como imprescindible'}
+                  title={starred ? 'Imprescindible ⭐' : 'Marcar como imprescindible'}
+                  className={cn(
+                    'p-2 rounded-lg transition-colors',
+                    starred
+                      ? 'text-amber-500'
+                      : 'text-ink-faint opacity-100 md:opacity-0 md:group-hover:opacity-100 hover:text-amber-500 hover:bg-amber-500/10',
+                  )}
                 >
-                  <GripVertical size={15} />
+                  <Star size={15} className={cn(starred && 'fill-amber-500')} />
                 </button>
-                <button
-                  onClick={handleDelete}
-                  className="p-2 rounded-lg text-ink-faint hover:text-red-500 hover:bg-red-500/10 transition-[color,background-color]"
-                  aria-label="Eliminar"
-                >
-                  <Trash2 size={15} />
-                </button>
+                {/* En móvil siempre visibles (no hay hover) y con área táctil ≥40px;
+                    en escritorio se revelan al pasar el ratón. */}
+                <div className="flex items-center gap-0.5 opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity">
+                  <button
+                    {...attributes} {...listeners}
+                    className="p-2 rounded-lg text-ink-faint hover:text-ink hover:bg-surface-subtle cursor-grab active:cursor-grabbing touch-none"
+                    aria-label="Reordenar"
+                  >
+                    <GripVertical size={15} />
+                  </button>
+                  <button
+                    onClick={handleDelete}
+                    className="p-2 rounded-lg text-ink-faint hover:text-red-500 hover:bg-red-500/10 transition-[color,background-color]"
+                    aria-label="Eliminar"
+                  >
+                    <Trash2 size={15} />
+                  </button>
+                </div>
               </div>
             )}
           </div>

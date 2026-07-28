@@ -273,6 +273,8 @@ export function ItineraryBoard({ days, tripId, tripTitle, destination, items, se
             closingByPlaceId={closingByPlaceId}
             highlightedPlaceId={highlightedPlaceId}
             tripDayEndMin={tripDayEndMin}
+            allDays={days}
+            allItems={items}
           />
           </div>
         ))}

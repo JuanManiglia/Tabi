@@ -12,12 +12,14 @@ import { type TravelMode, DAY_COLORS, gmapsDayUrl } from '@/lib/trips/routes'
 import { createPlace } from '@/app/actions/places'
 import { updateDayTitle, updateDayEndOverride } from '@/app/actions/trips'
 import { estimateArrivals, fmtHM, parseHM, lateArrival } from '@/lib/trips/schedule'
+import { suggestSkips } from '@/lib/trips/daySuggestor'
 import { PlaceItem } from './PlaceItem'
 import { AddPlaceInline } from './AddPlaceInline'
 import { SuggestPlacesButton } from './SuggestPlacesButton'
 import { SegmentConnector } from './SegmentConnector'
 import { HotelPinnedItem } from './HotelPinnedItem'
 import { DayWeatherBadge } from './DayWeatherBadge'
+import { SkipSuggestionsBanner } from './SkipSuggestionsBanner'
 import { NearbyFoodSheet } from '@/components/map/NearbyFoodSheet'
 import { useCurrency, currencySymbol } from '@/lib/context/CurrencyContext'
 import { track } from '@/lib/analytics'
@@ -50,6 +52,10 @@ interface Props {
   highlightedPlaceId?: string | null
   /** Fin del día por defecto del viaje (min desde medianoche) — este día lo hereda salvo que tenga override. */
   tripDayEndMin: number
+  /** Todos los días del viaje (metadatos) y sus paradas EN VIVO — para el
+   *  selector "Otro día" del sugeridor de saltos. */
+  allDays: DayWithPlaces[]
+  allItems: Record<string, Place[]>
 }
 
 export function DayColumn({
@@ -57,6 +63,7 @@ export function DayColumn({
   segmentModes, segmentDurations, segmentTransit,
   onPlaceAdded, onPlaceDeleted, onSegmentModeChange, onOptimizeDay, onUndoOptimize, canUndoOptimize, onPlaceFocus, onExpenseChange,
   accommodations, wishlistPlaces, flights, allTripPlaces, closedPlaceIds, permanentlyClosedIds, closingByPlaceId, highlightedPlaceId, tripDayEndMin,
+  allDays, allItems,
 }: Props) {
   const dayColor   = DAY_COLORS[dayIndex % DAY_COLORS.length]
   const [collapsed, setCollapsed] = useState(false)
@@ -123,6 +130,24 @@ export function DayColumn({
   const { arrivals, overflowIds } = useMemo(
     () => estimateArrivals(places, segmentDurations, isToday ? { nowMin, visitedIds, dayEndMin: effectiveDayEndMin } : { dayEndMin: effectiveDayEndMin }),
     [places, segmentDurations, isToday, nowMin, visitedIds, effectiveDayEndMin],
+  )
+
+  // Sugeridor de saltos: mismas entradas que el cronograma de arriba, más
+  // cierres (closingByPlaceId) y ⭐ — decide qué paradas no van a caber.
+  const skipSuggestions = useMemo(
+    () => suggestSkips({
+      places, segmentDurations,
+      closingByPlaceId: closingByPlaceId ?? {},
+      dayEndMin: effectiveDayEndMin,
+      ...(isToday ? { nowMin, visitedIds } : {}),
+    }),
+    [places, segmentDurations, closingByPlaceId, effectiveDayEndMin, isToday, nowMin, visitedIds],
+  )
+  const otherDaysForMove = useMemo(
+    () => allDays
+      .filter(d => d.id !== day.id)
+      .map(d => ({ id: d.id, day_number: d.day_number, date: d.date, places: allItems[d.id] ?? [] })),
+    [allDays, allItems, day.id],
   )
 
   const fmtDur = (min: number) =>
@@ -276,6 +301,17 @@ export function DayColumn({
       {!collapsed && (
         <div className="px-4 pb-5 pt-2">
 
+          {/* Sugeridor de saltos: paradas que no van a caber hoy */}
+          <SkipSuggestionsBanner
+            dayId={day.id}
+            tripId={tripId}
+            places={places}
+            suggestions={skipSuggestions}
+            otherDays={otherDaysForMove}
+            onPlaceDeleted={onPlaceDeleted}
+            onPlaceAdded={onPlaceAdded}
+          />
+
           {/* Transport departing today (from the Transporte section, matched by date) */}
           {transportToday.map(t => <TransportBanner key={t.id} flight={t} />)}
 
@@ -319,7 +355,7 @@ export function DayColumn({
                     notes: null, address: (checkOutDay ?? stayForDay)!.address,
                     start_time: null, end_time: null, duration_min: null,
                     cost: null, is_shared: false, split_count: 1,
-                    segment_note: null,
+                    segment_note: null, starred: false,
                     lat: loc.lat, lng: loc.lng, google_place_id: null, photo_url: null,
                     sort_order: 0,
                   })}
@@ -364,7 +400,7 @@ export function DayColumn({
                               title: p.title, category: p.category as PlaceCategory,
                               notes: null, address: p.address ?? null, start_time: null, end_time: null,
                               duration_min: null, cost: null, is_shared: false, split_count: 1,
-                              segment_note: null,
+                              segment_note: null, starred: false,
                               lat: p.lat ?? null, lng: p.lng ?? null,
                               google_place_id: p.googlePlaceId ?? null,
                               photo_url: p.photoUrl ?? null,
@@ -446,7 +482,7 @@ export function DayColumn({
                 title: place.title, category: place.category as PlaceCategory,
                 notes: null, address: place.address ?? null, start_time: null, end_time: null,
                 duration_min: null, cost: null, is_shared: false, split_count: 1,
-                segment_note: null,
+                segment_note: null, starred: false,
                 lat: place.lat ?? null, lng: place.lng ?? null,
                 google_place_id: place.googlePlaceId ?? null,
                 photo_url: place.photoUrl ?? null,
@@ -556,6 +592,7 @@ function ReturnToHotelButton({
         is_shared:      false,
         split_count:    1,
         segment_note:   null,
+        starred:        false,
         lat:            accommodation.lat,
         lng:            accommodation.lng,
         google_place_id: null,

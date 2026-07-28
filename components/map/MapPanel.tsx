@@ -7,7 +7,7 @@ import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { type DayWithPlaces, type Place, type PlaceCategory } from '@/lib/trips/places'
 import { type TravelMode, DAY_COLORS } from '@/lib/trips/routes'
-import { createPlace, updatePlaceNotes, updatePlaceExpense } from '@/app/actions/places'
+import { createPlace, updatePlaceNotes, updatePlaceExpense, togglePlaceStarred } from '@/app/actions/places'
 import { useCurrency, currencySymbol } from '@/lib/context/CurrencyContext'
 import { addToWishlist } from '@/app/actions/wishlist'
 import { type PlaceLocation, type DirectionStep } from '@/app/actions/routes'
@@ -73,6 +73,8 @@ export interface SelectedPlace {
   saved?: boolean
   /** The itinerary place id, when `saved` — used for "Cómo llegar". */
   savedPlaceId?: string
+  /** ⭐ imprescindible — solo tiene sentido cuando `savedPlaceId` está presente. */
+  starred?: boolean
 }
 
 interface Props {
@@ -355,6 +357,7 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
       todayHours:    null,
       saved:         true,
       savedPlaceId:  place.id,
+      starred:       place.starred,
     })
     if (!place.google_place_id || !placesLib) return
 
@@ -554,6 +557,18 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
     }
   }, [placesLib])
 
+  // ⭐ imprescindible — update optimista (mismo patrón que el corazón de deseos).
+  const handleToggleStarred = async () => {
+    if (!selected?.savedPlaceId) return
+    const next = !selected.starred
+    setSelected(prev => (prev && prev.savedPlaceId === selected.savedPlaceId) ? { ...prev, starred: next } : prev)
+    try { await togglePlaceStarred(selected.savedPlaceId, next) }
+    catch {
+      setSelected(prev => (prev && prev.savedPlaceId === selected.savedPlaceId) ? { ...prev, starred: !next } : prev)
+      toast.error('No se pudo actualizar')
+    }
+  }
+
   const handleWishlist = async () => {
     if (!selected || wished || wishing) return
     setWishing(true)
@@ -584,6 +599,7 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
         photo_url:       selected.photoUrl,
         start_time: null, end_time: null, duration_min: null,
         cost: null, is_shared: false, split_count: 1, segment_note: null,
+        starred: false,
         sort_order,
       })
       toast.success(`"${selected.name}" guardado en lista de deseos`)
@@ -626,6 +642,7 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
         notes: null, start_time: null, end_time: null,
         duration_min: null, cost: null,
         is_shared: false, split_count: 1, segment_note: null,
+        starred: false,
         sort_order: maxSort + 1,
       })
       toast.success(`"${selected.name}" añadido al día ${days.findIndex(d => d.id === selectedDayId) + 1}`)
@@ -927,6 +944,18 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
                 </button>
               ))}
               <div className="ml-auto flex items-center gap-1">
+                {selected.savedPlaceId && (
+                  <button
+                    onClick={handleToggleStarred}
+                    title={selected.starred ? 'Quitar de imprescindibles' : 'Marcar como imprescindible'}
+                    className={cn(
+                      'w-8 h-8 rounded-full flex items-center justify-center transition-colors',
+                      selected.starred ? 'text-amber-500' : 'text-ink-faint hover:text-amber-500 hover:bg-amber-500/10',
+                    )}
+                  >
+                    <Star size={15} className={cn(selected.starred && 'fill-amber-500')} />
+                  </button>
+                )}
                 {!selected.saved && (
                   <button
                     onClick={handleWishlist}

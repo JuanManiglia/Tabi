@@ -1,7 +1,7 @@
 'use client'
 import { useState, useMemo, useEffect } from 'react'
 import { motion } from 'framer-motion'
-import { ChevronUp, ChevronDown, MapPin, StickyNote, Plane, TrainFront, Bus, ArrowRight } from 'lucide-react'
+import { ChevronUp, ChevronDown, MapPin, StickyNote, Plane, TrainFront, Bus, ArrowRight, Star } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { type DayWithPlaces, type Place } from '@/lib/trips/places'
 import { type Flight, type TransportType, getTransportForDay } from '@/lib/trips/flights'
@@ -225,7 +225,10 @@ function PlaceRow({ place, index, dayColor, onFocus, estimatedArrival, overflow 
         <span className="text-[11px] font-bold text-white leading-none tabular-nums">{index}</span>
       </div>
       <div className="flex-1 min-w-0">
-        <p className="text-[14px] font-semibold text-ink leading-tight truncate">{place.title}</p>
+        <p className="flex items-center gap-1 text-[14px] font-semibold text-ink leading-tight truncate">
+          {place.starred && <Star size={11} className="flex-shrink-0 text-amber-500 fill-amber-500" />}
+          <span className="truncate">{place.title}</span>
+        </p>
         <div className="flex items-center gap-1.5 mt-1 min-w-0">
           <span className={cn('inline-flex flex-shrink-0 items-center gap-1 text-[9.5px] font-semibold px-1.5 py-0.5 rounded-full', config.bg, config.text)}>
             <Icon size={8} strokeWidth={2.5} />{config.label}
