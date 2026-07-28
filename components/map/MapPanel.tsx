@@ -24,6 +24,7 @@ import { PhotoSpotLayer } from './PhotoSpotLayer'
 import { PhotoSpotCard } from './PhotoSpotCard'
 import { AddPhotoSpotModal } from './AddPhotoSpotModal'
 import { NearbyFoodSheet } from './NearbyFoodSheet'
+import { SearchOverlay } from './SearchOverlay'
 import { type PhotoSpot } from '@/app/actions/photoSpots'
 
 const API_KEY = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY!
@@ -50,7 +51,7 @@ interface PlaceEnrichment {
   types?: string[]
 }
 
-interface SelectedPlace {
+export interface SelectedPlace {
   googlePlaceId: string
   name: string
   address: string
@@ -212,6 +213,7 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
     catch { toast.error('No se pudo guardar el coste') }
   }
   const [selectedDayId, setSelectedDayId] = useState<string>(days[0]?.id ?? '')
+  const [searchOpen, setSearchOpen]       = useState(false)
   const [adding, setAdding]               = useState(false)
   const [loadingPoi, setLoadingPoi]       = useState(false)
   const [wishedIds, setWishedIds] = useState<Set<string>>(() => {
@@ -655,7 +657,9 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
   return (
     <div className="relative flex flex-col h-full overflow-hidden border-l border-ink/[0.08] md:rounded-none rounded-2xl">
       {/* Search bar — sits below the device status bar (safe-area), narrows on
-            desktop when the side panel is open. */}
+            desktop when the side panel is open. Es un botón con pinta de input:
+            al tocarlo abre el overlay de búsqueda a pantalla completa (evita el
+            congelado del teclado nativo con el mapa fullscreen detrás). */}
       <div
         className={cn(
           'absolute left-3 z-10 transition-all duration-300',
@@ -663,8 +667,21 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
         )}
         style={{ top: 'calc(var(--tabi-safe-top, 0px) + 0.75rem)' }}
       >
-        <PlaceSearchInput onSelect={setSelected} />
+        <button
+          type="button"
+          onClick={() => setSearchOpen(true)}
+          className="relative w-full text-left pl-9 pr-3 py-3 bg-surface/95 backdrop-blur-sm border border-ink/10 rounded-xl text-sm text-ink-faint shadow-card hover:border-brand-400/30 transition-colors"
+        >
+          <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-ink-faint pointer-events-none" />
+          Buscar restaurante, atracción, hotel…
+        </button>
       </div>
+
+      <SearchOverlay
+        open={searchOpen}
+        onClose={() => setSearchOpen(false)}
+        onSelect={setSelected}
+      />
 
       {/* POI loading pill */}
       <AnimatePresence>
@@ -698,7 +715,7 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
         streetViewControl={false}
         fullscreenControl={false}
         className="w-full h-full"
-        style={{ width: '100%', height: '100%' }}
+        style={{ width: '100%', height: '100%', visibility: searchOpen ? 'hidden' : 'visible' }}
         onClick={handleMapClick}
       >
         {days.map((day, i) => (
@@ -1324,60 +1341,6 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
         )}
       </AnimatePresence>
 
-    </div>
-  )
-}
-
-// ─── Place search input ────────────────────────────────────────────────────────
-
-function PlaceSearchInput({ onSelect }: { onSelect: (p: SelectedPlace | null) => void }) {
-  const inputRef  = useRef<HTMLInputElement>(null)
-  const placesLib = useMapsLibrary('places')
-  const [value, setValue] = useState('')
-
-  useEffect(() => {
-    if (!placesLib || !inputRef.current) return
-    const ac = new placesLib.Autocomplete(inputRef.current, {
-      fields: ['place_id', 'name', 'formatted_address', 'geometry', 'types'],
-    })
-    ac.addListener('place_changed', () => {
-      const place = ac.getPlace()
-      if (!place.geometry?.location) return
-      onSelect({
-        googlePlaceId: place.place_id ?? '',
-        name:          place.name ?? '',
-        address:       place.formatted_address ?? '',
-        lat:           place.geometry.location.lat(),
-        lng:           place.geometry.location.lng(),
-        types:         place.types ?? [],
-        category:      categoryFromGoogleTypes(place.types ?? []),
-        photoUrl: null, photoUrls: [], rating: null, ratingCount: null,
-        description: null, phone: null, website: null, googleMapsUrl: null,
-      })
-      setValue(place.name ?? '')
-    })
-    return () => google.maps.event.clearInstanceListeners(ac)
-  }, [placesLib, onSelect])
-
-  return (
-    <div className="relative">
-      <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-ink-faint pointer-events-none z-10" />
-      <input
-        ref={inputRef}
-        type="text"
-        value={value}
-        onChange={e => setValue(e.target.value)}
-        placeholder="Buscar restaurante, atracción, hotel…"
-        className="w-full pl-9 pr-9 py-3 bg-surface/95 backdrop-blur-sm border border-ink/10 rounded-xl text-sm text-ink placeholder:text-ink-faint shadow-card focus:outline-none focus:ring-2 focus:ring-brand-400/30 focus:border-brand-400 transition-colors"
-      />
-      {value && (
-        <button
-          onClick={() => { setValue(''); onSelect(null) }}
-          className="absolute right-3 top-1/2 -translate-y-1/2 text-ink-faint hover:text-ink"
-        >
-          <X size={14} />
-        </button>
-      )}
     </div>
   )
 }
