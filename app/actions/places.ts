@@ -135,7 +135,11 @@ export async function updatePlaceDuration(placeId: string, tripId: string, minut
     .update({ duration_min: minutes, duration_source: minutes == null ? null : 'manual' })
     .eq('id', placeId)
     .eq('trip_id', tripId)
-  if (error) throw error
+  // Error PLANO con solo el mensaje — el objeto PostgrestError original no
+  // sobrevive limpio el límite de la server action (el cliente acaba viendo
+  // el objeto entero volcado como string). Así el toast muestra el mensaje
+  // real de Supabase en vez de un dump ilegible.
+  if (error) throw new Error(error.message)
   revalidatePath(`/trips/${tripId}`)
 }
 

@@ -45,6 +45,8 @@ interface Props {
   onExpenseChange?: (placeId: string, cost: number | null, isShared: boolean, splitCount: number) => void
   /** "Ajustar duraciones con IA" acaba de escribir duration_min en estas paradas — patchea el estado local. */
   onDurationsAdjusted?: (updated: AdjustedDuration[]) => void
+  /** Edición MANUAL de estancia desde la tarjeta — patchea items en ItineraryBoard (mismo patrón que onExpenseChange). */
+  onDurationChange?: (placeId: string, minutes: number | null, source: string | null) => void
   accommodations?: Accommodation[]
   wishlistPlaces?: import('@/lib/trips/places').Place[]
   flights?: Flight[]
@@ -66,7 +68,7 @@ interface Props {
 export function DayColumn({
   day, dayIndex, places, tripId, tripTitle, destination,
   segmentModes, segmentDurations, segmentTransit,
-  onPlaceAdded, onPlaceDeleted, onSegmentModeChange, onOptimizeDay, onUndoOptimize, canUndoOptimize, onPlaceFocus, onExpenseChange, onDurationsAdjusted,
+  onPlaceAdded, onPlaceDeleted, onSegmentModeChange, onOptimizeDay, onUndoOptimize, canUndoOptimize, onPlaceFocus, onExpenseChange, onDurationsAdjusted, onDurationChange,
   accommodations, wishlistPlaces, flights, allTripPlaces, closedPlaceIds, permanentlyClosedIds, closingByPlaceId, highlightedPlaceId, tripDayEndMin, tripDayStartMin,
   allDays, allItems,
 }: Props) {
@@ -499,6 +501,7 @@ export function DayColumn({
                       onFocus={onPlaceFocus}
                       onDelete={placeId => onPlaceDeleted(day.id, placeId)}
                       onExpenseChange={onExpenseChange}
+                      onDurationChange={onDurationChange}
                       closedWarning={closedPlaceIds?.has(place.id)}
                       permanentlyClosed={permanentlyClosedIds?.has(place.id)}
                       estimatedArrival={!overflowIds.has(place.id) && arrivals[place.id] != null ? fmtHM(arrivals[place.id]) : undefined}

@@ -24,6 +24,8 @@ interface PlaceItemProps {
   onFocus?: (place: Place) => void
   onDelete?: (placeId: string) => void
   onExpenseChange?: (placeId: string, cost: number | null, isShared: boolean, splitCount: number) => void
+  /** Edición manual de estancia — patchea `items` en el padre (ItineraryBoard). */
+  onDurationChange?: (placeId: string, minutes: number | null, source: string | null) => void
   /** true cuando el sitio suele estar cerrado el día en que está planificado */
   closedWarning?: boolean
   /** true cuando Google lo marca como cerrado permanentemente */
@@ -48,7 +50,7 @@ const fmtDuration = (min: number) =>
 
 export function PlaceItem({
   place, tripId, overlay, orderNumber, dayColor,
-  onFocus, onDelete, onExpenseChange, closedWarning, permanentlyClosed, estimatedArrival, closingInfo, overflow, highlighted,
+  onFocus, onDelete, onExpenseChange, onDurationChange, closedWarning, permanentlyClosed, estimatedArrival, closingInfo, overflow, highlighted,
 }: PlaceItemProps) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: place.id })
 
@@ -101,20 +103,23 @@ export function PlaceItem({
   const [starred, setStarred] = useState(place.starred)
   useEffect(() => { setStarred(place.starred) }, [place.starred])
 
-  // Estancia (duration_min/duration_source) — update optimista con revert,
-  // igual patrón que starred/costValue. La cadena de horas se recalcula sola
-  // porque DayColumn lee duration_min del mismo estado del viaje.
-  const [durationMin,    setDurationMin]    = useState(place.duration_min)
-  const [durationSource, setDurationSource] = useState(place.duration_source)
-  useEffect(() => { setDurationMin(place.duration_min); setDurationSource(place.duration_source) }, [place.duration_min, place.duration_source])
+  // Estancia (duration_min/duration_source) — SIN estado local propio: el
+  // chip deriva SIEMPRE de las props (place.duration_min/duration_source).
+  // El optimismo vive en onDurationChange, que patchea `items` en
+  // ItineraryBoard síncronamente (mismo patrón que onExpenseChange/costValue
+  // más abajo) — así la cadena de horas (estimateArrivals, que lee `places` =
+  // items) recalcula al instante, sin depender de que la sincronización en
+  // vivo complete su ida y vuelta. Revert con el valor previo si la escritura
+  // falla, con el mensaje real de Supabase en el toast.
   const handleDurationChange = async (minutes: number | null) => {
-    const prevMin = durationMin, prevSource = durationSource
-    setDurationMin(minutes)
-    setDurationSource(minutes == null ? null : 'manual')
+    const prevMin = place.duration_min, prevSource = place.duration_source
+    const nextSource = minutes == null ? null : 'manual'
+    onDurationChange?.(place.id, minutes, nextSource)
     try { await updatePlaceDuration(place.id, tripId, minutes) }
-    catch {
-      setDurationMin(prevMin); setDurationSource(prevSource)
-      toast.error('No se pudo actualizar la duración')
+    catch (e) {
+      onDurationChange?.(place.id, prevMin, prevSource)
+      const msg = e instanceof Error ? e.message : 'error desconocido'
+      toast.error(`No se pudo actualizar la duración: ${msg}`)
     }
   }
 
@@ -162,9 +167,11 @@ export function PlaceItem({
     ? place.start_time.slice(0, 5) + (place.end_time ? ` – ${place.end_time.slice(0, 5)}` : '')
     : null
   // Estancia efectiva — SIEMPRE resuelve a algo (manual, o si no, el default
-  // de categoría) para que la cadena de horas nunca parezca "mágica".
-  const dwellMin      = effectiveDwellMin({ title: place.title, category: place.category, duration_min: durationMin })
-  const isManualDwell = durationSource === 'manual'
+  // de categoría) para que la cadena de horas nunca parezca "mágica". Deriva
+  // SIEMPRE de las props (place.duration_min/duration_source), sin estado
+  // local propio — ver handleDurationChange más arriba.
+  const dwellMin      = effectiveDwellMin({ title: place.title, category: place.category, duration_min: place.duration_min })
+  const isManualDwell = place.duration_source === 'manual'
 
   return (
     <div
@@ -379,8 +386,11 @@ export function PlaceItem({
 
           {/* Llegada estimada + estancia editable — siempre visibles (la
               estancia efectiva siempre resuelve a algo) para que la cadena
-              de horas nunca parezca "mágica". Manual = firme, ai/default = ~. */}
-          <p className="flex items-center gap-1.5 text-[11.5px] text-ink-muted leading-tight flex-wrap">
+              de horas nunca parezca "mágica". Manual = firme, ai/default = ~.
+              <div>, no <p> — DurationEditor renderiza un <div> raíz (y en
+              móvil, un portal con contenido de bloque), inválido dentro de
+              un párrafo. */}
+          <div className="flex items-center gap-1.5 text-[11.5px] text-ink-muted leading-tight flex-wrap">
             {estimatedArrival && (
               <span className="inline-flex items-center gap-1 text-ink-faint" title="Hora aproximada de llegada (estimada con los tiempos de trayecto)">
                 <Clock size={11} className="flex-shrink-0" />
@@ -389,7 +399,7 @@ export function PlaceItem({
             )}
             {estimatedArrival && <span className="text-ink-faint/40">·</span>}
             <DurationEditor
-              value={durationMin}
+              value={place.duration_min}
               onChange={handleDurationChange}
               trigger={({ onClick }) => (
                 <button
@@ -407,7 +417,7 @@ export function PlaceItem({
                 </button>
               )}
             />
-          </p>
+          </div>
 
           {/* Cost — visible when set */}
           {!overlay && costValue != null && (

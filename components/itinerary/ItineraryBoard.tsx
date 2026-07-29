@@ -79,11 +79,26 @@ interface Props {
   tripDayStartMin: number
 }
 
+// AdjustedDuration siempre viene de un camino con IA (estimateDurationsAI /
+// estimateDurationForPlace) — de ahí que aquí source SIEMPRE sea 'ai'. Antes
+// solo se parcheaba duration_min y el chip se quedaba con un duration_source
+// desfasado (invisible mientras null y 'ai' se pinten igual, pero incorrecto).
 const applyDurationUpdates = (items: PlaceMap, updated: AdjustedDuration[]): PlaceMap => {
   const byId = new Map(updated.map(u => [u.id, u.duration_min]))
   const next: PlaceMap = {}
   for (const [dayId, arr] of Object.entries(items)) {
-    next[dayId] = arr.map(p => byId.has(p.id) ? { ...p, duration_min: byId.get(p.id)! } : p)
+    next[dayId] = arr.map(p => byId.has(p.id) ? { ...p, duration_min: byId.get(p.id)!, duration_source: 'ai' } : p)
+  }
+  return next
+}
+
+/** Patchea una sola parada tras una edición MANUAL — mismo shape que
+ *  applyDurationUpdates pero con el source explícito (incluye null, al
+ *  "quitar" y volver al default de categoría). */
+const applyDurationChange = (items: PlaceMap, placeId: string, minutes: number | null, source: string | null): PlaceMap => {
+  const next: PlaceMap = {}
+  for (const [dayId, arr] of Object.entries(items)) {
+    next[dayId] = arr.map(p => p.id === placeId ? { ...p, duration_min: minutes, duration_source: source } : p)
   }
   return next
 }
@@ -97,6 +112,16 @@ export function ItineraryBoard({ days, tripId, tripTitle, destination, items, se
   const handleDurationsAdjusted = useCallback((updated: AdjustedDuration[]) => {
     if (!updated.length) return
     setItems(prev => applyDurationUpdates(prev, updated))
+  }, [setItems])
+  // Edición MANUAL de estancia desde la tarjeta — mismo patrón que
+  // handleExpenseChange: patchea items SÍNCRONO (optimista) antes de que la
+  // escritura en BD termine, y de nuevo (con el valor previo) si falla. El
+  // chip de PlaceItem deriva SIEMPRE de `place.duration_min`/`duration_source`
+  // (props), nunca de un estado local propio — así la cadena de horas
+  // (estimateArrivals, que lee `places` = items) recalcula al instante, sin
+  // depender del round-trip de la sincronización en vivo.
+  const handleDurationChange = useCallback((placeId: string, minutes: number | null, source: string | null) => {
+    setItems(prev => applyDurationChange(prev, placeId, minutes, source))
   }, [setItems])
   const [activePlace, setActivePlace] = useState<Place | null>(null)
   // Per-day snapshot of the order before "Optimizar ruta", so we can offer a
@@ -282,6 +307,7 @@ export function ItineraryBoard({ days, tripId, tripTitle, destination, items, se
             onPlaceFocus={onPlaceFocus}
             onExpenseChange={onExpenseChange}
             onDurationsAdjusted={handleDurationsAdjusted}
+            onDurationChange={handleDurationChange}
             accommodations={accommodations}
             wishlistPlaces={wishlistPlaces}
             flights={flights}

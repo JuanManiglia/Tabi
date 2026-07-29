@@ -662,9 +662,10 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
     const prevMin = selected.durationMin, prevSource = selected.durationSource
     setSelected(prev => (prev && prev.savedPlaceId === id) ? { ...prev, durationMin: minutes, durationSource: minutes == null ? null : 'manual' } : prev)
     try { await updatePlaceDuration(id, tripId, minutes) }
-    catch {
+    catch (e) {
       setSelected(prev => (prev && prev.savedPlaceId === id) ? { ...prev, durationMin: prevMin, durationSource: prevSource } : prev)
-      toast.error('No se pudo actualizar la duración')
+      const msg = e instanceof Error ? e.message : 'error desconocido'
+      toast.error(`No se pudo actualizar la duración: ${msg}`)
     }
   }
 
