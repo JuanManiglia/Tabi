@@ -135,7 +135,11 @@ export function PlaceItem({
     const next = !starred
     setStarred(next)
     try { await togglePlaceStarred(place.id, next) }
-    catch { setStarred(!next); toast.error('No se pudo actualizar') }
+    catch (e) {
+      setStarred(!next)
+      const msg = e instanceof Error ? e.message : 'error desconocido'
+      toast.error(`No se pudo actualizar: ${msg}`)
+    }
   }
 
   const startEditNotes = () => {

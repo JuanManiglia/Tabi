@@ -118,6 +118,10 @@ interface Props {
    *  (calculado en TripDetailView). Se muestran en la ficha del lugar. */
   closedPlaceIds?: Set<string>
   permanentlyClosedIds?: Set<string>
+  /** Edición de estancia/⭐ hecha DESDE ESTA ficha — patchea items en TripDetailView
+   *  (mismo patrón que onExpenseChange) para que el cronograma recalcule al
+   *  instante y ningún re-render lo pise. */
+  onPlacePatched?: (placeId: string, patch: Partial<Place>) => void
 }
 
 export function MapPanel(props: Props) {
@@ -162,8 +166,17 @@ function todayHoursFrom(oh: { weekdayDescriptions?: string[] } | null | undefine
 const fmtDur = (min: number) =>
   min >= 60 ? `${Math.floor(min / 60)}h${min % 60 > 0 ? ` ${min % 60}min` : ''}` : `${min} min`
 
-function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focusRequest, segmentModes, onDurationsComputed, onTransitStepsComputed, wishlistPlaces, onWishlistAdd, onPlacePanelOpenChange, onSearchOpenChange, onItinerarySelect, closedPlaceIds, permanentlyClosedIds }: Props) {
+function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focusRequest, segmentModes, onDurationsComputed, onTransitStepsComputed, wishlistPlaces, onWishlistAdd, onPlacePanelOpenChange, onSearchOpenChange, onItinerarySelect, closedPlaceIds, permanentlyClosedIds, onPlacePatched }: Props) {
   const [selected, setSelected]           = useState<SelectedPlace | null>(null)
+  // Fuente de verdad para estancia/⭐ de una parada GUARDADA: SIEMPRE los datos
+  // vivos de `places` (mismo `items` que alimenta el resto del itinerario) en
+  // vez de la copia congelada en `selected` — mismo principio que el chip de
+  // PlaceItem tras el fix de Bug D, evita que la ficha y el itinerario
+  // muestren valores distintos para la misma parada.
+  const livePlace = selected?.savedPlaceId ? places.find(p => p.id === selected.savedPlaceId) : undefined
+  const liveStarred = livePlace ? livePlace.starred : (selected?.starred ?? false)
+  const liveDurationMin = livePlace ? livePlace.duration_min : (selected?.durationMin ?? null)
+  const liveDurationSource = livePlace ? livePlace.duration_source : (selected?.durationSource ?? null)
   const [galleryIdx, setGalleryIdx]       = useState(0)
   // Auto-reparar la foto de portada si está rota (photo name de Google
   // caducado) — un intento por sesión (mismo guard que usePhotoRetry, para
@@ -641,29 +654,39 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
     }
   }, [placesLib])
 
-  // ⭐ imprescindible — update optimista (mismo patrón que el corazón de deseos).
+  // ⭐ imprescindible — update optimista. Patchea `items` en TripDetailView
+  // SÍNCRONO (onPlacePatched) además de la ficha local: mismo bug de fondo
+  // que el DurationEditor de la tarjeta (Bug D) — sin esto, el itinerario no
+  // ve el cambio hasta que la sincronización en vivo complete su ida y
+  // vuelta, y un re-render de la ficha (con la prop `places` vieja) puede
+  // pisar el optimismo local.
   const handleToggleStarred = async () => {
     if (!selected?.savedPlaceId) return
-    const next = !selected.starred
-    setSelected(prev => (prev && prev.savedPlaceId === selected.savedPlaceId) ? { ...prev, starred: next } : prev)
-    try { await togglePlaceStarred(selected.savedPlaceId, next) }
-    catch {
-      setSelected(prev => (prev && prev.savedPlaceId === selected.savedPlaceId) ? { ...prev, starred: !next } : prev)
-      toast.error('No se pudo actualizar')
+    const id = selected.savedPlaceId
+    const next = !liveStarred
+    setSelected(prev => (prev && prev.savedPlaceId === id) ? { ...prev, starred: next } : prev)
+    onPlacePatched?.(id, { starred: next })
+    try { await togglePlaceStarred(id, next) }
+    catch (e) {
+      setSelected(prev => (prev && prev.savedPlaceId === id) ? { ...prev, starred: !next } : prev)
+      onPlacePatched?.(id, { starred: !next })
+      const msg = e instanceof Error ? e.message : 'error desconocido'
+      toast.error(`No se pudo actualizar: ${msg}`)
     }
   }
 
-  // Estancia — mismo patrón optimista que el ⭐ de arriba. Solo actualiza la
-  // ficha en memoria (igual que starred aquí): la cadena de horas del
-  // itinerario se refresca sola en su próxima carga (revalidatePath).
+  // Estancia — mismo patrón optimista + patcheo síncrono de `items` que el ⭐ de arriba.
   const handleDurationChange = async (minutes: number | null) => {
     if (!selected?.savedPlaceId) return
     const id = selected.savedPlaceId
-    const prevMin = selected.durationMin, prevSource = selected.durationSource
-    setSelected(prev => (prev && prev.savedPlaceId === id) ? { ...prev, durationMin: minutes, durationSource: minutes == null ? null : 'manual' } : prev)
+    const prevMin = liveDurationMin, prevSource = liveDurationSource
+    const nextSource = minutes == null ? null : 'manual'
+    setSelected(prev => (prev && prev.savedPlaceId === id) ? { ...prev, durationMin: minutes, durationSource: nextSource } : prev)
+    onPlacePatched?.(id, { duration_min: minutes, duration_source: nextSource })
     try { await updatePlaceDuration(id, tripId, minutes) }
     catch (e) {
       setSelected(prev => (prev && prev.savedPlaceId === id) ? { ...prev, durationMin: prevMin, durationSource: prevSource } : prev)
+      onPlacePatched?.(id, { duration_min: prevMin ?? null, duration_source: prevSource ?? null })
       const msg = e instanceof Error ? e.message : 'error desconocido'
       toast.error(`No se pudo actualizar la duración: ${msg}`)
     }
@@ -1066,13 +1089,13 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
                 {selected.savedPlaceId && (
                   <button
                     onClick={handleToggleStarred}
-                    title={selected.starred ? 'Quitar de imprescindibles' : 'Marcar como imprescindible'}
+                    title={liveStarred ? 'Quitar de imprescindibles' : 'Marcar como imprescindible'}
                     className={cn(
                       'w-8 h-8 rounded-full flex items-center justify-center transition-colors',
-                      selected.starred ? 'text-amber-500' : 'text-ink-faint hover:text-amber-500 hover:bg-amber-500/10',
+                      liveStarred ? 'text-amber-500' : 'text-ink-faint hover:text-amber-500 hover:bg-amber-500/10',
                     )}
                   >
-                    <Star size={15} className={cn(selected.starred && 'fill-amber-500')} />
+                    <Star size={15} className={cn(liveStarred && 'fill-amber-500')} />
                   </button>
                 )}
                 {!selected.saved && (
@@ -1249,12 +1272,12 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
                   de categoría si no hay edición manual). Misma cadena de
                   resolución que la tarjeta del itinerario (effectiveDwellMin). */}
               {selected.saved && selected.savedPlaceId && (() => {
-                const dwellMin      = effectiveDwellMin({ title: selected.name, category: selected.category, duration_min: selected.durationMin ?? null })
-                const isManualDwell = selected.durationSource === 'manual'
+                const dwellMin      = effectiveDwellMin({ title: selected.name, category: selected.category, duration_min: liveDurationMin })
+                const isManualDwell = liveDurationSource === 'manual'
                 return (
                   <p className="flex items-center gap-1.5 text-xs text-ink-muted mb-3">
                     <DurationEditor
-                      value={selected.durationMin ?? null}
+                      value={liveDurationMin}
                       onChange={handleDurationChange}
                       trigger={({ onClick }) => (
                         <button

@@ -260,6 +260,26 @@ export function TripDetailView({ trip, itinerary, initialStays, initialWishlist,
     })
   }, [])
 
+  // Ediciones hechas DESDE LA FICHA del mapa (estancia, ⭐) — mismo patrón que
+  // handleExpenseChange: patchea items SÍNCRONO para que el cronograma
+  // recalcule al instante y ningún re-render lo pise (mismo bug de fondo que
+  // el DurationEditor de la tarjeta, cerrado aquí para la ficha). Genérico
+  // (Partial<Place>) porque MapPanel ya hace su propio optimista+revert con
+  // el valor previo — solo hace falta reflejarlo en items.
+  const handlePlacePatched = useCallback((placeId: string, patch: Partial<Place>) => {
+    setItems(prev => {
+      for (const dayId of Object.keys(prev)) {
+        const idx = prev[dayId].findIndex(p => p.id === placeId)
+        if (idx !== -1) {
+          const dayPlaces = [...prev[dayId]]
+          dayPlaces[idx]  = { ...dayPlaces[idx], ...patch }
+          return { ...prev, [dayId]: dayPlaces }
+        }
+      }
+      return prev
+    })
+  }, [])
+
   const handleAssignedToDay = useCallback((place: Place, dayId: string) => {
     setItems(prev => {
       const dayPlaces = prev[dayId] ?? []
@@ -296,6 +316,7 @@ export function TripDetailView({ trip, itinerary, initialStays, initialWishlist,
             wishlistPlaces={effectiveWishlist}
             onWishlistAdd={handleWishlistAdd}
             onPlaceAdded={handleMobilePlaceAdded}
+            onPlacePatched={handlePlacePatched}
             focusRequest={focusRequest}
             onPlaceFocus={handlePlaceFocus}
             flights={initialFlights}
@@ -322,6 +343,7 @@ export function TripDetailView({ trip, itinerary, initialStays, initialWishlist,
                 items={items}
                 setItems={setItems}
                 onExpenseChange={handleExpenseChange}
+                onPlacePatched={handlePlacePatched}
                 accommodations={initialStays}
                 wishlistPlaces={effectiveWishlist}
                 onWishlistAdd={handleWishlistAdd}
@@ -549,6 +571,8 @@ interface ItineraryTabProps {
   items: PlaceMap
   setItems: React.Dispatch<React.SetStateAction<PlaceMap>>
   onExpenseChange: (placeId: string, cost: number | null, isShared: boolean, splitCount: number) => void
+  /** Edición de estancia/⭐ hecha desde la FICHA del mapa (escritorio, MapPanel al lado del itinerario) — patchea items. */
+  onPlacePatched: (placeId: string, patch: Partial<Place>) => void
   accommodations: Accommodation[]
   wishlistPlaces: Place[]
   onWishlistAdd: (place: Place) => void
@@ -625,7 +649,7 @@ function useClosedPlaces(tripId: string, itinerary: DayWithPlaces[], items: Plac
   return { closedPlaceIds, permanentlyClosedIds, closingByPlaceId }
 }
 
-function ItineraryTab({ trip, itinerary, items, setItems, onExpenseChange, accommodations, wishlistPlaces, onWishlistAdd, isLive, focusRequest, onPlaceFocus, flights, placesLimit, onNavigate, activeDayId, onActiveDayChange, segmentModes, onSegmentModeChange, segmentDurations, onDurationsComputed }: ItineraryTabProps) {
+function ItineraryTab({ trip, itinerary, items, setItems, onExpenseChange, onPlacePatched, accommodations, wishlistPlaces, onWishlistAdd, isLive, focusRequest, onPlaceFocus, flights, placesLimit, onNavigate, activeDayId, onActiveDayChange, segmentModes, onSegmentModeChange, segmentDurations, onDurationsComputed }: ItineraryTabProps) {
   const isDesktop = useIsDesktop()
   const [segmentTransit,   setSegmentTransit]   = useState<Record<string, DirectionStep[]>>({})
   // Sincronización mapa → itinerario: al clicar un pin, se resalta su parada
@@ -745,6 +769,7 @@ function ItineraryTab({ trip, itinerary, items, setItems, onExpenseChange, accom
             onItinerarySelect={setMapSelectedId}
             closedPlaceIds={closedPlaceIds}
             permanentlyClosedIds={permanentlyClosedIds}
+            onPlacePatched={onPlacePatched}
           />
         </div>
       )}
@@ -761,6 +786,8 @@ interface MobileMapProps {
   wishlistPlaces: Place[]
   onWishlistAdd: (place: Place) => void
   onPlaceAdded: (dayId: string, place: Place) => void
+  /** Edición de estancia/⭐ hecha desde la FICHA del mapa — patchea items (mismo callback compartido con ItineraryTab). */
+  onPlacePatched: (placeId: string, patch: Partial<Place>) => void
   flights: Flight[]
   closedPlaceIds?: Set<string>
   permanentlyClosedIds?: Set<string>
@@ -783,7 +810,7 @@ interface MobileMapProps {
   onDurationsComputed: (durations: Record<string, number>) => void
 }
 
-function MobileMapSection({ trip, itinerary, items, wishlistPlaces, onWishlistAdd, onPlaceAdded, focusRequest, onPlaceFocus, flights, closedPlaceIds, permanentlyClosedIds, activeDayId, onActiveDayChange, segmentModes, segmentDurations, onDurationsComputed }: MobileMapProps & { focusRequest: { place: Place; key: number } | null; onPlaceFocus: (place: Place) => void }) {
+function MobileMapSection({ trip, itinerary, items, wishlistPlaces, onWishlistAdd, onPlaceAdded, onPlacePatched, focusRequest, onPlaceFocus, flights, closedPlaceIds, permanentlyClosedIds, activeDayId, onActiveDayChange, segmentModes, segmentDurations, onDurationsComputed }: MobileMapProps & { focusRequest: { place: Place; key: number } | null; onPlaceFocus: (place: Place) => void }) {
   const daysForMap = useMemo(
     () => itinerary.map(d => ({ ...d, places: items[d.id] ?? [] })),
     [itinerary, items],
@@ -817,6 +844,7 @@ function MobileMapSection({ trip, itinerary, items, wishlistPlaces, onWishlistAd
         onSearchOpenChange={setSearchOpen}
         closedPlaceIds={closedPlaceIds}
         permanentlyClosedIds={permanentlyClosedIds}
+        onPlacePatched={onPlacePatched}
       />
       {!placeCardOpen && !searchOpen && (
         <MobileMapDaySheet

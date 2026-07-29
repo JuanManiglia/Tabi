@@ -102,7 +102,9 @@ export async function updateSegmentNote(placeId: string, note: string, tripId: s
 export async function togglePlaceStarred(placeId: string, starred: boolean): Promise<void> {
   const supabase = await createClient()
   const { error } = await supabase.from('places').update({ starred }).eq('id', placeId)
-  if (error) throw error
+  // Error plano (mismo motivo que updatePlaceDuration): el PostgrestError
+  // crudo no sobrevive limpio el límite de la server action.
+  if (error) throw new Error(error.message)
 }
 
 /**
