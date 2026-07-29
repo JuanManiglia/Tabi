@@ -2,7 +2,7 @@
 import { useState, useRef, useEffect } from 'react'
 import { useSortable } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
-import { AlertTriangle, GripVertical, Trash2, Clock, Check, Star, Timer } from 'lucide-react'
+import { AlertTriangle, GripVertical, Trash2, Clock, Check, Star, Timer, MapPin } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { type Place } from '@/lib/trips/places'
@@ -38,6 +38,10 @@ interface PlaceItemProps {
   overflow?: boolean
   /** true cuando su pin está seleccionado en el mapa (sincronización) */
   highlighted?: boolean
+  /** GPS en vivo (Ronda E): minutos de trayecto desde la posición del usuario
+   *  hasta ESTA parada — solo se pasa a la parada ancla del modo en vivo, para
+   *  explicar por qué su hora se movió. undefined en cualquier otro caso. */
+  liveGpsMin?: number | null
 }
 
 const fmtCost = (n: number) =>
@@ -50,7 +54,7 @@ const fmtDuration = (min: number) =>
 
 export function PlaceItem({
   place, tripId, overlay, orderNumber, dayColor,
-  onFocus, onDelete, onExpenseChange, onDurationChange, closedWarning, permanentlyClosed, estimatedArrival, closingInfo, overflow, highlighted,
+  onFocus, onDelete, onExpenseChange, onDurationChange, closedWarning, permanentlyClosed, estimatedArrival, closingInfo, overflow, highlighted, liveGpsMin,
 }: PlaceItemProps) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: place.id })
 
@@ -418,6 +422,14 @@ export function PlaceItem({
               )}
             />
           </div>
+
+          {/* GPS en vivo (Ronda E) — por qué se movió la hora de ESTA parada. */}
+          {liveGpsMin != null && (
+            <p className="flex items-center gap-1 text-[10.5px] text-ink-faint/80 italic leading-tight mt-0.5">
+              <MapPin size={10} className="flex-shrink-0" />
+              ~{liveGpsMin} min desde tu posición
+            </p>
+          )}
 
           {/* Cost — visible when set */}
           {!overlay && costValue != null && (

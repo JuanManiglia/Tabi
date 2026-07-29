@@ -7,8 +7,11 @@ import { type DayWithPlaces, type Place } from '@/lib/trips/places'
 import { type Flight, type TransportType, getTransportForDay } from '@/lib/trips/flights'
 import { DAY_COLORS, TRAVEL_MODE_CONFIG, type TravelMode } from '@/lib/trips/routes'
 import { CATEGORY_CONFIG } from '@/components/itinerary/categoryConfig'
-import { estimateArrivals, computeDaySummary, buildApproxDurations, mergeSegmentDurations, effectiveDwellMin, fmtHM, DEFAULT_TRAVEL_MIN } from '@/lib/trips/schedule'
+import { estimateArrivals, computeDaySummary, buildApproxDurations, mergeSegmentDurations, effectiveDwellMin, firstLiveAnchorPlace, fmtHM, DEFAULT_TRAVEL_MIN } from '@/lib/trips/schedule'
 import { usePhotoRetry } from '@/hooks/usePhotoRetry'
+import { useLiveGps } from '@/hooks/useLiveGps'
+import { useLiveFirstLeg } from '@/hooks/useLiveFirstLeg'
+import { toast } from 'sonner'
 
 /** Mismo estilo que fmtDur en DayColumn/SegmentConnector/DirectionsPanel (Xh Ymin). */
 const fmtDur = (min: number) =>
@@ -100,6 +103,32 @@ export function MobileMapDaySheet({ tripId, days, flights = [], onPlaceFocus, bo
   // Inicio efectivo del día: mismo hilo que el fin.
   const effectiveDayStartMin = active?.day_start_min ?? tripDayStartMin
 
+  // GPS en vivo (Ronda E) — mismo cálculo que DayColumn: la parada ancla del
+  // modo en vivo, modo = el del segmento entrante (prev→ancla) o a pie.
+  const gps = useLiveGps()
+  const anchorPlace = useMemo(
+    () => (isToday ? firstLiveAnchorPlace(places, nowMin, visitedIds) : null),
+    [isToday, places, nowMin, visitedIds],
+  )
+  const anchorMode = useMemo((): TravelMode => {
+    if (!anchorPlace) return 'WALKING'
+    const idx = places.findIndex(p => p.id === anchorPlace.id)
+    const prev = idx > 0 ? places[idx - 1] : null
+    return prev ? (segmentModes[`${prev.id}-${anchorPlace.id}`] ?? 'WALKING') : 'WALKING'
+  }, [anchorPlace, places, segmentModes])
+  const firstLeg = useLiveFirstLeg(
+    gps.enabled ? gps.position : null,
+    anchorPlace?.lat != null && anchorPlace?.lng != null
+      ? { lat: anchorPlace.lat, lng: anchorPlace.lng, google_place_id: anchorPlace.google_place_id }
+      : null,
+    anchorMode,
+  )
+  const toggleLiveGps = async () => {
+    if (gps.enabled) { gps.disable(); return }
+    const ok = await gps.enable()
+    if (!ok) toast.error('No se pudo acceder a tu ubicación — revisa el permiso de localización')
+  }
+
   // Trayecto aproximado por modo (distancia + velocidad media) para tramos sin
   // ruta real calculada todavía — lo real (segmentDurations) siempre pisa.
   const approxDurations = useMemo(() => buildApproxDurations(places, segmentModes), [places, segmentModes])
@@ -112,10 +141,10 @@ export function MobileMapDaySheet({ tripId, days, flights = [], onPlaceFocus, bo
     () => estimateArrivals(
       places, effectiveSegmentDurations,
       isToday
-        ? { nowMin, visitedIds, dayEndMin: effectiveDayEndMin, defaultStartMin: effectiveDayStartMin }
+        ? { nowMin, visitedIds, dayEndMin: effectiveDayEndMin, defaultStartMin: effectiveDayStartMin, firstLegTravelMin: firstLeg.min ?? undefined }
         : { dayEndMin: effectiveDayEndMin, defaultStartMin: effectiveDayStartMin },
     ),
-    [places, effectiveSegmentDurations, isToday, nowMin, visitedIds, effectiveDayEndMin, effectiveDayStartMin],
+    [places, effectiveSegmentDurations, isToday, nowMin, visitedIds, effectiveDayEndMin, effectiveDayStartMin, firstLeg.min],
   )
   const dayIndex      = Math.max(0, days.findIndex(d => d.id === active?.id))
   const dayColor      = DAY_COLORS[dayIndex % DAY_COLORS.length]
@@ -220,6 +249,22 @@ export function MobileMapDaySheet({ tripId, days, flights = [], onPlaceFocus, bo
               <span className="tabular-nums">termina {daySummary.endIsEstimate ? '~' : ''}{fmtHM(daySummary.endMin)}</span>
             </>
           )}
+          {isToday && (
+            <>
+              <span className="text-ink-faint/30">·</span>
+              <button
+                onClick={toggleLiveGps}
+                className={cn(
+                  'inline-flex items-center gap-1 text-[11px] font-semibold px-1.5 py-0.5 rounded-full transition-colors',
+                  gps.enabled ? 'bg-brand-400 text-white' : 'text-ink-faint hover:text-ink-muted hover:bg-ink/[0.05]',
+                )}
+                title={gps.enabled ? 'GPS en vivo activado — toca para apagar' : 'Activar GPS en vivo: ancla la hora en tu posición real'}
+              >
+                <MapPin size={10} />
+                En vivo
+              </button>
+            </>
+          )}
         </div>
       )}
 
@@ -250,6 +295,7 @@ export function MobileMapDaySheet({ tripId, days, flights = [], onPlaceFocus, bo
                     onFocus={() => onPlaceFocus(p)}
                     estimatedArrival={!overflowIds.has(p.id) && arrivals[p.id] != null ? fmtHM(arrivals[p.id]) : undefined}
                     overflow={overflowIds.has(p.id)}
+                    liveGpsMin={gps.enabled && anchorPlace?.id === p.id ? firstLeg.min : undefined}
                   />
                   {p.segment_note && <NoteRow text={p.segment_note} />}
                 </div>
@@ -311,7 +357,7 @@ function TransportRow({ flight }: { flight: Flight }) {
   )
 }
 
-function PlaceRow({ place, tripId, index, dayColor, onFocus, estimatedArrival, overflow }: { place: Place; tripId: string; index: number; dayColor: string; onFocus: () => void; estimatedArrival?: string; overflow?: boolean }) {
+function PlaceRow({ place, tripId, index, dayColor, onFocus, estimatedArrival, overflow, liveGpsMin }: { place: Place; tripId: string; index: number; dayColor: string; onFocus: () => void; estimatedArrival?: string; overflow?: boolean; liveGpsMin?: number | null }) {
   const config = CATEGORY_CONFIG[place.category]
   const Icon   = config.icon
   const time   = place.start_time ? place.start_time.slice(0, 5) : null
@@ -356,6 +402,12 @@ function PlaceRow({ place, tripId, index, dayColor, onFocus, estimatedArrival, o
           )}
           {place.address && <span className="text-[11px] text-ink-faint truncate">· {place.address.split(',')[0]}</span>}
         </div>
+        {liveGpsMin != null && (
+          <p className="flex items-center gap-1 text-[10px] text-ink-faint/80 italic leading-tight mt-0.5">
+            <MapPin size={9} className="flex-shrink-0" />
+            ~{liveGpsMin} min desde tu posición
+          </p>
+        )}
       </div>
       {photoUrl ? (
         <img src={photoUrl} alt={place.title} className="flex-shrink-0 w-[58px] h-[58px] rounded-2xl object-cover ring-1 ring-ink/[0.06]" loading="lazy" onError={onPhotoError} />

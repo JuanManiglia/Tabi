@@ -2,7 +2,7 @@
 import { Fragment, useState, useRef, useEffect, useMemo } from 'react'
 import { useDroppable } from '@dnd-kit/core'
 import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable'
-import { AlertTriangle, BedDouble, ChevronDown, Clock, Footprints, Map as MapIcon, Route, Undo2, Plane, TrainFront, Bus, ArrowRight, Utensils, Sparkles } from 'lucide-react'
+import { AlertTriangle, BedDouble, ChevronDown, Clock, Footprints, Map as MapIcon, MapPin, Route, Undo2, Plane, TrainFront, Bus, ArrowRight, Utensils, Sparkles } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { type DayWithPlaces, type Place, type PlaceCategory } from '@/lib/trips/places'
@@ -11,8 +11,10 @@ import { type Flight, type TransportType, getTransportForDay } from '@/lib/trips
 import { type TravelMode, DAY_COLORS, gmapsDayUrl } from '@/lib/trips/routes'
 import { createPlace, estimateDurationsAI, type AdjustedDuration } from '@/app/actions/places'
 import { updateDayTitle, updateDayEndOverride, updateDayStartOverride } from '@/app/actions/trips'
-import { estimateArrivals, computeDaySummary, buildApproxDurations, mergeSegmentDurations, fmtHM, parseHM, lateArrival } from '@/lib/trips/schedule'
+import { estimateArrivals, computeDaySummary, buildApproxDurations, mergeSegmentDurations, firstLiveAnchorPlace, fmtHM, parseHM, lateArrival } from '@/lib/trips/schedule'
 import { suggestSkips, countSkipSuggestions } from '@/lib/trips/daySuggestor'
+import { useLiveGps } from '@/hooks/useLiveGps'
+import { useLiveFirstLeg } from '@/hooks/useLiveFirstLeg'
 import { PlaceItem } from './PlaceItem'
 import { AddPlaceInline } from './AddPlaceInline'
 import { SuggestPlacesButton } from './SuggestPlacesButton'
@@ -136,6 +138,35 @@ export function DayColumn({
   // Inicio efectivo del día: mismo hilo que el fin, para anclar el cronograma no-EN VIVO.
   const effectiveDayStartMin = day.day_start_min ?? tripDayStartMin
 
+  // GPS en vivo (Ronda E) — opt-in, solo tiene sentido en modo en vivo (hoy).
+  // La parada ancla es la misma que decide el bucle de estimateArrivals; el
+  // modo del trayecto es el del segmento ENTRANTE (prev→ancla) si existe, si
+  // no a pie. useLiveFirstLeg da un aproximado al instante y lo refina con
+  // ruta real si el SDK de Maps ya está cargado en la página.
+  const gps = useLiveGps()
+  const anchorPlace = useMemo(
+    () => (isToday ? firstLiveAnchorPlace(places, nowMin, visitedIds) : null),
+    [isToday, places, nowMin, visitedIds],
+  )
+  const anchorMode = useMemo((): TravelMode => {
+    if (!anchorPlace) return 'WALKING'
+    const idx = places.findIndex(p => p.id === anchorPlace.id)
+    const prev = idx > 0 ? places[idx - 1] : null
+    return prev ? (segmentModes[`${prev.id}-${anchorPlace.id}`] ?? 'WALKING') : 'WALKING'
+  }, [anchorPlace, places, segmentModes])
+  const firstLeg = useLiveFirstLeg(
+    gps.enabled ? gps.position : null,
+    anchorPlace?.lat != null && anchorPlace?.lng != null
+      ? { lat: anchorPlace.lat, lng: anchorPlace.lng, google_place_id: anchorPlace.google_place_id }
+      : null,
+    anchorMode,
+  )
+  const toggleLiveGps = async () => {
+    if (gps.enabled) { gps.disable(); return }
+    const ok = await gps.enable()
+    if (!ok) toast.error('No se pudo acceder a tu ubicación — revisa el permiso de localización')
+  }
+
   // Trayecto aproximado por modo (distancia + velocidad media) para tramos sin
   // ruta real calculada todavía — mejor que el salto plano de antes. Lo real
   // (segmentDurations, de Google Directions) SIEMPRE pisa lo aproximado.
@@ -149,10 +180,10 @@ export function DayColumn({
     () => estimateArrivals(
       places, effectiveSegmentDurations,
       isToday
-        ? { nowMin, visitedIds, dayEndMin: effectiveDayEndMin, defaultStartMin: effectiveDayStartMin }
+        ? { nowMin, visitedIds, dayEndMin: effectiveDayEndMin, defaultStartMin: effectiveDayStartMin, firstLegTravelMin: firstLeg.min ?? undefined }
         : { dayEndMin: effectiveDayEndMin, defaultStartMin: effectiveDayStartMin },
     ),
-    [places, effectiveSegmentDurations, isToday, nowMin, visitedIds, effectiveDayEndMin, effectiveDayStartMin],
+    [places, effectiveSegmentDurations, isToday, nowMin, visitedIds, effectiveDayEndMin, effectiveDayStartMin, firstLeg.min],
   )
 
   // Resumen honesto del día (trayectos + visitas + hora de fin) — mismo motor
@@ -316,6 +347,22 @@ export function DayColumn({
                     <AlertTriangle size={11} />
                     {skipCount} {skipCount === 1 ? 'sugerencia' : 'sugerencias'}
                   </span>
+                </>
+              )}
+              {isToday && (
+                <>
+                  <span className="text-ink-faint/30">·</span>
+                  <button
+                    onClick={e => { e.stopPropagation(); toggleLiveGps() }}
+                    className={cn(
+                      'inline-flex items-center gap-1 text-[11px] font-semibold px-1.5 py-0.5 rounded-full transition-colors',
+                      gps.enabled ? 'bg-brand-400 text-white' : 'text-ink-faint hover:text-ink-muted hover:bg-ink/[0.05]',
+                    )}
+                    title={gps.enabled ? 'GPS en vivo activado — toca para apagar' : 'Activar GPS en vivo: ancla la hora en tu posición real, no en que ya estás en el sitio'}
+                  >
+                    <MapPin size={10} />
+                    En vivo
+                  </button>
                 </>
               )}
               <DayTitleEditor dayId={day.id} tripId={tripId} initialTitle={day.title} dayColor={dayColor} />
@@ -511,6 +558,7 @@ export function DayColumn({
                         return s ? { status: s, closeTime: fmtHM(closingByPlaceId![place.id]) } : undefined
                       })()}
                       highlighted={highlightedPlaceId === place.id}
+                      liveGpsMin={gps.enabled && anchorPlace?.id === place.id ? firstLeg.min : undefined}
                     />
                   </Fragment>
                 )

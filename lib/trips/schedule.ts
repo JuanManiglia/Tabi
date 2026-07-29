@@ -85,6 +85,11 @@ export type EstimateOpts = {
   /** Fin del día (minutos desde medianoche): una parada estimada que llega
    *  después desborda. Hardcodeado a 22:00 hasta la config por viaje/día (W2b). */
   dayEndMin?: number
+  /** GPS en vivo (Ronda E): minutos de trayecto real/aproximado desde la
+   *  posición del usuario hasta la primera parada sin visitar — sin esto, el
+   *  modo en vivo asume que ya estás en el sitio (`arrival = nowMin`). Solo
+   *  se suma UNA vez, a esa primera parada; el resto de la cadena sigue igual. */
+  firstLegTravelMin?: number
 }
 
 export type EstimateResult = {
@@ -92,6 +97,28 @@ export type EstimateResult = {
   arrivals: Record<string, number>
   /** Ids de paradas estimadas cuya llegada cae después de `dayEndMin`. */
   overflowIds: Set<string>
+}
+
+/**
+ * La parada a la que aplica el ancla "ahora [+ trayecto GPS]" del modo en
+ * vivo — mismo criterio EXACTO que el primer tramo del bucle de
+ * estimateArrivals (primera SIN visitar; si esa parada ya tiene una hora
+ * fija futura, ancla con la suya propia y el GPS no aplica → null). Se separa
+ * como función pura para que la UI (Ronda E: toggle de GPS en vivo) sepa a
+ * qué parada pedirle el trayecto sin duplicar la lógica del bucle.
+ */
+export function firstLiveAnchorPlace<P extends { id: string; start_time: string | null }>(
+  places: P[],
+  nowMin: number,
+  visitedIds?: Set<string>,
+): P | null {
+  for (const p of places) {
+    if (visitedIds?.has(p.id)) continue
+    const explicit = parseHM(p.start_time)
+    if (explicit != null && explicit >= nowMin) return null
+    return p
+  }
+  return null
 }
 
 /**
@@ -110,7 +137,7 @@ export function estimateArrivals(
   segmentDurations: Record<string, number | null>,
   opts: EstimateOpts = {},
 ): EstimateResult {
-  const { defaultStartMin = DEFAULT_START_MIN, nowMin, visitedIds, dayEndMin = DEFAULT_DAY_END_MIN } = opts
+  const { defaultStartMin = DEFAULT_START_MIN, nowMin, visitedIds, dayEndMin = DEFAULT_DAY_END_MIN, firstLegTravelMin } = opts
   const live = nowMin != null
   const arrivals: Record<string, number> = {}
   const overflowIds = new Set<string>()
@@ -128,7 +155,10 @@ export function estimateArrivals(
     let arrival: number
     if (clock == null) {
       if (live) {
-        arrival = nowMin!
+        // Primera parada sin visitar: por defecto se asume que ya estás allí
+        // (+0). Con GPS en vivo (Ronda E), firstLegTravelMin suma el trayecto
+        // real/aproximado desde tu posición — solo aplica aquí, una vez.
+        arrival = nowMin! + (firstLegTravelMin ?? 0)
       } else if (anyExplicit) {
         continue // hay horas fijas más adelante: no estimamos hacia atrás
       } else {

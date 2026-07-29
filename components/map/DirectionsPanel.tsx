@@ -8,72 +8,9 @@ import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { type Place } from '@/lib/trips/places'
 import { type TravelMode, TRAVEL_MODE_CONFIG } from '@/lib/trips/routes'
-import { type RouteResult, type PlaceLocation, type DirectionStep } from '@/app/actions/routes'
+import { type RouteResult, type PlaceLocation } from '@/app/actions/routes'
 import { withRouteCache } from '@/lib/maps/routeClientCache'
-
-// Compute the route CLIENT-SIDE with the already-loaded Google Maps JS
-// DirectionsService — no Vercel round-trip / cold start, so it's fast.
-async function computeRouteClient(
-  svc: google.maps.DirectionsService,
-  origin: PlaceLocation,
-  destination: PlaceLocation,
-  mode: TravelMode,
-): Promise<RouteResult | null> {
-  const toLoc = (l: PlaceLocation) =>
-    l.googlePlaceId ? { placeId: l.googlePlaceId } : { lat: l.lat, lng: l.lng }
-  const req: google.maps.DirectionsRequest = {
-    origin: toLoc(origin),
-    destination: toLoc(destination),
-    travelMode: (mode === 'TRANSIT_RAIL' ? 'TRANSIT' : mode) as google.maps.TravelMode,
-  }
-  if (mode === 'TRANSIT' || mode === 'TRANSIT_RAIL') {
-    req.transitOptions = {
-      departureTime: new Date(),
-      // TRANSIT = bus; TRANSIT_RAIL = metro/tren.
-      modes: (mode === 'TRANSIT_RAIL'
-        ? ['SUBWAY', 'TRAIN', 'TRAM', 'RAIL']
-        : ['BUS']) as google.maps.TransitMode[],
-    }
-  }
-
-  let res: google.maps.DirectionsResult
-  try { res = await svc.route(req) }
-  catch { return null }
-  const route = res.routes?.[0]
-  const leg = route?.legs?.[0]
-  if (!route || !leg) return null
-
-  const path = (route.overview_path ?? []).map(p => ({ lat: p.lat(), lng: p.lng() }))
-  const steps: DirectionStep[] = (leg.steps ?? []).map(s => {
-    const distanceM = s.distance?.value ?? 0
-    const durationMin = Math.max(1, Math.round((s.duration?.value ?? 0) / 60))
-    const td = s.transit
-    if (s.travel_mode === 'TRANSIT' && td) {
-      return {
-        kind: 'transit',
-        line:          td.line?.short_name || td.line?.name || '',
-        vehicleType:   td.line?.vehicle?.name || td.line?.vehicle?.type?.toString() || 'Transporte',
-        agency:        td.line?.agencies?.[0]?.name,
-        departureStop: td.departure_stop?.name ?? '',
-        arrivalStop:   td.arrival_stop?.name ?? '',
-        departureTime: td.departure_time?.text,
-        arrivalTime:   td.arrival_time?.text,
-        numStops:      td.num_stops ?? 0,
-        headsign:      td.headsign,
-        distanceM,
-        durationMin,
-      }
-    }
-    return {
-      kind: 'walk',
-      distanceM,
-      durationMin,
-      instruction: (s.instructions ?? '').replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').trim(),
-    }
-  })
-
-  return { path, durationMin: Math.round((leg.duration?.value ?? 0) / 60), steps }
-}
+import { computeRouteClient } from '@/lib/maps/computeRouteClient'
 
 interface Props {
   destination: Place | null
