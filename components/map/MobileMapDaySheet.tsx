@@ -1,7 +1,7 @@
 'use client'
 import { Fragment, useState, useMemo, useEffect } from 'react'
 import { motion } from 'framer-motion'
-import { ChevronUp, ChevronDown, Clock, MapPin, StickyNote, Plane, TrainFront, Bus, ArrowRight, Star, Footprints, Timer } from 'lucide-react'
+import { ChevronUp, ChevronDown, Clock, MapPin, StickyNote, Plane, TrainFront, Bus, ArrowRight, Star, Footprints, Timer, Route, Undo2 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { type DayWithPlaces, type Place } from '@/lib/trips/places'
 import { type Flight, type TransportType, getTransportForDay } from '@/lib/trips/flights'
@@ -42,6 +42,10 @@ interface Props {
   /** Se llama cuando el usuario cambia de día en el sheet, para que la lista
    *  del itinerario pueda abrir en el mismo día al volver a esa pestaña. */
   onActiveChange?: (id: string) => void
+  /** "Optimizar ruta" / "Deshacer" — fuente única en TripDetailView (useDayOptimizer), compartida con el itinerario. */
+  onOptimizeDay?: (dayId: string) => void
+  onUndoOptimize?: (dayId: string) => void
+  undoByDay?: Record<string, Place[]>
 }
 
 // Exportado: MapPanel usa la misma cifra para dar margen extra al fitBounds
@@ -58,7 +62,7 @@ const TRANSPORT: Record<TransportType, { label: string; icon: React.ElementType;
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 
-export function MobileMapDaySheet({ tripId, days, flights = [], onPlaceFocus, bottomOffset = 80, segmentDurations = {}, segmentModes = {}, tripDayEndMin = 1320, tripDayStartMin = 540, initialActiveId, onActiveChange }: Props) {
+export function MobileMapDaySheet({ tripId, days, flights = [], onPlaceFocus, bottomOffset = 80, segmentDurations = {}, segmentModes = {}, tripDayEndMin = 1320, tripDayStartMin = 540, initialActiveId, onActiveChange, onOptimizeDay, onUndoOptimize, undoByDay = {} }: Props) {
   const firstId = useMemo(() => days.find(d => d.places.length > 0)?.id ?? days[0]?.id ?? '', [days])
   const [activeId, setActiveId] = useState(() =>
     initialActiveId && days.some(d => d.id === initialActiveId) ? initialActiveId : firstId,
@@ -157,6 +161,13 @@ export function MobileMapDaySheet({ tripId, days, flights = [], onPlaceFocus, bo
     [places, effectiveSegmentDurations, arrivals],
   )
 
+  // "Optimizar ruta" — mismo criterio que el itinerario (DayColumn): al
+  // menos 3 paradas con ubicación. onOptimizeDay/onUndoOptimize ya son
+  // estables (useDayOptimizer en TripDetailView) — aquí solo se cierra sobre
+  // `active.id`, que cambia poco (solo al cambiar de día en el sheet).
+  const optimizable = places.filter(p => p.lat != null && p.lng != null).length >= 3
+  const canUndoOptimize = !!(active && undoByDay[active.id])
+
   const peekHeight      = typeof window !== 'undefined' ? Math.round(window.innerHeight * PEEK_RATIO) : 360
   const expandedHeight  = typeof window !== 'undefined' ? Math.round(window.innerHeight * EXPANDED_RATIO) : 560
   const collapsedHeight = 96
@@ -249,6 +260,31 @@ export function MobileMapDaySheet({ tripId, days, flights = [], onPlaceFocus, bo
               <span className="tabular-nums">termina {daySummary.endIsEstimate ? '~' : ''}{fmtHM(daySummary.endMin)}</span>
             </>
           )}
+          {active && canUndoOptimize && onUndoOptimize ? (
+            <>
+              <span className="text-ink-faint/30">·</span>
+              <button
+                onClick={() => onUndoOptimize(active.id)}
+                className="inline-flex items-center gap-1 text-[11px] font-semibold px-1.5 py-0.5 rounded-full text-ink-faint hover:text-ink-muted hover:bg-ink/[0.05] transition-colors"
+                title="Restaurar el orden anterior"
+              >
+                <Undo2 size={10} />
+                Deshacer
+              </button>
+            </>
+          ) : active && optimizable && onOptimizeDay ? (
+            <>
+              <span className="text-ink-faint/30">·</span>
+              <button
+                onClick={() => onOptimizeDay(active.id)}
+                className="inline-flex items-center gap-1 text-[11px] font-semibold px-1.5 py-0.5 rounded-full text-ink-faint hover:text-ink-muted hover:bg-ink/[0.05] transition-colors"
+                title="Reordenar las paradas por cercanía"
+              >
+                <Route size={10} />
+                Optimizar ruta
+              </button>
+            </>
+          ) : null}
           {isToday && (
             <>
               <span className="text-ink-faint/30">·</span>

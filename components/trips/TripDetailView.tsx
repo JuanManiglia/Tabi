@@ -28,7 +28,8 @@ import { MapPanel } from '@/components/map/MapPanel'
 import { MobileMapDaySheet } from '@/components/map/MobileMapDaySheet'
 import { type TravelMode, DAY_COLORS, deriveSegmentModes } from '@/lib/trips/routes'
 import { type DirectionStep } from '@/app/actions/routes'
-import { updateSegmentMode } from '@/app/actions/places'
+import { updateSegmentMode, reorderPlaces } from '@/app/actions/places'
+import { haversineKm } from '@/lib/trips/schedule'
 import { useIsDesktop } from '@/lib/hooks/useIsDesktop'
 import { CurrencyContext } from '@/lib/context/CurrencyContext'
 import { CollaboratorsSection } from './CollaboratorsSection'
@@ -51,6 +52,94 @@ const sectionFade = {
   animate:    { opacity: 1, y: 0 },
   exit:       { opacity: 0, y: 6 },
   transition: { duration: 0.18 },
+}
+
+const persistOrder = (tripId: string, dayId: string, order: Place[]) =>
+  reorderPlaces({ tripId, moves: order.map((p, idx) => ({ placeId: p.id, dayId, sortOrder: idx })) })
+
+/**
+ * "Optimizar ruta" + su "Deshacer" — única fuente compartida entre la lista
+ * del itinerario (ItineraryBoard, con drag&drop) y el sheet del mapa
+ * (MobileMapDaySheet), mismo patrón que segmentModes/segmentDurations de
+ * arriba. Antes vivía SOLO en ItineraryBoard: el sheet del mapa no tenía
+ * botón propio y optimizar desde el itinerario no se reflejaba en el mapa
+ * sin cambiar de pestaña.
+ *
+ * Identidades ESTABLES a propósito — el sheet del mapa comparte árbol con
+ * MapPanel/DayRouteLayer, que ya tuvo un bucle infinito por callbacks
+ * inestables en dependencias de efectos. optimizeDay/undoOptimize solo
+ * dependen de tripId/setItems (ambos estables toda la vida del componente)
+ * y leen items/undoByDay vigentes vía refs, nunca por closure — así ninguno
+ * cambia de referencia cuando cambian los datos, solo si cambiara el propio
+ * trip o la función setState (nunca).
+ */
+function useDayOptimizer(tripId: string, items: PlaceMap, setItems: React.Dispatch<React.SetStateAction<PlaceMap>>) {
+  const [undoByDay, setUndoByDay] = useState<Record<string, Place[]>>({})
+  const itemsRef = useRef(items)
+  useEffect(() => { itemsRef.current = items }, [items])
+  const undoByDayRef = useRef(undoByDay)
+  useEffect(() => { undoByDayRef.current = undoByDay }, [undoByDay])
+
+  // Greedy nearest-neighbour desde la primera parada. Los lugares sin
+  // coordenadas mantienen su orden relativo al final.
+  const optimizeDay = useCallback(async (dayId: string) => {
+    const arr = itemsRef.current[dayId] ?? []
+    const withCoords = arr.filter(p => p.lat != null && p.lng != null)
+    if (withCoords.length < 3) {
+      toast('Necesitas al menos 3 lugares con ubicación para optimizar')
+      return
+    }
+    const remaining = [...withCoords]
+    const ordered: Place[] = [remaining.shift()!]
+    while (remaining.length) {
+      const last = ordered[ordered.length - 1]
+      let bestIdx = 0, bestD = Infinity
+      remaining.forEach((p, i) => {
+        const d = haversineKm({ lat: last.lat!, lng: last.lng! }, { lat: p.lat!, lng: p.lng! })
+        if (d < bestD) { bestD = d; bestIdx = i }
+      })
+      ordered.push(remaining.splice(bestIdx, 1)[0])
+    }
+    const next = [...ordered, ...arr.filter(p => p.lat == null || p.lng == null)]
+
+    if (next.every((p, i) => p.id === arr[i].id)) {
+      toast('Este día ya está en el orden más corto ✓ · nada que reordenar')
+      return
+    }
+    const prevOrder = arr // snapshot for the in-header "Deshacer"
+    setItems(prev => ({ ...prev, [dayId]: next }))
+    try {
+      await persistOrder(tripId, dayId, next)
+      setUndoByDay(prev => ({ ...prev, [dayId]: prevOrder }))
+      toast.success('Ruta optimizada · pulsa "Deshacer" para revertir')
+    } catch {
+      setItems(prev => ({ ...prev, [dayId]: prevOrder })) // revert optimistic update
+      toast.error('No se pudo optimizar la ruta')
+    }
+  }, [tripId, setItems])
+
+  const undoOptimize = useCallback(async (dayId: string) => {
+    const prevOrder = undoByDayRef.current[dayId]
+    if (!prevOrder) return
+    setItems(prev => ({ ...prev, [dayId]: prevOrder }))
+    setUndoByDay(prev => { const n = { ...prev }; delete n[dayId]; return n })
+    try { await persistOrder(tripId, dayId, prevOrder); toast('Orden anterior restaurado') }
+    catch { toast.error('No se pudo deshacer') }
+  }, [tripId, setItems])
+
+  // Un reorder MANUAL (drag&drop en el itinerario) invalida el snapshot de
+  // deshacer de los días afectados — expuesto para que ItineraryBoard lo
+  // llame desde su propio handleDragEnd sin duplicar el estado de undo aquí.
+  const invalidateUndo = useCallback((dayIds: string[]) => {
+    setUndoByDay(prev => {
+      if (!dayIds.some(id => prev[id])) return prev
+      const n = { ...prev }
+      for (const id of dayIds) delete n[id]
+      return n
+    })
+  }, [])
+
+  return { optimizeDay, undoOptimize, undoByDay, invalidateUndo }
 }
 
 export function TripDetailView({ trip, itinerary, initialStays, initialWishlist, initialFlights, initialDiary, initialCollaborators, placesLimit }: Props) {
@@ -117,6 +206,9 @@ export function TripDetailView({ trip, itinerary, initialStays, initialWishlist,
     setSegmentDurations(prev => (key in prev && prev[key] === null) ? prev : { ...prev, [key]: null })
   }, [trip.id])
   const [items, setItems]                 = useState<PlaceMap>(() => buildMap(itinerary))
+  // "Optimizar ruta" + "Deshacer" — compartido entre la lista del itinerario
+  // y el sheet del mapa (ver useDayOptimizer arriba).
+  const { optimizeDay, undoOptimize, undoByDay, invalidateUndo } = useDayOptimizer(trip.id, items, setItems)
   const [tripCurrency, setTripCurrency]   = useState(trip.currency ?? 'EUR')
   const [sessionWishlist, setSessionWishlist] = useState<Place[]>([])
   const focusKeyRef                       = useRef(0)
@@ -327,6 +419,9 @@ export function TripDetailView({ trip, itinerary, initialStays, initialWishlist,
             segmentModes={segmentModes}
             segmentDurations={segmentDurations}
             onDurationsComputed={handleDurationsComputed}
+            onOptimizeDay={optimizeDay}
+            onUndoOptimize={undoOptimize}
+            undoByDay={undoByDay}
           />
         )}
 
@@ -359,6 +454,10 @@ export function TripDetailView({ trip, itinerary, initialStays, initialWishlist,
                 onSegmentModeChange={handleSegmentModeChange}
                 segmentDurations={segmentDurations}
                 onDurationsComputed={handleDurationsComputed}
+                onOptimizeDay={optimizeDay}
+                onUndoOptimize={undoOptimize}
+                undoByDay={undoByDay}
+                onManualReorder={invalidateUndo}
               />
             )}
             {activeSection === 'before' && (
@@ -597,6 +696,12 @@ interface ItineraryTabProps {
    *  pantalla). */
   segmentDurations: Record<string, number | null>
   onDurationsComputed: (durations: Record<string, number>) => void
+  /** "Optimizar ruta" / "Deshacer" — única fuente en TripDetailView (useDayOptimizer), compartida con MobileMapSection. */
+  onOptimizeDay: (dayId: string) => void
+  onUndoOptimize: (dayId: string) => void
+  undoByDay: Record<string, Place[]>
+  /** Invalida el snapshot de "Deshacer" de los días afectados tras un reorder MANUAL (drag&drop). */
+  onManualReorder: (dayIds: string[]) => void
 }
 
 // Conflictos de horario: paradas que suelen cerrar el día planificado (ámbar) o
@@ -649,7 +754,7 @@ function useClosedPlaces(tripId: string, itinerary: DayWithPlaces[], items: Plac
   return { closedPlaceIds, permanentlyClosedIds, closingByPlaceId }
 }
 
-function ItineraryTab({ trip, itinerary, items, setItems, onExpenseChange, onPlacePatched, accommodations, wishlistPlaces, onWishlistAdd, isLive, focusRequest, onPlaceFocus, flights, placesLimit, onNavigate, activeDayId, onActiveDayChange, segmentModes, onSegmentModeChange, segmentDurations, onDurationsComputed }: ItineraryTabProps) {
+function ItineraryTab({ trip, itinerary, items, setItems, onExpenseChange, onPlacePatched, accommodations, wishlistPlaces, onWishlistAdd, isLive, focusRequest, onPlaceFocus, flights, placesLimit, onNavigate, activeDayId, onActiveDayChange, segmentModes, onSegmentModeChange, segmentDurations, onDurationsComputed, onOptimizeDay, onUndoOptimize, undoByDay, onManualReorder }: ItineraryTabProps) {
   const isDesktop = useIsDesktop()
   const [segmentTransit,   setSegmentTransit]   = useState<Record<string, DirectionStep[]>>({})
   // Sincronización mapa → itinerario: al clicar un pin, se resalta su parada
@@ -744,6 +849,10 @@ function ItineraryTab({ trip, itinerary, items, setItems, onExpenseChange, onPla
           highlightedPlaceId={mapSelectedId}
           tripDayEndMin={trip.day_end_min}
           tripDayStartMin={trip.day_start_min}
+          onOptimizeDay={onOptimizeDay}
+          onUndoOptimize={onUndoOptimize}
+          undoByDay={undoByDay}
+          onManualReorder={onManualReorder}
         />
       </div>
 
@@ -808,9 +917,13 @@ interface MobileMapProps {
    *  también alimenta este mismo Record. */
   segmentDurations: Record<string, number | null>
   onDurationsComputed: (durations: Record<string, number>) => void
+  /** "Optimizar ruta" / "Deshacer" — única fuente en TripDetailView (useDayOptimizer), compartida con ItineraryTab. */
+  onOptimizeDay: (dayId: string) => void
+  onUndoOptimize: (dayId: string) => void
+  undoByDay: Record<string, Place[]>
 }
 
-function MobileMapSection({ trip, itinerary, items, wishlistPlaces, onWishlistAdd, onPlaceAdded, onPlacePatched, focusRequest, onPlaceFocus, flights, closedPlaceIds, permanentlyClosedIds, activeDayId, onActiveDayChange, segmentModes, segmentDurations, onDurationsComputed }: MobileMapProps & { focusRequest: { place: Place; key: number } | null; onPlaceFocus: (place: Place) => void }) {
+function MobileMapSection({ trip, itinerary, items, wishlistPlaces, onWishlistAdd, onPlaceAdded, onPlacePatched, focusRequest, onPlaceFocus, flights, closedPlaceIds, permanentlyClosedIds, activeDayId, onActiveDayChange, segmentModes, segmentDurations, onDurationsComputed, onOptimizeDay, onUndoOptimize, undoByDay }: MobileMapProps & { focusRequest: { place: Place; key: number } | null; onPlaceFocus: (place: Place) => void }) {
   const daysForMap = useMemo(
     () => itinerary.map(d => ({ ...d, places: items[d.id] ?? [] })),
     [itinerary, items],
@@ -858,6 +971,9 @@ function MobileMapSection({ trip, itinerary, items, wishlistPlaces, onWishlistAd
           tripDayStartMin={trip.day_start_min}
           initialActiveId={activeDayId ?? undefined}
           onActiveChange={onActiveDayChange}
+          onOptimizeDay={onOptimizeDay}
+          onUndoOptimize={onUndoOptimize}
+          undoByDay={undoByDay}
         />
       )}
     </div>
