@@ -209,6 +209,10 @@ export function TripDetailView({ trip, itinerary, initialStays, initialWishlist,
   // "Optimizar ruta" + "Deshacer" — compartido entre la lista del itinerario
   // y el sheet del mapa (ver useDayOptimizer arriba).
   const { optimizeDay, undoOptimize, undoByDay, invalidateUndo } = useDayOptimizer(trip.id, items, setItems)
+  // Tú + colaboradores aceptados — mismo criterio que getTripLedger (023) para
+  // "quién cuenta como persona del viaje". Prefill del reparto de gasto en
+  // hospedaje/transporte/reservas (Ronda G): "Sois N en este viaje".
+  const tripPeopleCount = 1 + initialCollaborators.filter(c => c.status === 'accepted').length
   const [tripCurrency, setTripCurrency]   = useState(trip.currency ?? 'EUR')
   const [sessionWishlist, setSessionWishlist] = useState<Place[]>([])
   const focusKeyRef                       = useRef(0)
@@ -506,16 +510,16 @@ export function TripDetailView({ trip, itinerary, initialStays, initialWishlist,
               />
             )}
             {activeSection === 'stays' && (
-              <StaysSection tripId={trip.id} initialStays={initialStays} />
+              <StaysSection tripId={trip.id} initialStays={initialStays} tripPeopleCount={tripPeopleCount} />
             )}
             {activeSection === 'flights' && (
               <div>
-                <FlightsSection tripId={trip.id} initialFlights={initialFlights} />
-                <BookingsSection tripId={trip.id} mode="car" />
+                <FlightsSection tripId={trip.id} initialFlights={initialFlights} tripPeopleCount={tripPeopleCount} />
+                <BookingsSection tripId={trip.id} mode="car" tripPeopleCount={tripPeopleCount} />
               </div>
             )}
             {activeSection === 'bookings' && (
-              <BookingsSection tripId={trip.id} mode="general" />
+              <BookingsSection tripId={trip.id} mode="general" tripPeopleCount={tripPeopleCount} />
             )}
             {activeSection === 'wishlist' && (
               <WishlistSection
@@ -530,6 +534,8 @@ export function TripDetailView({ trip, itinerary, initialStays, initialWishlist,
                 trip={trip}
                 itinerary={itinerary}
                 items={items}
+                stays={initialStays}
+                flights={initialFlights}
                 onCurrencyChange={setTripCurrency}
               />
             )}

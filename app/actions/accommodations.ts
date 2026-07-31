@@ -16,6 +16,8 @@ export type AccommodationInput = {
   confirmationNo?: string | null
   cost?: number | null
   notes?: string | null
+  isShared?: boolean
+  splitCount?: number
 }
 
 export async function createAccommodation(input: AccommodationInput): Promise<Accommodation> {
@@ -36,6 +38,8 @@ export async function createAccommodation(input: AccommodationInput): Promise<Ac
       confirmation_no: input.confirmationNo ?? null,
       cost:            input.cost ?? null,
       notes:           input.notes ?? null,
+      is_shared:       input.isShared ?? false,
+      split_count:     input.isShared ? Math.max(2, input.splitCount ?? 2) : 1,
     })
     .select()
     .single()
@@ -59,6 +63,8 @@ export async function updateAccommodation(id: string, tripId: string, input: Par
       ...(input.confirmationNo !== undefined && { confirmation_no: input.confirmationNo }),
       ...(input.cost           !== undefined && { cost: input.cost }),
       ...(input.notes          !== undefined && { notes: input.notes }),
+      ...(input.isShared       !== undefined && { is_shared: input.isShared }),
+      ...(input.splitCount     !== undefined && { split_count: input.splitCount }),
     })
     .eq('id', id)
     .eq('trip_id', tripId)

@@ -14,6 +14,10 @@ export interface Accommodation {
   notes: string | null
   photo_url: string | null
   created_at: string | null
+  /** Gasto compartido entre split_count personas (ver migración 033) — mismo
+   *  significado que en `places` (ExpenseSheet). */
+  is_shared: boolean
+  split_count: number
 }
 
 /** Returns the accommodation where the user slept on the night before `dayDate`. */

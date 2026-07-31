@@ -19,6 +19,10 @@ export type TripBooking = {
   confirmation_no: string | null
   cost: number | null
   notes: string | null
+  /** Gasto compartido entre split_count personas (ver migración 033) — mismo
+   *  significado que en `places` (ExpenseSheet). */
+  is_shared: boolean
+  split_count: number
 }
 
 export async function getTripBookings(tripId: string): Promise<{ available: boolean; bookings: TripBooking[] }> {
@@ -42,6 +46,8 @@ export async function createTripBooking(input: {
   location?: string | null
   confirmationNo?: string | null
   cost?: number | null
+  isShared?: boolean
+  splitCount?: number
 }): Promise<TripBooking | null> {
   const title = input.title.trim()
   if (!title) return null
@@ -58,6 +64,8 @@ export async function createTripBooking(input: {
       location:        input.location?.trim() || null,
       confirmation_no: input.confirmationNo?.trim() || null,
       cost:            input.cost ?? null,
+      is_shared:       input.isShared ?? false,
+      split_count:     input.isShared ? Math.max(2, input.splitCount ?? 2) : 1,
     })
     .select('*')
     .single()

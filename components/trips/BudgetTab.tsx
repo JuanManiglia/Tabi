@@ -1,13 +1,17 @@
 'use client'
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { PencilLine, Check, Wallet, BadgePercent } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { type TripWithStatus } from '@/lib/trips/queries'
 import { type DayWithPlaces } from '@/lib/trips/places'
+import { type Accommodation } from '@/lib/trips/accommodations'
+import { type Flight } from '@/lib/trips/flights'
 import { type PlaceMap } from '@/components/itinerary/ItineraryBoard'
 import { CATEGORY_CONFIG } from '@/components/itinerary/categoryConfig'
 import { updateTripBudget } from '@/app/actions/trips'
+import { getTripBookings, type TripBooking } from '@/app/actions/bookings'
+import { computeBudgetTotals } from '@/lib/trips/budget'
 import { useCurrency, currencySymbol, CURRENCIES } from '@/lib/context/CurrencyContext'
 import { LedgerSection } from './LedgerSection'
 
@@ -15,6 +19,8 @@ interface Props {
   trip: TripWithStatus
   itinerary: DayWithPlaces[]
   items: PlaceMap
+  stays: Accommodation[]
+  flights: Flight[]
   onCurrencyChange: (currency: string) => void
 }
 
@@ -56,7 +62,7 @@ const TAX_FREE_RATES: Record<string, { rate: number; name: string }> = {
   'Dinamarca':        { rate: 0.25, name: 'Dinamarca' },
 }
 
-export function BudgetTab({ trip, itinerary, items, onCurrencyChange }: Props) {
+export function BudgetTab({ trip, itinerary, items, stays, flights, onCurrencyChange }: Props) {
   const currency  = useCurrency()
   const symbol    = currencySymbol(currency)
 
@@ -65,34 +71,28 @@ export function BudgetTab({ trip, itinerary, items, onCurrencyChange }: Props) {
   const [budgetInput,   setBudgetInput]   = useState(String(trip.budget ?? ''))
   const [currencyInput, setCurrencyInput] = useState(currency)
 
-  // Live totals from shared items state
-  const allPlaces = itinerary.flatMap(d => items[d.id] ?? [])
+  // Reservas (coche, tour, entrada, restaurante…) — igual que BookingsSection,
+  // el presupuesto se carga su propia copia por cliente (no vive en
+  // TripDetailView todavía; degrada a [] pre-migración 026/033).
+  const [bookings, setBookings] = useState<TripBooking[]>([])
+  useEffect(() => {
+    getTripBookings(trip.id).then(res => setBookings(res.bookings)).catch(() => {})
+  }, [trip.id])
 
-  let personalTotal = 0
-  let groupTotal    = 0
-  let myGroupShare  = 0
-  for (const p of allPlaces) {
-    if (p.cost == null) continue
-    if (p.is_shared) {
-      groupTotal   += p.cost
-      myGroupShare += p.cost / Math.max(1, p.split_count ?? 1)
-    } else {
-      personalTotal += p.cost
-    }
-  }
-  const totalSpent = personalTotal + groupTotal   // full trip spend
-  const myTotal    = personalTotal + myGroupShare // what I actually pay
+  // Live totals from shared items state — funde places + hospedaje +
+  // transporte + reservas, cada uno con su propio reparto (Ronda G).
+  const allPlaces = itinerary.flatMap(d => items[d.id] ?? [])
+  const { personalTotal, groupTotal, myGroupShare, totalSpent, myTotal, byCategory, byDay: byDayTotals } =
+    computeBudgetTotals(itinerary, items, stays, flights, bookings)
+
   const hasBudget  = budget != null && budget > 0
   const remaining  = hasBudget ? budget - myTotal : null
   const pct        = hasBudget ? Math.min(myTotal / budget, 1) : 0
   const isOver     = hasBudget && myTotal > budget
 
-  // By category
-  const byCat = new Map<string, number>()
-  for (const p of allPlaces) {
-    if (p.cost != null && p.cost > 0) byCat.set(p.category, (byCat.get(p.category) ?? 0) + p.cost)
-  }
-  const sortedCats = Array.from(byCat.entries()).sort((a, b) => b[1] - a[1])
+  // By category — buckets Hospedaje/Transporte ya fusionados con stays/
+  // flights/bookings dentro de computeBudgetTotals.
+  const sortedCats = Object.entries(byCategory).sort((a, b) => b[1] - a[1])
   const maxCat     = sortedCats[0]?.[1] ?? 1
 
   // Tax Free: shopping expenses + first destination with known VAT rate
@@ -113,11 +113,9 @@ export function BudgetTab({ trip, itinerary, items, onCurrencyChange }: Props) {
     ? Math.round(shoppingTotal * taxFreeInfo.rate / (1 + taxFreeInfo.rate))
     : 0
 
-  // By day
-  const byDay = itinerary.map(d => ({
-    day:   d,
-    total: (items[d.id] ?? []).reduce((s, p) => s + (p.cost ?? 0), 0),
-  }))
+  // By day — mismo orden que itinerary, zip con los totales ya calculados
+  // (incluyen estancias/vuelos/reservas de ese día).
+  const byDay = itinerary.map((d, i) => ({ day: d, total: byDayTotals[i]?.total ?? 0 }))
 
   const openEdit = () => {
     setBudgetInput(budget != null ? String(budget) : '')

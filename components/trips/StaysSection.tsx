@@ -10,10 +10,13 @@ import { type Accommodation } from '@/lib/trips/accommodations'
 import { createAccommodation, deleteAccommodation, type AccommodationInput } from '@/app/actions/accommodations'
 import { parseAccommodationEmail, searchHotelSuggestions, type HotelSuggestion } from '@/app/actions/ai'
 import { useCurrency, currencySymbol } from '@/lib/context/CurrencyContext'
+import { SharedCostField } from './SharedCostField'
 
 interface Props {
   tripId: string
   initialStays: Accommodation[]
+  /** 1 + colaboradores aceptados — prefill del reparto al marcar "Gasto compartido". */
+  tripPeopleCount: number
 }
 
 const fmtDate = (d: string) =>
@@ -24,7 +27,7 @@ const nights = (a: Accommodation) => {
   return Math.round(ms / 86_400_000)
 }
 
-export function StaysSection({ tripId, initialStays }: Props) {
+export function StaysSection({ tripId, initialStays, tripPeopleCount }: Props) {
   const [stays, setStays]     = useState<Accommodation[]>(initialStays)
   const [sheetOpen, setSheet] = useState(false)
   const currency = useCurrency()
@@ -82,6 +85,7 @@ export function StaysSection({ tripId, initialStays }: Props) {
       <AddStaySheet
         open={sheetOpen}
         tripId={tripId}
+        tripPeopleCount={tripPeopleCount}
         onClose={() => setSheet(false)}
         onCreated={handleCreated}
       />
@@ -141,9 +145,10 @@ const EMPTY_FORM = {
   checkInTime: '', checkOutTime: '', confirmationNo: '', cost: '',
 }
 
-function AddStaySheet({ open, tripId, onClose, onCreated }: {
+function AddStaySheet({ open, tripId, tripPeopleCount, onClose, onCreated }: {
   open: boolean
   tripId: string
+  tripPeopleCount: number
   onClose: () => void
   onCreated: (stay: Accommodation) => void
 }) {
@@ -153,6 +158,8 @@ function AddStaySheet({ open, tripId, onClose, onCreated }: {
   const [form,      setForm]     = useState(EMPTY_FORM)
   const [placeLat,  setPlaceLat] = useState<number | null>(null)
   const [placeLng,  setPlaceLng] = useState<number | null>(null)
+  const [isShared,  setIsShared] = useState(false)
+  const [splitCount, setSplitCount] = useState(2)
   const [saving,    setSaving]   = useState(false)
   const [mounted,   setMounted]  = useState(false)
 
@@ -206,6 +213,8 @@ function AddStaySheet({ open, tripId, onClose, onCreated }: {
         checkOutTime:   form.checkOutTime || null,
         confirmationNo: form.confirmationNo.trim() || null,
         cost:           form.cost ? parseFloat(form.cost) : null,
+        isShared,
+        splitCount,
       }
       const stay = await createAccommodation(input)
       onCreated(stay)
@@ -214,6 +223,8 @@ function AddStaySheet({ open, tripId, onClose, onCreated }: {
       setMode('manual')
       setPlaceLat(null)
       setPlaceLng(null)
+      setIsShared(false)
+      setSplitCount(2)
       toast.success('Alojamiento añadido')
     } catch {
       toast.error('No se pudo guardar')
@@ -323,6 +334,12 @@ function AddStaySheet({ open, tripId, onClose, onCreated }: {
                   <Field label="Coste total">
                     <input type="number" min="0" step="0.01" value={form.cost} onChange={setField('cost')} placeholder="0" />
                   </Field>
+                  <SharedCostField
+                    isShared={isShared}
+                    splitCount={splitCount}
+                    tripPeopleCount={tripPeopleCount}
+                    onChange={(shared, count) => { setIsShared(shared); setSplitCount(count) }}
+                  />
                 </>
               )}
             </div>

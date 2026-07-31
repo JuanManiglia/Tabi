@@ -17,10 +17,13 @@ import { createFlight, deleteFlight, type FlightInput } from '@/app/actions/flig
 import { parseFlightEmail, type ParsedFlight, searchCitySuggestions, type CitySuggestion } from '@/app/actions/ai'
 import { useCurrency, currencySymbol } from '@/lib/context/CurrencyContext'
 import { AttachmentList } from './AttachmentList'
+import { SharedCostField } from './SharedCostField'
 
 interface Props {
   tripId: string
   initialFlights: Flight[]
+  /** 1 + colaboradores aceptados — prefill del reparto al marcar "Gasto compartido". */
+  tripPeopleCount: number
 }
 
 const fmtDate = (d: string | null) =>
@@ -28,7 +31,7 @@ const fmtDate = (d: string | null) =>
 
 const fmtTime = (t: string | null) => t?.slice(0, 5) ?? null
 
-export function FlightsSection({ tripId, initialFlights }: Props) {
+export function FlightsSection({ tripId, initialFlights, tripPeopleCount }: Props) {
   const [flights, setFlights] = useState<Flight[]>(initialFlights)
   const [sheetOpen, setSheet] = useState(false)
   const currency = useCurrency()
@@ -91,6 +94,7 @@ export function FlightsSection({ tripId, initialFlights }: Props) {
       <AddFlightSheet
         open={sheetOpen}
         tripId={tripId}
+        tripPeopleCount={tripPeopleCount}
         onClose={() => setSheet(false)}
         onCreated={handleCreated}
       />
@@ -216,9 +220,10 @@ function parsedToForm(p: ParsedFlight): FormState {
   }
 }
 
-function AddFlightSheet({ open, tripId, onClose, onCreated }: {
+function AddFlightSheet({ open, tripId, tripPeopleCount, onClose, onCreated }: {
   open: boolean
   tripId: string
+  tripPeopleCount: number
   onClose: () => void
   onCreated: (f: Flight) => void
 }) {
@@ -228,6 +233,8 @@ function AddFlightSheet({ open, tripId, onClose, onCreated }: {
   const [parsed,    setParsed]   = useState<ParsedFlight[]>([])
   const [parsedIdx, setParsedIdx]= useState(0)
   const [form,      setForm]     = useState<FormState>(EMPTY_FORM)
+  const [isShared,  setIsShared] = useState(false)
+  const [splitCount, setSplitCount] = useState(2)
   const [saving,    setSaving]   = useState(false)
   const [mounted,   setMounted]  = useState(false)
 
@@ -236,6 +243,7 @@ function AddFlightSheet({ open, tripId, onClose, onCreated }: {
   const resetAll = () => {
     setMode('email'); setEmail(''); setParsed([]); setParsedIdx(0)
     setForm(EMPTY_FORM)
+    setIsShared(false); setSplitCount(2)
   }
 
   const setField = (k: keyof FormState) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
@@ -281,6 +289,8 @@ function AddFlightSheet({ open, tripId, onClose, onCreated }: {
         confirmationNo:   form.confirmationNo.trim()   || null,
         cost:             form.cost ? parseFloat(form.cost) : null,
         notes:            form.notes.trim()            || null,
+        isShared,
+        splitCount,
       }
       const flight = await createFlight(input)
       onCreated(flight)
@@ -474,6 +484,12 @@ function AddFlightSheet({ open, tripId, onClose, onCreated }: {
                   <Field label="Coste total">
                     <input type="number" min="0" step="0.01" value={form.cost} onChange={setField('cost')} placeholder="0" />
                   </Field>
+                  <SharedCostField
+                    isShared={isShared}
+                    splitCount={splitCount}
+                    tripPeopleCount={tripPeopleCount}
+                    onChange={(shared, count) => { setIsShared(shared); setSplitCount(count) }}
+                  />
                   <Field label="Notas">
                     <input type="text" value={form.notes} onChange={setField('notes')} placeholder="Equipaje incluido, asiento…" />
                   </Field>

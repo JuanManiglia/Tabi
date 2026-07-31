@@ -19,6 +19,10 @@ export interface Flight {
   notes: string | null
   sort_order: number
   created_at: string
+  /** Gasto compartido entre split_count personas (ver migración 033) — mismo
+   *  significado que en `places` (ExpenseSheet). */
+  is_shared: boolean
+  split_count: number
 }
 
 /** Transports departing on `dayDate` — surfaced inline in that day's itinerary. */

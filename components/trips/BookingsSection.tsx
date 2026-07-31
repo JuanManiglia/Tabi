@@ -8,6 +8,7 @@ import { useCurrency, currencySymbol } from '@/lib/context/CurrencyContext'
 import { getTripBookings, createTripBooking, deleteTripBooking, type BookingKind, type TripBooking } from '@/app/actions/bookings'
 import { track } from '@/lib/analytics'
 import { AttachmentList } from './AttachmentList'
+import { SharedCostField } from './SharedCostField'
 
 // Reservas del viaje sobre la tabla trip_bookings, repartidas en dos sitios:
 // el coche de alquiler vive bajo Transporte (mode="car") y el resto (tour,
@@ -25,7 +26,7 @@ const KINDS: Record<BookingKind, { label: string; icon: React.ElementType; tile:
 const fmtDate = (d: string | null) =>
   d ? new Date(d + 'T00:00:00').toLocaleDateString('es-ES', { weekday: 'short', day: 'numeric', month: 'short' }) : null
 
-export function BookingsSection({ tripId, mode = 'general' }: { tripId: string; mode?: 'car' | 'general' }) {
+export function BookingsSection({ tripId, mode = 'general', tripPeopleCount }: { tripId: string; mode?: 'car' | 'general'; tripPeopleCount: number }) {
   const currency = useCurrency()
   const symbol   = currencySymbol(currency)
   const carMode  = mode === 'car'
@@ -46,6 +47,8 @@ export function BookingsSection({ tripId, mode = 'general' }: { tripId: string; 
   const [location, setLocation] = useState('')
   const [confirmationNo, setConfirmationNo] = useState('')
   const [cost, setCost] = useState('')
+  const [isShared, setIsShared] = useState(false)
+  const [splitCount, setSplitCount] = useState(2)
 
   const reload = useCallback(async () => {
     try {
@@ -69,6 +72,8 @@ export function BookingsSection({ tripId, mode = 'general' }: { tripId: string; 
       location:       location || null,
       confirmationNo: confirmationNo || null,
       cost:           cost.trim() ? parseFloat(cost) : null,
+      isShared,
+      splitCount,
     })
     setSaving(false)
     if (!created) { toast.error('No se pudo guardar. ¿Está aplicada la migración 026?'); return }
@@ -76,6 +81,7 @@ export function BookingsSection({ tripId, mode = 'general' }: { tripId: string; 
     track('booking_created', { kind })
     setAdding(false)
     setTitle(''); setDate(''); setTime(''); setEndDate(''); setLocation(''); setConfirmationNo(''); setCost('')
+    setIsShared(false); setSplitCount(2)
     toast.success('Reserva añadida')
   }
 
@@ -259,6 +265,13 @@ export function BookingsSection({ tripId, mode = 'general' }: { tripId: string; 
                 onChange={e => setCost(e.target.value)}
                 placeholder={`Coste en ${currency} (opcional)`}
                 className="w-full px-3 py-2 text-sm bg-surface-subtle border border-ink/[0.08] rounded-xl focus:outline-none focus:ring-2 focus:ring-brand-400/30 text-ink placeholder:text-ink-faint"
+              />
+
+              <SharedCostField
+                isShared={isShared}
+                splitCount={splitCount}
+                tripPeopleCount={tripPeopleCount}
+                onChange={(shared, count) => { setIsShared(shared); setSplitCount(count) }}
               />
 
               <div className="flex gap-2">

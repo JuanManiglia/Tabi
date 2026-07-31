@@ -19,6 +19,8 @@ export interface FlightInput {
   confirmationNo?: string | null
   cost?: number | null
   notes?: string | null
+  isShared?: boolean
+  splitCount?: number
 }
 
 export async function createFlight(input: FlightInput): Promise<Flight> {
@@ -52,6 +54,8 @@ export async function createFlight(input: FlightInput): Promise<Flight> {
       cost:              input.cost              ?? null,
       notes:             input.notes             ?? null,
       sort_order:        maxOrder + 1,
+      is_shared:         input.isShared ?? false,
+      split_count:       input.isShared ? Math.max(2, input.splitCount ?? 2) : 1,
     })
     .select('*')
     .single()
