@@ -14,11 +14,13 @@ import { track } from '@/lib/analytics'
 
 const GROUP_ORDER = ['Documentos', 'Ropa', 'Salud y aseo', 'Tecnología', 'Otros']
 
-export function PackingSection({ tripId, destination, startDate, endDate }: {
+export function PackingSection({ tripId, destination, startDate, endDate, canEdit }: {
   tripId: string
   destination: string
   startDate: string | null
   endDate: string | null
+  /** Ronda I — false para un colaborador 'viewer': sin generar/añadir/marcar/borrar. */
+  canEdit: boolean
 }) {
   const [items,      setItems]      = useState<ChecklistItem[]>([])
   const [available,  setAvailable]  = useState(true)
@@ -118,14 +120,16 @@ export function PackingSection({ tripId, destination, startDate, endDate }: {
             <span className="text-[11px] font-semibold text-ink-muted tabular-nums">{done}/{total}</span>
           )}
         </div>
-        <button
-          onClick={generate}
-          disabled={generating}
-          className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold px-2.5 py-1.5 rounded-full bg-surface-subtle hover:bg-surface-muted text-ink-muted border border-ink/[0.08] transition-colors disabled:opacity-60"
-        >
-          {generating ? <Loader2 size={12} className="animate-spin" /> : <Sparkles size={12} />}
-          {total === 0 ? 'Generar con IA' : 'Completar con IA'}
-        </button>
+        {canEdit && (
+          <button
+            onClick={generate}
+            disabled={generating}
+            className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold px-2.5 py-1.5 rounded-full bg-surface-subtle hover:bg-surface-muted text-ink-muted border border-ink/[0.08] transition-colors disabled:opacity-60"
+          >
+            {generating ? <Loader2 size={12} className="animate-spin" /> : <Sparkles size={12} />}
+            {total === 0 ? 'Generar con IA' : 'Completar con IA'}
+          </button>
+        )}
       </div>
 
       {/* Progress */}
@@ -154,7 +158,8 @@ export function PackingSection({ tripId, destination, startDate, endDate }: {
               {groupItems.map(item => (
                 <div key={item.id} className="flex items-center gap-2.5 px-3.5 py-1.5 group">
                   <button
-                    onClick={() => toggle(item)}
+                    onClick={() => canEdit && toggle(item)}
+                    disabled={!canEdit}
                     role="checkbox"
                     aria-checked={item.checked}
                     className={cn(
@@ -169,7 +174,8 @@ export function PackingSection({ tripId, destination, startDate, endDate }: {
                     )}
                   </button>
                   <button
-                    onClick={() => toggle(item)}
+                    onClick={() => canEdit && toggle(item)}
+                    disabled={!canEdit}
                     className={cn(
                       'flex-1 text-left text-[13px] leading-snug transition-colors',
                       item.checked ? 'text-ink-faint line-through' : 'text-ink',
@@ -177,13 +183,15 @@ export function PackingSection({ tripId, destination, startDate, endDate }: {
                   >
                     {item.label}
                   </button>
-                  <button
-                    onClick={() => remove(item)}
-                    title="Eliminar"
-                    className="p-1 rounded-lg text-ink-faint/40 hover:text-red-500 transition-colors opacity-0 group-hover:opacity-100 focus:opacity-100"
-                  >
-                    <Trash2 size={12} />
-                  </button>
+                  {canEdit && (
+                    <button
+                      onClick={() => remove(item)}
+                      title="Eliminar"
+                      className="p-1 rounded-lg text-ink-faint/40 hover:text-red-500 transition-colors opacity-0 group-hover:opacity-100 focus:opacity-100"
+                    >
+                      <Trash2 size={12} />
+                    </button>
+                  )}
                 </div>
               ))}
             </div>
@@ -193,23 +201,25 @@ export function PackingSection({ tripId, destination, startDate, endDate }: {
       )}
 
       {/* Add item */}
-      <div className="flex gap-2">
-        <input
-          value={newLabel}
-          onChange={e => setNewLabel(e.target.value)}
-          onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); add() } }}
-          placeholder="Añadir a la lista…"
-          className="flex-1 px-3 py-2 text-[13px] bg-surface-subtle border border-ink/[0.08] rounded-xl focus:outline-none focus:ring-2 focus:ring-brand-400/30 text-ink placeholder:text-ink-faint"
-        />
-        <button
-          onClick={add}
-          disabled={!newLabel.trim()}
-          aria-label="Añadir"
-          className="px-3 py-2 bg-brand-400 text-white rounded-xl disabled:opacity-40 hover:bg-brand-500 transition-colors"
-        >
-          <Plus size={16} />
-        </button>
-      </div>
+      {canEdit && (
+        <div className="flex gap-2">
+          <input
+            value={newLabel}
+            onChange={e => setNewLabel(e.target.value)}
+            onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); add() } }}
+            placeholder="Añadir a la lista…"
+            className="flex-1 px-3 py-2 text-[13px] bg-surface-subtle border border-ink/[0.08] rounded-xl focus:outline-none focus:ring-2 focus:ring-brand-400/30 text-ink placeholder:text-ink-faint"
+          />
+          <button
+            onClick={add}
+            disabled={!newLabel.trim()}
+            aria-label="Añadir"
+            className="px-3 py-2 bg-brand-400 text-white rounded-xl disabled:opacity-40 hover:bg-brand-500 transition-colors"
+          >
+            <Plus size={16} />
+          </button>
+        </div>
+      )}
     </section>
   )
 }

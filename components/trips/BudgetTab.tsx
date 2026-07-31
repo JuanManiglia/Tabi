@@ -22,6 +22,8 @@ interface Props {
   stays: Accommodation[]
   flights: Flight[]
   onCurrencyChange: (currency: string) => void
+  /** Ronda I — false para un colaborador 'viewer': sin editar presupuesto ni tocar el ledger. */
+  canEdit: boolean
 }
 
 const fmt = (n: number) =>
@@ -62,7 +64,7 @@ const TAX_FREE_RATES: Record<string, { rate: number; name: string }> = {
   'Dinamarca':        { rate: 0.25, name: 'Dinamarca' },
 }
 
-export function BudgetTab({ trip, itinerary, items, stays, flights, onCurrencyChange }: Props) {
+export function BudgetTab({ trip, itinerary, items, stays, flights, onCurrencyChange, canEdit }: Props) {
   const currency  = useCurrency()
   const symbol    = currencySymbol(currency)
 
@@ -180,7 +182,7 @@ export function BudgetTab({ trip, itinerary, items, stays, flights, onCurrencyCh
       <div className="bg-surface rounded-2xl border border-ink/[0.06] shadow-card p-5 space-y-4">
         <div className="flex items-center justify-between">
           <p className="text-sm font-semibold text-ink">Presupuesto total</p>
-          {!editingBudget && (
+          {canEdit && !editingBudget && (
             hasBudget ? (
               <button
                 onClick={openEdit}
@@ -293,7 +295,7 @@ export function BudgetTab({ trip, itinerary, items, stays, flights, onCurrencyCh
       )}
 
       {/* ── Saldos del grupo (quién pagó qué) ───────────────────────────── */}
-      <LedgerSection tripId={trip.id} />
+      <LedgerSection tripId={trip.id} canEdit={canEdit} />
 
       {/* ── Category breakdown ──────────────────────────────────────────── */}
       {sortedCats.length > 0 && (

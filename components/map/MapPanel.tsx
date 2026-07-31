@@ -122,6 +122,11 @@ interface Props {
    *  (mismo patrón que onExpenseChange) para que el cronograma recalcule al
    *  instante y ningún re-render lo pise. */
   onPlacePatched?: (placeId: string, patch: Partial<Place>) => void
+  /** Ronda I — false para un colaborador 'viewer': sin editores en la ficha
+   *  (estrella, duración, gasto, notas) ni "añadir al itinerario"/"lista de
+   *  deseos" desde el mapa. La reparación de foto rota (refreshPlacePhoto)
+   *  queda siempre activa: no muta el plan, solo repara una URL caducada. */
+  canEdit?: boolean
 }
 
 export function MapPanel(props: Props) {
@@ -166,7 +171,7 @@ function todayHoursFrom(oh: { weekdayDescriptions?: string[] } | null | undefine
 const fmtDur = (min: number) =>
   min >= 60 ? `${Math.floor(min / 60)}h${min % 60 > 0 ? ` ${min % 60}min` : ''}` : `${min} min`
 
-function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focusRequest, segmentModes, onDurationsComputed, onTransitStepsComputed, wishlistPlaces, onWishlistAdd, onPlacePanelOpenChange, onSearchOpenChange, onItinerarySelect, closedPlaceIds, permanentlyClosedIds, onPlacePatched }: Props) {
+function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focusRequest, segmentModes, onDurationsComputed, onTransitStepsComputed, wishlistPlaces, onWishlistAdd, onPlacePanelOpenChange, onSearchOpenChange, onItinerarySelect, closedPlaceIds, permanentlyClosedIds, onPlacePatched, canEdit = true }: Props) {
   const [selected, setSelected]           = useState<SelectedPlace | null>(null)
   // Fuente de verdad para estancia/⭐ de una parada GUARDADA: SIEMPRE los datos
   // vivos de `places` (mismo `items` que alimenta el resto del itinerario) en
@@ -1086,7 +1091,7 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
                 </button>
               ))}
               <div className="ml-auto flex items-center gap-1">
-                {selected.savedPlaceId && (
+                {canEdit && selected.savedPlaceId && (
                   <button
                     onClick={handleToggleStarred}
                     title={liveStarred ? 'Quitar de imprescindibles' : 'Marcar como imprescindible'}
@@ -1098,7 +1103,12 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
                     <Star size={15} className={cn(liveStarred && 'fill-amber-500')} />
                   </button>
                 )}
-                {!selected.saved && (
+                {!canEdit && selected.savedPlaceId && liveStarred && (
+                  <span className="w-8 h-8 flex items-center justify-center text-amber-500" title="Imprescindible ⭐">
+                    <Star size={15} className="fill-amber-500" />
+                  </span>
+                )}
+                {canEdit && !selected.saved && (
                   <button
                     onClick={handleWishlist}
                     disabled={wishing}
@@ -1177,7 +1187,7 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
                     {(() => { const Icon = CATEGORY_CONFIG[selected.category].icon; return <Icon size={18} className={CATEGORY_CONFIG[selected.category].text} /> })()}
                   </div>
                   <div className="flex items-center gap-1">
-                    {!selected.saved && (
+                    {canEdit && !selected.saved && (
                       <button
                         onClick={handleWishlist}
                         disabled={wishing}
@@ -1285,11 +1295,13 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
                       trigger={({ onClick }) => (
                         <button
                           onClick={onClick}
+                          disabled={!canEdit}
                           className={cn(
-                            'inline-flex items-center gap-1.5 transition-colors hover:text-brand-400',
+                            'inline-flex items-center gap-1.5 transition-colors',
+                            canEdit ? 'hover:text-brand-400' : 'pointer-events-none',
                             isManualDwell ? 'text-ink-muted font-medium' : 'text-ink-faint',
                           )}
-                          title="Duración de la visita — toca para cambiarla"
+                          title={canEdit ? 'Duración de la visita — toca para cambiarla' : 'Duración de la visita'}
                         >
                           <Timer size={12} className="flex-shrink-0" />
                           {isManualDwell ? fmtDur(dwellMin) : `~${fmtDur(dwellMin)}`}
@@ -1417,24 +1429,33 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
                       <Check size={13} strokeWidth={3} />
                       {visited ? 'Visitado' : 'Marcar visitado'}
                     </button>
-                    <button
-                      onClick={() => { setNoteEditing(v => !v); setCostEditing(false) }}
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[12px] font-medium bg-surface-subtle text-ink-muted hover:text-ink transition-colors"
-                    >
-                      <StickyNote size={13} />
-                      {noteVal ? 'Nota' : '+ Nota'}
-                    </button>
-                    <button
-                      onClick={() => { setCostEditing(v => !v); setNoteEditing(false) }}
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[12px] font-medium bg-surface-subtle text-ink-muted hover:text-ink transition-colors"
-                    >
-                      <Wallet size={13} />
-                      {costVal ? `${symbol} ${costVal}` : '+ Costo'}
-                    </button>
+                    {canEdit ? (
+                      <button
+                        onClick={() => { setNoteEditing(v => !v); setCostEditing(false) }}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[12px] font-medium bg-surface-subtle text-ink-muted hover:text-ink transition-colors"
+                      >
+                        <StickyNote size={13} />
+                        {noteVal ? 'Nota' : '+ Nota'}
+                      </button>
+                    ) : null}
+                    {canEdit ? (
+                      <button
+                        onClick={() => { setCostEditing(v => !v); setNoteEditing(false) }}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[12px] font-medium bg-surface-subtle text-ink-muted hover:text-ink transition-colors"
+                      >
+                        <Wallet size={13} />
+                        {costVal ? `${symbol} ${costVal}` : '+ Costo'}
+                      </button>
+                    ) : costVal ? (
+                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[12px] font-medium bg-surface-subtle text-ink-muted">
+                        <Wallet size={13} />
+                        {symbol} {costVal}
+                      </span>
+                    ) : null}
                   </div>
 
                   {/* Note editor */}
-                  {noteEditing && (
+                  {canEdit && noteEditing && (
                     <textarea
                       value={noteVal}
                       onChange={e => setNoteVal(e.target.value)}
@@ -1445,12 +1466,12 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
                       className="w-full text-[13px] text-ink bg-surface-subtle border border-brand-400/30 rounded-xl px-3 py-2 resize-none focus:outline-none focus:ring-2 focus:ring-brand-400/30 placeholder:text-ink-faint"
                     />
                   )}
-                  {!noteEditing && noteVal && (
+                  {(!canEdit || !noteEditing) && noteVal && (
                     <p className="text-[12.5px] text-ink-muted italic leading-snug">{noteVal}</p>
                   )}
 
                   {/* Cost editor */}
-                  {costEditing && (
+                  {canEdit && costEditing && (
                     <div className="flex items-center gap-2">
                       <span className="text-[13px] text-ink-faint">{symbol}</span>
                       <input
@@ -1475,7 +1496,7 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
                     Cómo llegar
                   </button>
                 </div>
-              ) : (
+              ) : canEdit ? (
                 <div className="border-t border-ink/[0.06] pt-3">
                   <p className="text-[11px] font-medium text-ink-faint mb-2">Añadir al itinerario</p>
                   <div className="flex flex-col gap-2">
@@ -1505,7 +1526,7 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
                     </button>
                   </div>
                 </div>
-              )}
+              ) : null}
             </div>
             )}
 

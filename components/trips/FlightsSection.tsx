@@ -25,6 +25,8 @@ interface Props {
   setFlights: React.Dispatch<React.SetStateAction<Flight[]>>
   /** 1 + colaboradores aceptados — prefill del reparto al marcar "Gasto compartido". */
   tripPeopleCount: number
+  /** Ronda I — false para un colaborador 'viewer': sin alta, sin borrado, coste de solo lectura. */
+  canEdit: boolean
 }
 
 const fmtDate = (d: string | null) =>
@@ -32,7 +34,7 @@ const fmtDate = (d: string | null) =>
 
 const fmtTime = (t: string | null) => t?.slice(0, 5) ?? null
 
-export function FlightsSection({ tripId, flights, setFlights, tripPeopleCount }: Props) {
+export function FlightsSection({ tripId, flights, setFlights, tripPeopleCount, canEdit }: Props) {
   const [sheetOpen, setSheet] = useState(false)
 
   const handleCreated = (flight: Flight) => {
@@ -91,36 +93,42 @@ export function FlightsSection({ tripId, flights, setFlights, tripPeopleCount }:
             tripPeopleCount={tripPeopleCount}
             onDelete={() => handleDelete(flight.id)}
             onCostChange={(cost, isShared, splitCount) => handleCostChange(flight.id, cost, isShared, splitCount)}
+            canEdit={canEdit}
           />
         ))
       )}
 
-      <button
-        onClick={() => setSheet(true)}
-        className="w-full flex items-center justify-center gap-2 py-3 rounded-2xl border-2 border-dashed border-ink/[0.08] hover:border-brand-400/40 text-sm text-ink-muted hover:text-brand-400 transition-colors"
-      >
-        <Plus size={16} />
-        Añadir transporte
-      </button>
+      {canEdit && (
+        <button
+          onClick={() => setSheet(true)}
+          className="w-full flex items-center justify-center gap-2 py-3 rounded-2xl border-2 border-dashed border-ink/[0.08] hover:border-brand-400/40 text-sm text-ink-muted hover:text-brand-400 transition-colors"
+        >
+          <Plus size={16} />
+          Añadir transporte
+        </button>
+      )}
 
-      <AddFlightSheet
-        open={sheetOpen}
-        tripId={tripId}
-        tripPeopleCount={tripPeopleCount}
-        onClose={() => setSheet(false)}
-        onCreated={handleCreated}
-      />
+      {canEdit && (
+        <AddFlightSheet
+          open={sheetOpen}
+          tripId={tripId}
+          tripPeopleCount={tripPeopleCount}
+          onClose={() => setSheet(false)}
+          onCreated={handleCreated}
+        />
+      )}
     </div>
   )
 }
 
 // ─── Flight card ──────────────────────────────────────────────────────────────
 
-function FlightCard({ flight, tripPeopleCount, onDelete, onCostChange }: {
+function FlightCard({ flight, tripPeopleCount, onDelete, onCostChange, canEdit }: {
   flight: Flight
   tripPeopleCount: number
   onDelete: () => void
   onCostChange: (cost: number | null, isShared: boolean, splitCount: number) => Promise<void>
+  canEdit: boolean
 }) {
   const [savingCost, setSavingCost] = useState(false)
   const handleCost = async (cost: number | null, isShared: boolean, splitCount: number) => {
@@ -199,6 +207,7 @@ function FlightCard({ flight, tripPeopleCount, onDelete, onCostChange }: {
                 saving={savingCost}
                 onSave={handleCost}
                 className="text-xs font-semibold text-ink"
+                readOnly={!canEdit}
               />
             </div>
 
@@ -207,13 +216,15 @@ function FlightCard({ flight, tripPeopleCount, onDelete, onCostChange }: {
           </div>
         </div>
 
-        <button
-          onClick={onDelete}
-          className="p-1.5 rounded-lg text-ink-faint hover:text-red-500 opacity-0 group-hover:opacity-100 transition-[opacity,color] duration-150 flex-shrink-0"
-          aria-label="Eliminar vuelo"
-        >
-          <Trash2 size={15} />
-        </button>
+        {canEdit && (
+          <button
+            onClick={onDelete}
+            className="p-1.5 rounded-lg text-ink-faint hover:text-red-500 opacity-0 group-hover:opacity-100 transition-[opacity,color] duration-150 flex-shrink-0"
+            aria-label="Eliminar vuelo"
+          >
+            <Trash2 size={15} />
+          </button>
+        )}
       </div>
     </div>
   )

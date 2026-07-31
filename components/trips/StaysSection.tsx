@@ -18,6 +18,8 @@ interface Props {
   setStays: React.Dispatch<React.SetStateAction<Accommodation[]>>
   /** 1 + colaboradores aceptados — prefill del reparto al marcar "Gasto compartido". */
   tripPeopleCount: number
+  /** Ronda I — false para un colaborador 'viewer': sin alta, sin borrado, coste de solo lectura. */
+  canEdit: boolean
 }
 
 const fmtDate = (d: string) =>
@@ -28,7 +30,7 @@ const nights = (a: Accommodation) => {
   return Math.round(ms / 86_400_000)
 }
 
-export function StaysSection({ tripId, stays, setStays, tripPeopleCount }: Props) {
+export function StaysSection({ tripId, stays, setStays, tripPeopleCount, canEdit }: Props) {
   const [sheetOpen, setSheet] = useState(false)
 
   const handleCreated = (stay: Accommodation) => {
@@ -80,38 +82,44 @@ export function StaysSection({ tripId, stays, setStays, tripPeopleCount }: Props
             tripPeopleCount={tripPeopleCount}
             onDelete={() => handleDelete(stay.id)}
             onCostChange={(cost, isShared, splitCount) => handleCostChange(stay.id, cost, isShared, splitCount)}
+            canEdit={canEdit}
           />
         ))
       )}
 
       {/* Add button */}
-      <button
-        onClick={() => setSheet(true)}
-        className="w-full flex items-center justify-center gap-2 py-3 rounded-2xl border-2 border-dashed border-ink/[0.08] hover:border-brand-400/40 text-sm text-ink-muted hover:text-brand-400 transition-colors"
-      >
-        <Plus size={16} />
-        Añadir alojamiento
-      </button>
+      {canEdit && (
+        <button
+          onClick={() => setSheet(true)}
+          className="w-full flex items-center justify-center gap-2 py-3 rounded-2xl border-2 border-dashed border-ink/[0.08] hover:border-brand-400/40 text-sm text-ink-muted hover:text-brand-400 transition-colors"
+        >
+          <Plus size={16} />
+          Añadir alojamiento
+        </button>
+      )}
 
       {/* Sheet */}
-      <AddStaySheet
-        open={sheetOpen}
-        tripId={tripId}
-        tripPeopleCount={tripPeopleCount}
-        onClose={() => setSheet(false)}
-        onCreated={handleCreated}
-      />
+      {canEdit && (
+        <AddStaySheet
+          open={sheetOpen}
+          tripId={tripId}
+          tripPeopleCount={tripPeopleCount}
+          onClose={() => setSheet(false)}
+          onCreated={handleCreated}
+        />
+      )}
     </div>
   )
 }
 
 // ─── Stay card ────────────────────────────────────────────────────────────────
 
-function StayCard({ stay, tripPeopleCount, onDelete, onCostChange }: {
+function StayCard({ stay, tripPeopleCount, onDelete, onCostChange, canEdit }: {
   stay: Accommodation
   tripPeopleCount: number
   onDelete: () => void
   onCostChange: (cost: number | null, isShared: boolean, splitCount: number) => Promise<void>
+  canEdit: boolean
 }) {
   const n = nights(stay)
   const [savingCost, setSavingCost] = useState(false)
@@ -152,18 +160,21 @@ function StayCard({ stay, tripPeopleCount, onDelete, onCostChange }: {
                 saving={savingCost}
                 onSave={handleCost}
                 className="text-xs font-semibold text-ink"
+                readOnly={!canEdit}
               />
             </div>
             <AttachmentList tripId={stay.trip_id} parentType="accommodation" parentId={stay.id} />
           </div>
         </div>
-        <button
-          onClick={onDelete}
-          className="p-1.5 rounded-lg text-ink-faint hover:text-red-500 opacity-0 group-hover:opacity-100 transition-[opacity,color] duration-150 flex-shrink-0"
-          aria-label="Eliminar alojamiento"
-        >
-          <Trash2 size={15} />
-        </button>
+        {canEdit && (
+          <button
+            onClick={onDelete}
+            className="p-1.5 rounded-lg text-ink-faint hover:text-red-500 opacity-0 group-hover:opacity-100 transition-[opacity,color] duration-150 flex-shrink-0"
+            aria-label="Eliminar alojamiento"
+          >
+            <Trash2 size={15} />
+          </button>
+        )}
       </div>
     </div>
   )

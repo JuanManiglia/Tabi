@@ -18,7 +18,7 @@ import { track } from '@/lib/analytics'
 const fmt2 = (n: number) =>
   new Intl.NumberFormat('es-ES', { minimumFractionDigits: 0, maximumFractionDigits: 2 }).format(n)
 
-export function LedgerSection({ tripId }: { tripId: string }) {
+export function LedgerSection({ tripId, canEdit }: { tripId: string; canEdit: boolean }) {
   const currency = useCurrency()
   const symbol   = currencySymbol(currency)
 
@@ -148,17 +148,19 @@ export function LedgerSection({ tripId }: { tripId: string }) {
       <div className="bg-surface rounded-2xl border border-ink/[0.06] shadow-card p-5 space-y-4">
         <div className="flex items-center justify-between">
           <p className="text-sm font-semibold text-ink">Saldos del grupo</p>
-          <button
-            onClick={openAddForm}
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-brand-400 text-white text-xs font-semibold rounded-lg hover:bg-brand-500 transition-colors"
-          >
-            <Plus size={13} />
-            Añadir gasto
-          </button>
+          {canEdit && (
+            <button
+              onClick={openAddForm}
+              className="flex items-center gap-1.5 px-3 py-1.5 bg-brand-400 text-white text-xs font-semibold rounded-lg hover:bg-brand-500 transition-colors"
+            >
+              <Plus size={13} />
+              Añadir gasto
+            </button>
+          )}
         </div>
 
         {/* Add-expense form */}
-        {adding && (
+        {canEdit && adding && (
           <div className="bg-surface-subtle rounded-xl p-4 space-y-3">
             <div className="flex gap-2">
               <input
@@ -265,14 +267,16 @@ export function LedgerSection({ tripId }: { tripId: string }) {
                 <ArrowRight size={13} className="text-ink-faint flex-shrink-0" />
                 <span className="font-medium text-ink truncate">{nameOf(t.to)}</span>
                 <span className="ml-auto font-bold tabular-nums text-ink">{symbol} {fmt2(t.amount)}</span>
-                <button
-                  onClick={() => settle(t)}
-                  disabled={busy}
-                  title="Registrar este pago como hecho"
-                  className="px-2.5 py-1 text-[11px] font-semibold rounded-lg border border-emerald-300 dark:border-emerald-500/40 text-emerald-600 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-500/10 transition-colors disabled:opacity-50"
-                >
-                  Pagado
-                </button>
+                {canEdit && (
+                  <button
+                    onClick={() => settle(t)}
+                    disabled={busy}
+                    title="Registrar este pago como hecho"
+                    className="px-2.5 py-1 text-[11px] font-semibold rounded-lg border border-emerald-300 dark:border-emerald-500/40 text-emerald-600 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-500/10 transition-colors disabled:opacity-50"
+                  >
+                    Pagado
+                  </button>
+                )}
               </div>
             ))}
           </div>
@@ -296,13 +300,15 @@ export function LedgerSection({ tripId }: { tripId: string }) {
                   </p>
                 </div>
                 <span className="text-sm font-semibold tabular-nums text-ink">{symbol} {fmt2(e.amount)}</span>
-                <button
-                  onClick={() => removeExpense(e.id)}
-                  title="Eliminar gasto"
-                  className="p-1.5 rounded-lg text-ink-faint/50 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10 transition-colors opacity-0 group-hover:opacity-100 focus:opacity-100"
-                >
-                  <Trash2 size={13} />
-                </button>
+                {canEdit && (
+                  <button
+                    onClick={() => removeExpense(e.id)}
+                    title="Eliminar gasto"
+                    className="p-1.5 rounded-lg text-ink-faint/50 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10 transition-colors opacity-0 group-hover:opacity-100 focus:opacity-100"
+                  >
+                    <Trash2 size={13} />
+                  </button>
+                )}
               </div>
             ))}
             {ledger.settlements.map(s => (
@@ -317,13 +323,15 @@ export function LedgerSection({ tripId }: { tripId: string }) {
                   <p className="text-[11px] text-ink-faint">liquidación</p>
                 </div>
                 <span className="text-sm font-semibold tabular-nums text-emerald-600 dark:text-emerald-400">{symbol} {fmt2(s.amount)}</span>
-                <button
-                  onClick={() => removeSettlement(s.id)}
-                  title="Eliminar liquidación"
-                  className="p-1.5 rounded-lg text-ink-faint/50 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10 transition-colors opacity-0 group-hover:opacity-100 focus:opacity-100"
-                >
-                  <Trash2 size={13} />
-                </button>
+                {canEdit && (
+                  <button
+                    onClick={() => removeSettlement(s.id)}
+                    title="Eliminar liquidación"
+                    className="p-1.5 rounded-lg text-ink-faint/50 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10 transition-colors opacity-0 group-hover:opacity-100 focus:opacity-100"
+                  >
+                    <Trash2 size={13} />
+                  </button>
+                )}
               </div>
             ))}
           </div>

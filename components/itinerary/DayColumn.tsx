@@ -65,6 +65,9 @@ interface Props {
    *  selector "Otro día" del sugeridor de saltos. */
   allDays: DayWithPlaces[]
   allItems: Record<string, Place[]>
+  /** Ronda I — false para un colaborador 'viewer': apaga toda mutación del
+   *  día (título, horario, optimizar, altas, IA) y de sus paradas. */
+  canEdit: boolean
 }
 
 export function DayColumn({
@@ -72,7 +75,7 @@ export function DayColumn({
   segmentModes, segmentDurations, segmentTransit,
   onPlaceAdded, onPlaceDeleted, onSegmentModeChange, onOptimizeDay, onUndoOptimize, canUndoOptimize, onPlaceFocus, onExpenseChange, onDurationsAdjusted, onDurationChange,
   accommodations, wishlistPlaces, flights, allTripPlaces, closedPlaceIds, permanentlyClosedIds, closingByPlaceId, highlightedPlaceId, tripDayEndMin, tripDayStartMin,
-  allDays, allItems,
+  allDays, allItems, canEdit,
 }: Props) {
   const dayColor   = DAY_COLORS[dayIndex % DAY_COLORS.length]
   const [collapsed, setCollapsed] = useState(false)
@@ -365,7 +368,13 @@ export function DayColumn({
                   </button>
                 </>
               )}
-              <DayTitleEditor dayId={day.id} tripId={tripId} initialTitle={day.title} dayColor={dayColor} />
+              {canEdit ? (
+                <DayTitleEditor dayId={day.id} tripId={tripId} initialTitle={day.title} dayColor={dayColor} />
+              ) : day.title ? (
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-ink-muted italic">
+                  <span className="text-ink-faint/30">·</span>{day.title}
+                </span>
+              ) : null}
             </div>
           </div>
 
@@ -379,7 +388,7 @@ export function DayColumn({
                 <MapIcon size={13} />
               </button>
             )}
-            {canUndoOptimize && onUndoOptimize ? (
+            {canEdit && canUndoOptimize && onUndoOptimize ? (
               <button
                 onClick={e => { e.stopPropagation(); onUndoOptimize(day.id) }}
                 title="Restaurar el orden anterior"
@@ -388,7 +397,7 @@ export function DayColumn({
                 <Undo2 size={12} />
                 <span className="hidden sm:inline">Deshacer</span>
               </button>
-            ) : optimizable && onOptimizeDay ? (
+            ) : canEdit && optimizable && onOptimizeDay ? (
               <button
                 onClick={e => { e.stopPropagation(); onOptimizeDay(day.id) }}
                 title="Reordenar las paradas por cercanía"
@@ -398,17 +407,19 @@ export function DayColumn({
                 <span className="hidden sm:inline">Optimizar ruta</span>
               </button>
             ) : null}
-            {hasMissingDuration && (
+            {canEdit && hasMissingDuration && (
               <DurationsAIButton tripId={tripId} dayId={day.id} onAdjusted={onDurationsAdjusted} />
             )}
-            <DayScheduleEditor
-              dayId={day.id}
-              tripId={tripId}
-              startOverride={day.day_start_min}
-              endOverride={day.day_end_min}
-              tripStartMin={tripDayStartMin}
-              tripEndMin={tripDayEndMin}
-            />
+            {canEdit && (
+              <DayScheduleEditor
+                dayId={day.id}
+                tripId={tripId}
+                startOverride={day.day_start_min}
+                endOverride={day.day_end_min}
+                tripStartMin={tripDayStartMin}
+                tripEndMin={tripDayEndMin}
+              />
+            )}
             <ChevronDown
               size={14}
               className={cn(
@@ -433,6 +444,7 @@ export function DayColumn({
             otherDays={otherDaysForMove}
             onPlaceDeleted={onPlaceDeleted}
             onPlaceAdded={onPlaceAdded}
+            canEdit={canEdit}
           />
 
           {/* Transport departing today (from the Transporte section, matched by date) */}
@@ -504,10 +516,11 @@ export function DayColumn({
                         tripId={tripId}
                         accent={dayColor}
                         onRouteFocus={() => onPlaceFocus?.(place)}
-                        onInsertHere={() => setInsertAfterId(prevPlace.id)}
+                        onInsertHere={canEdit ? () => setInsertAfterId(prevPlace.id) : undefined}
+                        canEdit={canEdit}
                       />
                     )}
-                    {segKey && insertAfterId === prevPlace.id && (
+                    {canEdit && segKey && insertAfterId === prevPlace.id && (
                       <div className="pl-[52px] py-2">
                         <AddPlaceInline
                           tripId={tripId}
@@ -559,6 +572,7 @@ export function DayColumn({
                       })()}
                       highlighted={highlightedPlaceId === place.id}
                       liveGpsMin={gps.enabled && anchorPlace?.id === place.id ? firstLeg.min : undefined}
+                      canEdit={canEdit}
                     />
                   </Fragment>
                 )
@@ -577,7 +591,7 @@ export function DayColumn({
           </div>
 
           {/* ── Volver al hotel ────────────────────────── */}
-          {(stayForDay || checkInDay || checkOutDay) && (
+          {canEdit && (stayForDay || checkInDay || checkOutDay) && (
             <ReturnToHotelButton
               accommodation={(checkOutDay ?? checkInDay ?? stayForDay)!}
               tripId={tripId}
@@ -588,6 +602,7 @@ export function DayColumn({
           )}
 
           {/* ── Add buttons ────────────────────────────── */}
+          {canEdit && (
           <div className="mt-3 space-y-2 pl-[52px]">
             <SuggestPlacesButton
               tripId={tripId}
@@ -637,6 +652,7 @@ export function DayColumn({
               </button>
             )}
           </div>
+          )}
 
           <NearbyFoodSheet
             open={foodOpen}

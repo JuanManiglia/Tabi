@@ -19,9 +19,12 @@ interface Props {
   destination: string
   initialEntries: DiaryEntry[]
   itinerary: DayWithPlaces[]
+  /** Ronda I — false para un colaborador 'viewer': sin nuevas entradas, sin
+   *  editar/borrar las existentes. "Generar guion" queda activo (solo lee). */
+  canEdit: boolean
 }
 
-export function DiarySection({ tripId, tripTitle, destination, initialEntries, itinerary }: Props) {
+export function DiarySection({ tripId, tripTitle, destination, initialEntries, itinerary, canEdit }: Props) {
   const [entries,       setEntries]       = useState<DiaryEntry[]>(initialEntries)
   const [addingDayId,   setAddingDayId]   = useState<string | null>(null)
   const [addingFree,    setAddingFree]    = useState(false)
@@ -94,9 +97,10 @@ export function DiarySection({ tripId, tripTitle, destination, initialEntries, i
               itinerary={itinerary}
               onUpdated={handleUpdated}
               onDeleted={handleDeleted}
+              canEdit={canEdit}
             />
           ))}
-          {addingFree && (
+          {canEdit && addingFree && (
             <NewEntryCard
               tripId={tripId}
               dayId={null}
@@ -129,6 +133,7 @@ export function DiarySection({ tripId, tripTitle, destination, initialEntries, i
             onCancelAdding={() => setAddingDayId(null)}
             onUpdated={handleUpdated}
             onDeleted={handleDeleted}
+            canEdit={canEdit}
           />
         )
       })}
@@ -140,13 +145,15 @@ export function DiarySection({ tripId, tripTitle, destination, initialEntries, i
         </div>
       )}
 
-      <button
-        onClick={() => setAddingFree(true)}
-        className="w-full flex items-center justify-center gap-2 py-3 rounded-2xl border-2 border-dashed border-ink/[0.08] hover:border-brand-400/40 text-sm text-ink-muted hover:text-brand-400 transition-colors"
-      >
-        <Plus size={16} />
-        Nueva nota general
-      </button>
+      {canEdit && (
+        <button
+          onClick={() => setAddingFree(true)}
+          className="w-full flex items-center justify-center gap-2 py-3 rounded-2xl border-2 border-dashed border-ink/[0.08] hover:border-brand-400/40 text-sm text-ink-muted hover:text-brand-400 transition-colors"
+        >
+          <Plus size={16} />
+          Nueva nota general
+        </button>
+      )}
 
       {/* Script modal */}
       {mounted && (
@@ -167,7 +174,7 @@ export function DiarySection({ tripId, tripTitle, destination, initialEntries, i
 
 function DayGroup({
   day, dateLabel, entries, isAdding, itinerary,
-  onStartAdding, onCreated, onCancelAdding, onUpdated, onDeleted,
+  onStartAdding, onCreated, onCancelAdding, onUpdated, onDeleted, canEdit,
 }: {
   day: DayWithPlaces
   dateLabel: string
@@ -179,6 +186,7 @@ function DayGroup({
   onCancelAdding: () => void
   onUpdated: (id: string, content: string) => void
   onDeleted: (id: string) => void
+  canEdit: boolean
 }) {
   const [collapsed, setCollapsed] = useState(false)
 
@@ -201,13 +209,15 @@ function DayGroup({
           <p className="text-xs text-ink-faint">{entries.length} {entries.length === 1 ? 'entrada' : 'entradas'}</p>
         </div>
         <div className="flex items-center gap-1">
-          <button
-            onClick={onStartAdding}
-            title="Nueva entrada para este día"
-            className="p-1.5 rounded-lg text-ink-faint hover:text-brand-400 hover:bg-brand-50 transition-colors"
-          >
-            <Plus size={14} />
-          </button>
+          {canEdit && (
+            <button
+              onClick={onStartAdding}
+              title="Nueva entrada para este día"
+              className="p-1.5 rounded-lg text-ink-faint hover:text-brand-400 hover:bg-brand-50 transition-colors"
+            >
+              <Plus size={14} />
+            </button>
+          )}
           {entries.length > 0 && (
             <button
               onClick={() => setCollapsed(v => !v)}
@@ -229,9 +239,10 @@ function DayGroup({
               itinerary={itinerary}
               onUpdated={onUpdated}
               onDeleted={onDeleted}
+              canEdit={canEdit}
             />
           ))}
-          {isAdding && (
+          {canEdit && isAdding && (
             <NewEntryCard
               tripId={day.trip_id}
               dayId={day.id}
@@ -241,7 +252,7 @@ function DayGroup({
               onCancel={onCancelAdding}
             />
           )}
-          {entries.length === 0 && !isAdding && (
+          {canEdit && entries.length === 0 && !isAdding && (
             <button
               onClick={onStartAdding}
               className="w-full text-left px-3 py-3 rounded-xl border border-dashed border-ink/[0.08] hover:border-brand-400/30 text-xs text-ink-faint hover:text-brand-400 transition-colors"
@@ -260,12 +271,13 @@ function DayGroup({
 type SaveStatus = 'idle' | 'saving' | 'saved'
 
 function EntryCard({
-  entry, itinerary, onUpdated, onDeleted,
+  entry, itinerary, onUpdated, onDeleted, canEdit,
 }: {
   entry: DiaryEntry
   itinerary: DayWithPlaces[]
   onUpdated: (id: string, content: string) => void
   onDeleted: (id: string) => void
+  canEdit: boolean
 }) {
   const [value,    setValue]    = useState(entry.content)
   const [status,   setStatus]   = useState<SaveStatus>('idle')
@@ -342,6 +354,7 @@ function EntryCard({
         value={value}
         onChange={handleChange}
         onBlur={handleBlur}
+        readOnly={!canEdit}
         placeholder="Escribe tus impresiones, sensaciones, lo que viste, oliste, sentiste…"
         rows={4}
         className="w-full resize-none bg-transparent px-4 py-3 text-sm text-ink leading-relaxed placeholder:text-ink-faint/60 focus:outline-none"
@@ -361,13 +374,15 @@ function EntryCard({
             </span>
           )}
         </div>
-        <button
-          onClick={handleDelete}
-          disabled={deleting}
-          className="p-1.5 rounded-lg text-ink-faint hover:text-red-500 opacity-0 group-hover:opacity-100 transition-[opacity,color] duration-150"
-        >
-          {deleting ? <Loader2 size={13} className="animate-spin" /> : <Trash2 size={13} />}
-        </button>
+        {canEdit && (
+          <button
+            onClick={handleDelete}
+            disabled={deleting}
+            className="p-1.5 rounded-lg text-ink-faint hover:text-red-500 opacity-0 group-hover:opacity-100 transition-[opacity,color] duration-150"
+          >
+            {deleting ? <Loader2 size={13} className="animate-spin" /> : <Trash2 size={13} />}
+          </button>
+        )}
       </div>
     </div>
   )

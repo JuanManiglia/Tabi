@@ -19,6 +19,10 @@ interface Props {
   /** Clase del trigger cuando SÍ hay coste — cada tarjeta mantiene su propio tamaño. */
   className?: string
   label?: string
+  /** Ronda I — un colaborador 'viewer' ve el coste (+ el chip de reparto) pero
+   *  no puede tocarlo: el trigger deja de ser un <button> y no hay "+ coste"
+   *  cuando no hay ninguno todavía (nada que ofrecer para crear). */
+  readOnly?: boolean
 }
 
 const fmt = (n: number) => n.toLocaleString('es-ES', { maximumFractionDigits: 2 })
@@ -32,7 +36,7 @@ const fmt = (n: number) => n.toLocaleString('es-ES', { maximumFractionDigits: 2 
  * pantallas estrechas — por eso el sheet móvil escapa del todo con un portal
  * en vez de intentar reposicionarse dentro de la tarjeta.
  */
-export function CostEditor({ cost, isShared, splitCount, tripPeopleCount, saving, onSave, className, label = 'Coste total' }: Props) {
+export function CostEditor({ cost, isShared, splitCount, tripPeopleCount, saving, onSave, className, label = 'Coste total', readOnly }: Props) {
   const currency = useCurrency()
   const symbol   = currencySymbol(currency)
   const [open,    setOpen]    = useState(false)
@@ -68,6 +72,10 @@ export function CostEditor({ cost, isShared, splitCount, tripPeopleCount, saving
 
   const myShare = cost != null && isShared ? cost / Math.max(1, splitCount) : null
 
+  // Ronda I — nada que tocar y nada que crear: sin coste, un viewer no ve
+  // siquiera el "+ coste" (no hay affordance de alta para quien no puede escribir).
+  if (readOnly && cost == null) return null
+
   const form = (
     <div className="space-y-3">
       <input
@@ -94,16 +102,22 @@ export function CostEditor({ cost, isShared, splitCount, tripPeopleCount, saving
   return (
     <>
       <div ref={wrapRef} className="relative inline-flex items-center gap-1.5" onClick={e => e.stopPropagation()}>
-        <button
-          type="button"
-          onClick={() => setOpen(true)}
-          className={cn(
-            'text-left',
-            cost != null ? className : 'text-xs font-medium text-ink-faint hover:text-brand-400 transition-colors',
-          )}
-        >
-          {cost != null ? `${symbol} ${fmt(cost)}` : '+ coste'}
-        </button>
+        {readOnly ? (
+          <span className={cn('text-left', className)}>
+            {symbol} {fmt(cost!)}
+          </span>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setOpen(true)}
+            className={cn(
+              'text-left',
+              cost != null ? className : 'text-xs font-medium text-ink-faint hover:text-brand-400 transition-colors',
+            )}
+          >
+            {cost != null ? `${symbol} ${fmt(cost)}` : '+ coste'}
+          </button>
+        )}
 
         {myShare != null && (
           <span className="inline-flex items-center text-[10.5px] font-semibold text-brand-500 bg-brand-50 dark:bg-brand-400/10 px-1.5 py-0.5 rounded-full whitespace-nowrap">
@@ -112,7 +126,7 @@ export function CostEditor({ cost, isShared, splitCount, tripPeopleCount, saving
         )}
 
         {/* Popover anclado — escritorio */}
-        {isDesktop && open && (
+        {!readOnly && isDesktop && open && (
           <div className="absolute top-full left-0 mt-1.5 z-20 w-64 bg-surface rounded-xl border border-ink/[0.08] shadow-card p-3.5">
             <p className="text-[11px] font-semibold text-ink-muted mb-2.5">{label}</p>
             {form}
@@ -136,7 +150,7 @@ export function CostEditor({ cost, isShared, splitCount, tripPeopleCount, saving
       </div>
 
       {/* Bottom sheet portado a <body> — móvil */}
-      {mounted && !isDesktop && createPortal(
+      {!readOnly && mounted && !isDesktop && createPortal(
         <AnimatePresence>
           {open && (
             <>

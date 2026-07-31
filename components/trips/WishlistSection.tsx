@@ -19,9 +19,14 @@ interface Props {
   initialWishlist: Place[]
   itinerary: DayWithPlaces[]
   onAssignedToDay: (place: Place, dayId: string) => void
+  /** Ronda I — "Añadir lugar" y votar/comentar quedan SIEMPRE activos incluso
+   *  para un colaborador 'viewer' (petición explícita: opinar no es editar el
+   *  plan). false apaga solo lo que sí muta el plan: borrar y asignar a un
+   *  día del itinerario. */
+  canEdit: boolean
 }
 
-export function WishlistSection({ tripId, initialWishlist, itinerary, onAssignedToDay }: Props) {
+export function WishlistSection({ tripId, initialWishlist, itinerary, onAssignedToDay, canEdit }: Props) {
   const [wishlist, setWishlist] = useState<Place[]>(initialWishlist)
   const [sheetOpen, setSheet]  = useState(false)
 
@@ -127,6 +132,7 @@ export function WishlistSection({ tripId, initialWishlist, itinerary, onAssigned
             commentCount={commentCounts[place.id] ?? 0}
             onVote={dir => handleVote(place.id, dir)}
             onOpenComments={() => setCommentsFor(place)}
+            canEdit={canEdit}
           />
         ))
       )}
@@ -162,7 +168,7 @@ export function WishlistSection({ tripId, initialWishlist, itinerary, onAssigned
 
 // ─── Wish card ────────────────────────────────────────────────────────────────
 
-function WishCard({ place, itinerary, onAssign, onDelete, vote, commentCount, onVote, onOpenComments }: {
+function WishCard({ place, itinerary, onAssign, onDelete, vote, commentCount, onVote, onOpenComments, canEdit }: {
   place: Place
   itinerary: DayWithPlaces[]
   onAssign: (dayId: string) => void
@@ -172,6 +178,7 @@ function WishCard({ place, itinerary, onAssign, onDelete, vote, commentCount, on
   commentCount: number
   onVote: (dir: 1 | -1) => void
   onOpenComments: () => void
+  canEdit: boolean
 }) {
   const [dayPicker, setDayPicker] = useState(false)
   const [assigning, setAssigning] = useState(false)
@@ -196,31 +203,35 @@ function WishCard({ place, itinerary, onAssign, onDelete, vote, commentCount, on
           {place.address && <p className="text-xs text-ink-faint mt-0.5 truncate">{place.address}</p>}
           {place.notes && <p className="text-xs text-ink-muted mt-1 line-clamp-2 leading-relaxed">{place.notes}</p>}
         </div>
-        <button
-          onClick={onDelete}
-          className="p-1.5 rounded-lg text-ink-faint hover:text-red-500 opacity-0 group-hover:opacity-100 transition-[opacity,color] duration-150 flex-shrink-0"
-          aria-label="Eliminar"
-        >
-          <Trash2 size={15} />
-        </button>
+        {canEdit && (
+          <button
+            onClick={onDelete}
+            className="p-1.5 rounded-lg text-ink-faint hover:text-red-500 opacity-0 group-hover:opacity-100 transition-[opacity,color] duration-150 flex-shrink-0"
+            aria-label="Eliminar"
+          >
+            <Trash2 size={15} />
+          </button>
+        )}
       </div>
 
       <div className="border-t border-ink/[0.06] px-4 py-2.5">
         <div className="flex items-center justify-between gap-2">
-          <button
-            onClick={() => setDayPicker(v => !v)}
-            disabled={assigning}
-            className="flex items-center gap-1.5 text-xs text-brand-400 font-medium hover:text-brand-500 transition-colors disabled:opacity-50"
-          >
-            {assigning
-              ? <Loader2 size={12} className="animate-spin" />
-              : <CalendarDays size={12} />
-            }
-            {assigning ? 'Asignando…' : 'Añadir al itinerario'}
-            {!assigning && (
-              <ChevronDown size={11} className={cn('transition-transform', dayPicker && 'rotate-180')} />
-            )}
-          </button>
+          {canEdit ? (
+            <button
+              onClick={() => setDayPicker(v => !v)}
+              disabled={assigning}
+              className="flex items-center gap-1.5 text-xs text-brand-400 font-medium hover:text-brand-500 transition-colors disabled:opacity-50"
+            >
+              {assigning
+                ? <Loader2 size={12} className="animate-spin" />
+                : <CalendarDays size={12} />
+              }
+              {assigning ? 'Asignando…' : 'Añadir al itinerario'}
+              {!assigning && (
+                <ChevronDown size={11} className={cn('transition-transform', dayPicker && 'rotate-180')} />
+              )}
+            </button>
+          ) : <span />}
 
           {/* Votos del grupo + comentarios */}
           {vote && (

@@ -23,7 +23,7 @@ describe('TripForm', () => {
 
   it('pre-fills values when editing existing trip', () => {
     const trip = {
-      id: '1', title: 'Japón 2026', start_date: '2026-09-01', end_date: '2026-09-16',
+      id: '1', owner_id: 'u1', title: 'Japón 2026', start_date: '2026-09-01', end_date: '2026-09-16',
       currency: 'EUR', budget: 3000, day_end_min: 1320, day_start_min: 540, notes: null, cover_url: null, cover_attribution: null,
       is_public: false, is_template: false, template_description: null,
       opt_in_explore: false, opt_in_explore_at: null, template_published_at: null,

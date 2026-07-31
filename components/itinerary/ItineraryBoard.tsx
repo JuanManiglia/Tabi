@@ -72,6 +72,9 @@ interface Props {
   undoByDay: Record<string, Place[]>
   /** Invalida el snapshot de "Deshacer" de los días afectados tras un reorder MANUAL (drag&drop) — llamado desde handleDragEnd. */
   onManualReorder: (dayIds: string[]) => void
+  /** Ronda I — false para un colaborador 'viewer': apaga drag (sensores vacíos)
+   *  y toda mutación de la tarjeta/día (papelera, editores, altas, IA). */
+  canEdit: boolean
 }
 
 // AdjustedDuration siempre viene de un camino con IA (estimateDurationsAI /
@@ -98,7 +101,7 @@ const applyDurationChange = (items: PlaceMap, placeId: string, minutes: number |
   return next
 }
 
-export function ItineraryBoard({ days, tripId, tripTitle, destination, items, setItems, segmentModes, segmentDurations, segmentTransit, onSegmentModeChange, onPlaceFocus, onExpenseChange, accommodations, wishlistPlaces, flights, closedPlaceIds, permanentlyClosedIds, closingByPlaceId, suggestionsByDay, onNavigateSection, highlightedPlaceId, tripDayEndMin, tripDayStartMin, onOptimizeDay, onUndoOptimize, undoByDay, onManualReorder }: Props) {
+export function ItineraryBoard({ days, tripId, tripTitle, destination, items, setItems, segmentModes, segmentDurations, segmentTransit, onSegmentModeChange, onPlaceFocus, onExpenseChange, accommodations, wishlistPlaces, flights, closedPlaceIds, permanentlyClosedIds, closingByPlaceId, suggestionsByDay, onNavigateSection, highlightedPlaceId, tripDayEndMin, tripDayStartMin, onOptimizeDay, onUndoOptimize, undoByDay, onManualReorder, canEdit }: Props) {
   const handlePlaceDeleted = useCallback((dayId: string, placeId: string) => {
     setItems(prev => ({ ...prev, [dayId]: (prev[dayId] ?? []).filter(p => p.id !== placeId) }))
   }, [setItems])
@@ -125,11 +128,13 @@ export function ItineraryBoard({ days, tripId, tripTitle, destination, items, se
   // se reordenaba sin querer. Con MouseSensor (solo ratón) + TouchSensor con
   // delay, en el móvil hay que MANTENER PULSADO ~0,25s para arrastrar; el scroll
   // normal ya no mueve el orden.
-  const sensors = useSensors(
-    useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
-    useSensor(TouchSensor, { activationConstraint: { delay: 250, tolerance: 8 } }),
-    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
-  )
+  const mouseSensor    = useSensor(MouseSensor, { activationConstraint: { distance: 6 } })
+  const touchSensor    = useSensor(TouchSensor, { activationConstraint: { delay: 250, tolerance: 8 } })
+  const keyboardSensor = useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
+  // Ronda I — un 'viewer' no puede arrastrar: sin sensores, dnd-kit nunca
+  // arma un drag por ratón/táctil/teclado (belt-and-suspenders con ocultar
+  // el asa en PlaceItem).
+  const sensors = useSensors(...(canEdit ? [mouseSensor, touchSensor, keyboardSensor] : []))
 
   const handleDragStart = useCallback(({ active }: DragStartEvent) => {
     const containerId = findContainer(items, active.id as string)
@@ -264,6 +269,7 @@ export function ItineraryBoard({ days, tripId, tripTitle, destination, items, se
             tripDayStartMin={tripDayStartMin}
             allDays={days}
             allItems={items}
+            canEdit={canEdit}
           />
           </div>
         ))}

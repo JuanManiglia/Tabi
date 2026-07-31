@@ -21,6 +21,9 @@ interface Props {
   accent?: string
   onRouteFocus?: () => void
   onInsertHere?: () => void
+  /** Ronda I — false para un colaborador 'viewer': sin picker de modo, sin
+   *  "+ agregar aquí" ni "+ nota" (la nota existente se ve, pero no se edita). */
+  canEdit?: boolean
 }
 
 const MODE_VERB: Record<TravelMode, string> = {
@@ -31,7 +34,7 @@ const MODE_VERB: Record<TravelMode, string> = {
   BICYCLING:    'en bici',
 }
 
-export function SegmentConnector({ mode, durationMin, isEstimate, transitSteps, onModeChange, note, toPlaceId, tripId, onRouteFocus, onInsertHere }: Props) {
+export function SegmentConnector({ mode, durationMin, isEstimate, transitSteps, onModeChange, note, toPlaceId, tripId, onRouteFocus, onInsertHere, canEdit = true }: Props) {
   const [editing,    setEditing]    = useState(false)
   const [noteValue,  setNoteValue]  = useState(note ?? '')
   const [saving,     setSaving]     = useState(false)
@@ -62,18 +65,29 @@ export function SegmentConnector({ mode, durationMin, isEstimate, transitSteps, 
     <div className="pl-[52px] py-0.5 select-none relative group/seg">
       {/* Compact row */}
       <div className="flex items-center gap-2 py-0.5 text-[11px] text-ink-faint/70">
-        <button
-          onClick={() => setPickerOpen(v => !v)}
-          className="inline-flex items-center gap-1.5 hover:text-ink-muted transition-colors"
-          title="Cambiar modo de transporte"
-        >
-          <ModeIcon size={11} />
-          {durationMin != null && (
-            <span className={cn('tabular-nums', isEstimate && 'italic opacity-70')}>
-              {isEstimate && '~'}{fmtDur(durationMin)} {MODE_VERB[mode]}
-            </span>
-          )}
-        </button>
+        {canEdit ? (
+          <button
+            onClick={() => setPickerOpen(v => !v)}
+            className="inline-flex items-center gap-1.5 hover:text-ink-muted transition-colors"
+            title="Cambiar modo de transporte"
+          >
+            <ModeIcon size={11} />
+            {durationMin != null && (
+              <span className={cn('tabular-nums', isEstimate && 'italic opacity-70')}>
+                {isEstimate && '~'}{fmtDur(durationMin)} {MODE_VERB[mode]}
+              </span>
+            )}
+          </button>
+        ) : (
+          <span className="inline-flex items-center gap-1.5">
+            <ModeIcon size={11} />
+            {durationMin != null && (
+              <span className={cn('tabular-nums', isEstimate && 'italic opacity-70')}>
+                {isEstimate && '~'}{fmtDur(durationMin)} {MODE_VERB[mode]}
+              </span>
+            )}
+          </span>
+        )}
 
         {onRouteFocus && (
           <>
@@ -113,7 +127,7 @@ export function SegmentConnector({ mode, durationMin, isEstimate, transitSteps, 
           </>
         )}
 
-        {toPlaceId && tripId && !hasNote && !editing && (
+        {canEdit && toPlaceId && tripId && !hasNote && !editing && (
           <>
             <span className="text-ink-faint/30">·</span>
             <button
@@ -222,13 +236,15 @@ export function SegmentConnector({ mode, durationMin, isEstimate, transitSteps, 
               placeholder="Metro L1, parada de taxi…"
               className="w-full text-xs text-ink bg-surface-subtle border border-brand-400/30 rounded-xl px-3 py-2 resize-none focus:outline-none focus:ring-2 focus:ring-brand-400/30 placeholder:text-ink-faint"
             />
-          ) : (
+          ) : canEdit ? (
             <button
               onClick={() => setEditing(true)}
               className={cn('text-left text-[11px] text-ink-muted hover:text-ink transition-colors italic w-full', saving && 'opacity-50')}
             >
               {noteValue}
             </button>
+          ) : (
+            <p className="text-left text-[11px] text-ink-muted italic w-full">{noteValue}</p>
           )}
         </div>
       )}

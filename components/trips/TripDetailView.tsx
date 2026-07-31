@@ -21,7 +21,7 @@ import { type DayWithPlaces, type Place } from '@/lib/trips/places'
 import { type Accommodation } from '@/lib/trips/accommodations'
 import { type Flight } from '@/lib/trips/flights'
 import { type DiaryEntry } from '@/lib/trips/diary'
-import { type Collaborator } from '@/lib/trips/collaborators'
+import { type Collaborator, type CollaboratorRole } from '@/lib/trips/collaborators'
 import { ItineraryBoard, buildMap, type PlaceMap } from '@/components/itinerary/ItineraryBoard'
 import { suggestionsByDay } from '@/lib/trips/suggestions'
 import { MapPanel } from '@/components/map/MapPanel'
@@ -45,6 +45,9 @@ interface Props {
   initialCollaborators: Collaborator[]
   /** Effective places-per-trip cap; -1 = unlimited (Pro/Agency). */
   placesLimit: number
+  /** Mi rol en el viaje (Ronda I), computado en la page server-side desde
+   *  trip.owner_id + colaboradores. 'viewer' apaga todas las mutaciones. */
+  myRole: 'owner' | CollaboratorRole
 }
 
 const sectionFade = {
@@ -142,7 +145,15 @@ function useDayOptimizer(tripId: string, items: PlaceMap, setItems: React.Dispat
   return { optimizeDay, undoOptimize, undoByDay, invalidateUndo }
 }
 
-export function TripDetailView({ trip, itinerary, initialStays, initialWishlist, initialFlights, initialDiary, initialCollaborators, placesLimit }: Props) {
+export function TripDetailView({ trip, itinerary, initialStays, initialWishlist, initialFlights, initialDiary, initialCollaborators, placesLimit, myRole }: Props) {
+  // Ronda I — un colaborador 'viewer' ve todo pero no muta el plan: nada de
+  // drag, papeleras, editores, altas ni IA de escritura. SÍ conserva: añadir a
+  // la lista de deseos (petición explícita) y votar/comentar (opinión, ya
+  // abierto a cualquier colaborador desde 028_place_social.sql). La gestión de
+  // colaboradores (invitar/expulsar) exige más: coincide con la política real
+  // de trip_collaborators (owner o admin, NO editor) — un editor tampoco la ve.
+  const canEdit = myRole !== 'viewer'
+  const canManageCollaborators = myRole === 'owner' || myRole === 'admin'
   // Con el viaje EN CURSO la app abre en Modo Hoy (compañero de ruta); el
   // deep-link por hash (efecto de abajo) sigue teniendo prioridad.
   const [activeSection, setActiveSection] = useState<TripSection>(() =>
@@ -409,7 +420,7 @@ export function TripDetailView({ trip, itinerary, initialStays, initialWishlist,
 
       {/* Content — offset by sidebar on desktop */}
       <div className="md:pl-[240px] min-h-screen bg-surface-muted">
-        <TripDetailHeader trip={trip} />
+        <TripDetailHeader trip={trip} canEdit={canEdit} />
 
         {/* Mobile full-screen map — bypasses the padded content wrapper */}
         {activeSection === 'map' && (
@@ -434,6 +445,7 @@ export function TripDetailView({ trip, itinerary, initialStays, initialWishlist,
             onOptimizeDay={optimizeDay}
             onUndoOptimize={undoOptimize}
             undoByDay={undoByDay}
+            canEdit={canEdit}
           />
         )}
 
@@ -470,10 +482,11 @@ export function TripDetailView({ trip, itinerary, initialStays, initialWishlist,
                 onUndoOptimize={undoOptimize}
                 undoByDay={undoByDay}
                 onManualReorder={invalidateUndo}
+                canEdit={canEdit}
               />
             )}
             {activeSection === 'before' && (
-              <BeforeYouGoSection trip={trip} />
+              <BeforeYouGoSection trip={trip} canEdit={canEdit} />
             )}
             {activeSection === 'notes' && (
               <div>
@@ -500,10 +513,11 @@ export function TripDetailView({ trip, itinerary, initialStays, initialWishlist,
                     destination={trip.destinations.map(d => d.city).filter(Boolean).join(', ') || trip.title}
                     initialEntries={initialDiary}
                     itinerary={itinerary}
+                    canEdit={canEdit}
                   />
                 )}
                 {notesTab === 'notes' && (
-                  <NotesSection tripId={trip.id} initialNotes={trip.notes} />
+                  <NotesSection tripId={trip.id} initialNotes={trip.notes} canEdit={canEdit} />
                 )}
               </div>
             )}
@@ -518,16 +532,16 @@ export function TripDetailView({ trip, itinerary, initialStays, initialWishlist,
               />
             )}
             {activeSection === 'stays' && (
-              <StaysSection tripId={trip.id} stays={stays} setStays={setStays} tripPeopleCount={tripPeopleCount} />
+              <StaysSection tripId={trip.id} stays={stays} setStays={setStays} tripPeopleCount={tripPeopleCount} canEdit={canEdit} />
             )}
             {activeSection === 'flights' && (
               <div>
-                <FlightsSection tripId={trip.id} flights={flights} setFlights={setFlights} tripPeopleCount={tripPeopleCount} />
-                <BookingsSection tripId={trip.id} mode="car" tripPeopleCount={tripPeopleCount} />
+                <FlightsSection tripId={trip.id} flights={flights} setFlights={setFlights} tripPeopleCount={tripPeopleCount} canEdit={canEdit} />
+                <BookingsSection tripId={trip.id} mode="car" tripPeopleCount={tripPeopleCount} canEdit={canEdit} />
               </div>
             )}
             {activeSection === 'bookings' && (
-              <BookingsSection tripId={trip.id} mode="general" tripPeopleCount={tripPeopleCount} />
+              <BookingsSection tripId={trip.id} mode="general" tripPeopleCount={tripPeopleCount} canEdit={canEdit} />
             )}
             {activeSection === 'wishlist' && (
               <WishlistSection
@@ -535,6 +549,7 @@ export function TripDetailView({ trip, itinerary, initialStays, initialWishlist,
                 initialWishlist={initialWishlist}
                 itinerary={itinerary}
                 onAssignedToDay={handleAssignedToDay}
+                canEdit={canEdit}
               />
             )}
             {activeSection === 'budget' && (
@@ -545,12 +560,14 @@ export function TripDetailView({ trip, itinerary, initialStays, initialWishlist,
                 stays={stays}
                 flights={flights}
                 onCurrencyChange={setTripCurrency}
+                canEdit={canEdit}
               />
             )}
             {activeSection === 'people' && (
               <CollaboratorsSection
                 trip={trip}
                 initialCollaborators={initialCollaborators}
+                canManage={canManageCollaborators}
               />
             )}
           </motion.div>
@@ -716,6 +733,8 @@ interface ItineraryTabProps {
   undoByDay: Record<string, Place[]>
   /** Invalida el snapshot de "Deshacer" de los días afectados tras un reorder MANUAL (drag&drop). */
   onManualReorder: (dayIds: string[]) => void
+  /** Ronda I — false para un colaborador 'viewer': apaga drag, papeleras y editores en toda la lista. */
+  canEdit: boolean
 }
 
 // Conflictos de horario: paradas que suelen cerrar el día planificado (ámbar) o
@@ -768,7 +787,7 @@ function useClosedPlaces(tripId: string, itinerary: DayWithPlaces[], items: Plac
   return { closedPlaceIds, permanentlyClosedIds, closingByPlaceId }
 }
 
-function ItineraryTab({ trip, itinerary, items, setItems, onExpenseChange, onPlacePatched, accommodations, wishlistPlaces, onWishlistAdd, isLive, focusRequest, onPlaceFocus, flights, placesLimit, onNavigate, activeDayId, onActiveDayChange, segmentModes, onSegmentModeChange, segmentDurations, onDurationsComputed, onOptimizeDay, onUndoOptimize, undoByDay, onManualReorder }: ItineraryTabProps) {
+function ItineraryTab({ trip, itinerary, items, setItems, onExpenseChange, onPlacePatched, accommodations, wishlistPlaces, onWishlistAdd, isLive, focusRequest, onPlaceFocus, flights, placesLimit, onNavigate, activeDayId, onActiveDayChange, segmentModes, onSegmentModeChange, segmentDurations, onDurationsComputed, onOptimizeDay, onUndoOptimize, undoByDay, onManualReorder, canEdit }: ItineraryTabProps) {
   const isDesktop = useIsDesktop()
   const [segmentTransit,   setSegmentTransit]   = useState<Record<string, DirectionStep[]>>({})
   // Sincronización mapa → itinerario: al clicar un pin, se resalta su parada
@@ -867,6 +886,7 @@ function ItineraryTab({ trip, itinerary, items, setItems, onExpenseChange, onPla
           onUndoOptimize={onUndoOptimize}
           undoByDay={undoByDay}
           onManualReorder={onManualReorder}
+          canEdit={canEdit}
         />
       </div>
 
@@ -893,6 +913,7 @@ function ItineraryTab({ trip, itinerary, items, setItems, onExpenseChange, onPla
             closedPlaceIds={closedPlaceIds}
             permanentlyClosedIds={permanentlyClosedIds}
             onPlacePatched={onPlacePatched}
+            canEdit={canEdit}
           />
         </div>
       )}
@@ -935,9 +956,11 @@ interface MobileMapProps {
   onOptimizeDay: (dayId: string) => void
   onUndoOptimize: (dayId: string) => void
   undoByDay: Record<string, Place[]>
+  /** Ronda I — false para un colaborador 'viewer': apaga la ficha de edición del mapa y "Optimizar ruta". */
+  canEdit: boolean
 }
 
-function MobileMapSection({ trip, itinerary, items, wishlistPlaces, onWishlistAdd, onPlaceAdded, onPlacePatched, focusRequest, onPlaceFocus, flights, closedPlaceIds, permanentlyClosedIds, activeDayId, onActiveDayChange, segmentModes, segmentDurations, onDurationsComputed, onOptimizeDay, onUndoOptimize, undoByDay }: MobileMapProps & { focusRequest: { place: Place; key: number } | null; onPlaceFocus: (place: Place) => void }) {
+function MobileMapSection({ trip, itinerary, items, wishlistPlaces, onWishlistAdd, onPlaceAdded, onPlacePatched, focusRequest, onPlaceFocus, flights, closedPlaceIds, permanentlyClosedIds, activeDayId, onActiveDayChange, segmentModes, segmentDurations, onDurationsComputed, onOptimizeDay, onUndoOptimize, undoByDay, canEdit }: MobileMapProps & { focusRequest: { place: Place; key: number } | null; onPlaceFocus: (place: Place) => void }) {
   const daysForMap = useMemo(
     () => itinerary.map(d => ({ ...d, places: items[d.id] ?? [] })),
     [itinerary, items],
@@ -972,6 +995,7 @@ function MobileMapSection({ trip, itinerary, items, wishlistPlaces, onWishlistAd
         closedPlaceIds={closedPlaceIds}
         permanentlyClosedIds={permanentlyClosedIds}
         onPlacePatched={onPlacePatched}
+        canEdit={canEdit}
       />
       {!placeCardOpen && !searchOpen && (
         <MobileMapDaySheet
@@ -988,6 +1012,7 @@ function MobileMapSection({ trip, itinerary, items, wishlistPlaces, onWishlistAd
           onOptimizeDay={onOptimizeDay}
           onUndoOptimize={onUndoOptimize}
           undoByDay={undoByDay}
+          canEdit={canEdit}
         />
       )}
     </div>

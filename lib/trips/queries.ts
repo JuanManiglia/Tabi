@@ -3,6 +3,7 @@ import { deriveStatus, type TripStatus } from './utils'
 
 export type TripWithStatus = {
   id: string
+  owner_id: string
   title: string
   cover_url: string | null
   cover_attribution: string | null

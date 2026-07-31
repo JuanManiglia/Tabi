@@ -41,12 +41,16 @@ interface Props {
   otherDays: Array<{ id: string; day_number: number; date: string | null; places: Place[] }>
   onPlaceDeleted: (dayId: string, placeId: string) => void
   onPlaceAdded: (dayId: string, place: Place) => void
+  /** Ronda I — false para un colaborador 'viewer': sin "mover a lista de
+   *  deseos" ni "mover a otro día" (mutan el plan). "Ignorar" queda activo —
+   *  es un dismiss local (localStorage), no muta datos compartidos. */
+  canEdit?: boolean
 }
 
 /** Banner por día del sugeridor de saltos: avisa cuando el cronograma no da
  *  para todo (paradas cerradas, desbordadas, o que amenazan a una ⭐) y ofrece
  *  qué hacer con cada una. Mismo lenguaje visual que `DaySuggestions`. */
-export function SkipSuggestionsBanner({ dayId, tripId, places, suggestions, otherDays, onPlaceDeleted, onPlaceAdded }: Props) {
+export function SkipSuggestionsBanner({ dayId, tripId, places, suggestions, otherDays, onPlaceDeleted, onPlaceAdded, canEdit = true }: Props) {
   const [expanded, setExpanded] = useState(false)
   const [ignored, setIgnored] = useState<Set<string>>(new Set())
   const [busyId, setBusyId] = useState<string | null>(null)
@@ -162,19 +166,23 @@ export function SkipSuggestionsBanner({ dayId, tripId, places, suggestions, othe
                 <p className="text-[11px] text-ink-faint leading-snug">{row.reason}</p>
               </div>
               <div className="flex items-center gap-1 flex-shrink-0">
-                <button
-                  onClick={() => toWishlist(row.placeId)}
-                  disabled={busyId === row.placeId}
-                  title="Mover a lista de deseos"
-                  className="p-1.5 rounded-lg text-ink-faint hover:text-brand-400 hover:bg-brand-50 transition-colors disabled:opacity-50"
-                >
-                  <Heart size={13} />
-                </button>
-                <MoveToDayButton
-                  disabled={busyId === row.placeId}
-                  otherDays={otherDays}
-                  onSelect={targetDayId => moveToDay(row.placeId, targetDayId)}
-                />
+                {canEdit && (
+                  <button
+                    onClick={() => toWishlist(row.placeId)}
+                    disabled={busyId === row.placeId}
+                    title="Mover a lista de deseos"
+                    className="p-1.5 rounded-lg text-ink-faint hover:text-brand-400 hover:bg-brand-50 transition-colors disabled:opacity-50"
+                  >
+                    <Heart size={13} />
+                  </button>
+                )}
+                {canEdit && (
+                  <MoveToDayButton
+                    disabled={busyId === row.placeId}
+                    otherDays={otherDays}
+                    onSelect={targetDayId => moveToDay(row.placeId, targetDayId)}
+                  />
+                )}
                 <button
                   onClick={() => ignore(row.placeId)}
                   title="Ignorar"

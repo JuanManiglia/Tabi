@@ -42,6 +42,10 @@ interface PlaceItemProps {
    *  hasta ESTA parada — solo se pasa a la parada ancla del modo en vivo, para
    *  explicar por qué su hora se movió. undefined en cualquier otro caso. */
   liveGpsMin?: number | null
+  /** Ronda I — false para un colaborador 'viewer': sin drag, sin papelera, sin
+   *  estrella, editores desactivados. "Marcar visitado" queda SIEMPRE activo
+   *  (localStorage por dispositivo, no muta datos compartidos). */
+  canEdit?: boolean
 }
 
 const fmtCost = (n: number) =>
@@ -55,6 +59,7 @@ const fmtDuration = (min: number) =>
 export function PlaceItem({
   place, tripId, overlay, orderNumber, dayColor,
   onFocus, onDelete, onExpenseChange, onDurationChange, closedWarning, permanentlyClosed, estimatedArrival, closingInfo, overflow, highlighted, liveGpsMin,
+  canEdit = true,
 }: PlaceItemProps) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: place.id })
 
@@ -143,7 +148,7 @@ export function PlaceItem({
   }
 
   const startEditNotes = () => {
-    if (overlay) return
+    if (overlay || !canEdit) return
     setEditingNotes(true)
     setTimeout(() => textareaRef.current?.focus(), 0)
   }
@@ -297,38 +302,48 @@ export function PlaceItem({
             {!overlay && (
               <div className="flex items-center gap-0.5 flex-shrink-0 -mr-1">
                 {/* ⭐ imprescindible: siempre visible cuando está activa (no se
-                    oculta con el resto de acciones al quitar el ratón). */}
-                <button
-                  onClick={toggleStarred}
-                  aria-label={starred ? 'Quitar de imprescindibles' : 'Marcar como imprescindible'}
-                  title={starred ? 'Imprescindible ⭐' : 'Marcar como imprescindible'}
-                  className={cn(
-                    'p-2 rounded-lg transition-colors',
-                    starred
-                      ? 'text-amber-500'
-                      : 'text-ink-faint opacity-100 md:opacity-0 md:group-hover:opacity-100 hover:text-amber-500 hover:bg-amber-500/10',
-                  )}
-                >
-                  <Star size={15} className={cn(starred && 'fill-amber-500')} />
-                </button>
+                    oculta con el resto de acciones al quitar el ratón). Para un
+                    'viewer' se muestra fija (sin toggle) si ya está marcada; si
+                    no lo está, no hay nada que ofrecerle. */}
+                {canEdit ? (
+                  <button
+                    onClick={toggleStarred}
+                    aria-label={starred ? 'Quitar de imprescindibles' : 'Marcar como imprescindible'}
+                    title={starred ? 'Imprescindible ⭐' : 'Marcar como imprescindible'}
+                    className={cn(
+                      'p-2 rounded-lg transition-colors',
+                      starred
+                        ? 'text-amber-500'
+                        : 'text-ink-faint opacity-100 md:opacity-0 md:group-hover:opacity-100 hover:text-amber-500 hover:bg-amber-500/10',
+                    )}
+                  >
+                    <Star size={15} className={cn(starred && 'fill-amber-500')} />
+                  </button>
+                ) : starred ? (
+                  <span className="p-2 text-amber-500" title="Imprescindible ⭐">
+                    <Star size={15} className="fill-amber-500" />
+                  </span>
+                ) : null}
                 {/* En móvil siempre visibles (no hay hover) y con área táctil ≥40px;
                     en escritorio se revelan al pasar el ratón. */}
-                <div className="flex items-center gap-0.5 opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity">
-                  <button
-                    {...attributes} {...listeners}
-                    className="p-2 rounded-lg text-ink-faint hover:text-ink hover:bg-surface-subtle cursor-grab active:cursor-grabbing touch-none"
-                    aria-label="Reordenar"
-                  >
-                    <GripVertical size={15} />
-                  </button>
-                  <button
-                    onClick={handleDelete}
-                    className="p-2 rounded-lg text-ink-faint hover:text-red-500 hover:bg-red-500/10 transition-[color,background-color]"
-                    aria-label="Eliminar"
-                  >
-                    <Trash2 size={15} />
-                  </button>
-                </div>
+                {canEdit && (
+                  <div className="flex items-center gap-0.5 opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity">
+                    <button
+                      {...attributes} {...listeners}
+                      className="p-2 rounded-lg text-ink-faint hover:text-ink hover:bg-surface-subtle cursor-grab active:cursor-grabbing touch-none"
+                      aria-label="Reordenar"
+                    >
+                      <GripVertical size={15} />
+                    </button>
+                    <button
+                      onClick={handleDelete}
+                      className="p-2 rounded-lg text-ink-faint hover:text-red-500 hover:bg-red-500/10 transition-[color,background-color]"
+                      aria-label="Eliminar"
+                    >
+                      <Trash2 size={15} />
+                    </button>
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -412,13 +427,13 @@ export function PlaceItem({
               trigger={({ onClick }) => (
                 <button
                   onClick={onClick}
-                  disabled={overlay}
+                  disabled={overlay || !canEdit}
                   className={cn(
                     'inline-flex items-center gap-1 transition-colors',
-                    overlay ? 'pointer-events-none' : 'hover:text-brand-400',
+                    (overlay || !canEdit) ? 'pointer-events-none' : 'hover:text-brand-400',
                     isManualDwell ? 'text-ink-muted font-medium' : 'text-ink-faint',
                   )}
-                  title="Duración de la visita — toca para cambiarla"
+                  title={canEdit ? 'Duración de la visita — toca para cambiarla' : 'Duración de la visita'}
                 >
                   <Timer size={11} className="flex-shrink-0" />
                   {isManualDwell ? fmtDuration(dwellMin) : `~${fmtDuration(dwellMin)}`}
@@ -435,19 +450,27 @@ export function PlaceItem({
             </p>
           )}
 
-          {/* Cost — visible when set */}
+          {/* Cost — visible when set; solo tappable para quien puede editar */}
           {!overlay && costValue != null && (
             <div className="mt-0.5">
-              <button onClick={() => setSheetOpen(true)}>
-                <span className="inline-flex items-center gap-1 text-[11.5px] font-semibold text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 dark:bg-emerald-500/15 px-2 py-0.5 rounded-md hover:bg-emerald-500/15 dark:hover:bg-emerald-500/20 transition-colors">
+              {canEdit ? (
+                <button onClick={() => setSheetOpen(true)}>
+                  <span className="inline-flex items-center gap-1 text-[11.5px] font-semibold text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 dark:bg-emerald-500/15 px-2 py-0.5 rounded-md hover:bg-emerald-500/15 dark:hover:bg-emerald-500/20 transition-colors">
+                    {symbol}{fmtCost(costValue)}
+                    {isShared && <span className="font-normal opacity-70 ml-0.5">÷{splitCount}</span>}
+                  </span>
+                </button>
+              ) : (
+                <span className="inline-flex items-center gap-1 text-[11.5px] font-semibold text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 dark:bg-emerald-500/15 px-2 py-0.5 rounded-md">
                   {symbol}{fmtCost(costValue)}
                   {isShared && <span className="font-normal opacity-70 ml-0.5">÷{splitCount}</span>}
                 </span>
-              </button>
+              )}
             </div>
           )}
 
-          {/* Notes — Wanderlog-style: always shows text or a faint placeholder */}
+          {/* Notes — Wanderlog-style: always shows text or a faint placeholder.
+              Para 'viewer': solo lectura, sin placeholder de "añadir" (nada que ofrecer). */}
           {!overlay && (
             editingNotes ? (
               <div className={cn('mt-0.5', savingNotes && 'opacity-50')}>
@@ -464,23 +487,27 @@ export function PlaceItem({
                   className="w-full text-[12px] text-ink bg-surface-subtle border border-brand-400/30 rounded-lg px-2.5 py-1.5 resize-none focus:outline-none focus:ring-2 focus:ring-brand-400/30 placeholder:text-ink-faint"
                 />
               </div>
-            ) : notesValue ? (
+            ) : notesValue && canEdit ? (
               <button onClick={startEditNotes} className="mt-0.5 w-full text-left">
                 <p className="text-[12px] text-ink-muted italic leading-snug line-clamp-2 hover:text-ink transition-colors">
                   {notesValue}
                 </p>
               </button>
-            ) : (
+            ) : notesValue ? (
+              <p className="mt-0.5 text-[12px] text-ink-muted italic leading-snug line-clamp-2">
+                {notesValue}
+              </p>
+            ) : canEdit ? (
               <button onClick={startEditNotes} className="mt-0.5 w-full text-left">
                 <p className="text-[12px] text-ink-faint/55 leading-snug hover:text-ink-faint transition-colors">
                   Añadir notas, enlaces, etc. aquí
                 </p>
               </button>
-            )
+            ) : null
           )}
 
           {/* + gasto — discreet hover affordance when no cost yet */}
-          {!overlay && costValue == null && (
+          {!overlay && canEdit && costValue == null && (
             <button
               onClick={() => setSheetOpen(true)}
               className="mt-0.5 self-start text-[11px] text-ink-faint/55 hover:text-ink opacity-0 group-hover:opacity-100 transition-[color,opacity]"

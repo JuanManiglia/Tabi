@@ -60,7 +60,7 @@ const fmtDate = (d: Date) => d.toLocaleDateString('es-ES', { day: 'numeric', mon
 
 // ─── Main section ───────────────────────────────────────────────────────────────
 
-export function BeforeYouGoSection({ trip }: { trip: TripWithStatus }) {
+export function BeforeYouGoSection({ trip, canEdit }: { trip: TripWithStatus; canEdit: boolean }) {
   const dests    = trip.destinations
   const systems  = useMemo(() => entrySystemsForTrip(dests), [dests])
   const baseTimeline = useMemo(() => bookingTimelineForTrip(dests), [dests])
@@ -189,6 +189,7 @@ export function BeforeYouGoSection({ trip }: { trip: TripWithStatus }) {
                 doc={docs[sys.id] ?? null}
                 onChange={onDocChange}
                 onRemove={onDocRemove}
+                canEdit={canEdit}
               />
             ))
           )}
@@ -239,6 +240,7 @@ export function BeforeYouGoSection({ trip }: { trip: TripWithStatus }) {
         destination={destText}
         startDate={trip.start_date}
         endDate={trip.end_date}
+        canEdit={canEdit}
       />
 
       {/* ── Tips ──────────────────────────────────────── */}
@@ -279,7 +281,7 @@ function SectionTitle({ icon, title }: { icon: string; title: string }) {
 // ─── Entry document card ─────────────────────────────────────────────────────────
 
 function EntryDocCard({
-  tripId, system, arrival, doc, onChange, onRemove,
+  tripId, system, arrival, doc, onChange, onRemove, canEdit,
 }: {
   tripId:   string
   system:   EntrySystem
@@ -287,6 +289,7 @@ function EntryDocCard({
   doc:      EntryDoc | null
   onChange: (system: string, doc: EntryDoc) => void
   onRemove: (system: string) => void
+  canEdit:  boolean
 }) {
   const [busy, setBusy]       = useState(false)
   const [refInput, setRefInput] = useState(doc?.reference ?? '')
@@ -375,7 +378,22 @@ function EntryDocCard({
           Abrir {system.name}
         </a>
 
-        {system.producesQr ? (
+        {!canEdit ? (
+          doc?.qr_image ? (
+            <div className="flex items-center gap-3 p-2.5 rounded-xl bg-surface-subtle border border-ink/[0.06]">
+              <a href={doc.qr_image} target="_blank" rel="noopener noreferrer" className="flex-shrink-0">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={doc.qr_image} alt={system.docLabel} className="w-20 h-20 rounded-lg object-contain bg-white p-1" />
+              </a>
+              <div className="flex-1 min-w-0">
+                <p className="text-[12px] font-semibold text-ink">{system.docLabel}</p>
+                <p className="text-[11px] text-ink-faint mt-0.5">Toca para ampliarlo en el aeropuerto.</p>
+              </div>
+            </div>
+          ) : doc?.reference ? (
+            <p className="text-[13px] text-ink-muted px-1">{system.docLabel}: {doc.reference}</p>
+          ) : null
+        ) : system.producesQr ? (
           <>
             <input
               ref={fileRef}

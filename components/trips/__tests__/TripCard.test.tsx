@@ -4,6 +4,7 @@ import { TripCard } from '../TripCard'
 
 const mockTrip = {
   id: '1',
+  owner_id: 'u1',
   title: 'Japón 2026',
   cover_url: null,
   cover_attribution: null,

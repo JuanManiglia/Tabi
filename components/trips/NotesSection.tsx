@@ -6,11 +6,13 @@ import { updateTripNotes } from '@/app/actions/trips'
 interface Props {
   tripId: string
   initialNotes: string | null
+  /** Ronda I — false para un colaborador 'viewer': textarea de solo lectura. */
+  canEdit: boolean
 }
 
 type SaveStatus = 'idle' | 'saving' | 'saved'
 
-export function NotesSection({ tripId, initialNotes }: Props) {
+export function NotesSection({ tripId, initialNotes, canEdit }: Props) {
   const [value,  setValue]  = useState(initialNotes ?? '')
   const [status, setStatus] = useState<SaveStatus>('idle')
   const timerRef   = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -68,14 +70,17 @@ export function NotesSection({ tripId, initialNotes }: Props) {
         value={value}
         onChange={handleChange}
         onBlur={handleBlur}
+        readOnly={!canEdit}
         placeholder={`Escribe aquí ideas, recordatorios, links útiles, frases en ${' '}japonés… Lo que necesites para este viaje.`}
         rows={16}
         className="w-full resize-none bg-surface border border-ink/[0.06] rounded-2xl px-5 py-4 text-sm text-ink leading-relaxed placeholder:text-ink-faint/60 focus:outline-none focus:ring-2 focus:ring-brand-400/20 focus:border-brand-400/30 shadow-card transition-colors"
       />
 
-      <p className="text-[11px] text-ink-faint mt-2">
-        Se guarda automáticamente mientras escribes.
-      </p>
+      {canEdit && (
+        <p className="text-[11px] text-ink-faint mt-2">
+          Se guarda automáticamente mientras escribes.
+        </p>
+      )}
     </div>
   )
 }

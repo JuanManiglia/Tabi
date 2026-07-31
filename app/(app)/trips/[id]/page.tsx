@@ -5,6 +5,7 @@ import { getWishlistPlaces } from '@/lib/trips/wishlist-server'
 import { getTripFlights } from '@/lib/trips/flights-server'
 import { getTripDiaryEntries } from '@/lib/trips/diary-server'
 import { getTripCollaborators } from '@/lib/trips/collaborators-server'
+import { type CollaboratorRole } from '@/lib/trips/collaborators'
 import { TripDetailView } from '@/components/trips/TripDetailView'
 import { createClient } from '@/lib/supabase/server'
 import { getEffectiveSubscription } from '@/lib/subscriptions/server'
@@ -30,6 +31,14 @@ export default async function TripDetailPage({ params }: { params: { id: string 
   const eff = user ? await getEffectiveSubscription(user.id).catch(() => null) : null
   const placesLimit = eff ? placesPerTripFor(eff.tier, !!trip.opt_in_explore) : TIERS.free.placesPerTrip
 
+  // Mi rol en el viaje (Ronda I) — el dueño manda; si no, el rol del
+  // colaborador ACEPTADO; sin sesión o sin fila de colaborador, 'viewer' por
+  // defecto (fail-closed: sin dato de rol, se trata como solo lectura).
+  const myRole: 'owner' | CollaboratorRole =
+    user && trip.owner_id === user.id
+      ? 'owner'
+      : (collaborators.find(c => c.user_id === user?.id && c.status === 'accepted')?.role ?? 'viewer')
+
   return (
     <TripDetailView
       trip={trip}
@@ -40,6 +49,7 @@ export default async function TripDetailPage({ params }: { params: { id: string 
       initialDiary={diary}
       initialCollaborators={collaborators}
       placesLimit={placesLimit}
+      myRole={myRole}
     />
   )
 }

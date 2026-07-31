@@ -12,6 +12,10 @@ import { inviteCollaborator, createQrInvite, removeCollaborator } from '@/app/ac
 interface Props {
   trip: TripWithStatus
   initialCollaborators: Collaborator[]
+  /** Ronda I — solo owner/admin gestionan colaboradores (coincide con la
+   *  política real de trip_collaborators: is_trip_owner OR is_trip_admin, NO
+   *  is_trip_editor) — un editor tampoco ve invitar/expulsar/QR. */
+  canManage: boolean
 }
 
 const ROLE_LABELS: Record<CollaboratorRole, string> = {
@@ -144,7 +148,7 @@ function PendingExtras({ collab }: { collab: Collaborator }) {
 
 // ─── Main component ───────────────────────────────────────────────────────────
 
-export function CollaboratorsSection({ trip, initialCollaborators }: Props) {
+export function CollaboratorsSection({ trip, initialCollaborators, canManage }: Props) {
   const [collaborators, setCollaborators] = useState<Collaborator[]>(initialCollaborators)
   const [mode,     setMode]     = useState<null | 'email' | 'qr'>(null)
   const [email,    setEmail]    = useState('')
@@ -229,7 +233,7 @@ export function CollaboratorsSection({ trip, initialCollaborators }: Props) {
                 label={c.display_name ?? c.email ?? 'Usuario'}
                 sublabel={c.display_name ? c.email ?? undefined : undefined}
                 badge={<RoleBadge role={c.role} />}
-                action={<RemoveBtn id={c.id} removing={removing} onRemove={handleRemove} />}
+                action={canManage ? <RemoveBtn id={c.id} removing={removing} onRemove={handleRemove} /> : undefined}
               />
             ))}
           </div>
@@ -248,7 +252,7 @@ export function CollaboratorsSection({ trip, initialCollaborators }: Props) {
                 sublabel={<span className="inline-flex items-center gap-1 text-ink-faint"><Clock size={10} />Pendiente de aceptar</span>}
                 badge={<RoleBadge role={c.role} />}
                 extra={<PendingExtras collab={c} />}
-                action={<RemoveBtn id={c.id} removing={removing} onRemove={handleRemove} />}
+                action={canManage ? <RemoveBtn id={c.id} removing={removing} onRemove={handleRemove} /> : undefined}
               />
             ))}
           </div>
@@ -343,7 +347,7 @@ export function CollaboratorsSection({ trip, initialCollaborators }: Props) {
       )}
 
       {/* ── Action buttons ────────────────────────────── */}
-      {!mode && (
+      {canManage && !mode && (
         <div className="flex gap-2">
           <button
             onClick={() => setMode('email')}

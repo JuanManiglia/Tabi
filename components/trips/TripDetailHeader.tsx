@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { motion, AnimatePresence } from 'framer-motion'
-import { ArrowLeft, Settings, Share2, MapPin, Calendar, BedDouble } from 'lucide-react'
+import { ArrowLeft, Settings, Share2, MapPin, Calendar, BedDouble, Eye } from 'lucide-react'
 import { toast } from 'sonner'
 import { type TripWithStatus } from '@/lib/trips/queries'
 
@@ -13,9 +13,14 @@ const STATUS_DOT = {
   past:     'bg-ink-faint',
 }
 
-interface Props { trip: TripWithStatus }
+interface Props {
+  trip: TripWithStatus
+  /** Ronda I — false para un colaborador 'viewer': oculta el link a Ajustes
+   *  del viaje y muestra el badge "Solo lectura". */
+  canEdit: boolean
+}
 
-export function TripDetailHeader({ trip }: Props) {
+export function TripDetailHeader({ trip, canEdit }: Props) {
   const heroRef = useRef<HTMLDivElement>(null)
   const [compact, setCompact] = useState(false)
 
@@ -97,13 +102,15 @@ export function TripDetailHeader({ trip }: Props) {
             >
               <Share2 size={14} />
             </button>
-            <Link
-              href={`/trips/${trip.id}/settings`}
-              className="flex items-center justify-center w-8 h-8 rounded-full glass text-ink hover:bg-white/80 transition-colors"
-              aria-label="Ajustes"
-            >
-              <Settings size={14} />
-            </Link>
+            {canEdit && (
+              <Link
+                href={`/trips/${trip.id}/settings`}
+                className="flex items-center justify-center w-8 h-8 rounded-full glass text-ink hover:bg-white/80 transition-colors"
+                aria-label="Ajustes"
+              >
+                <Settings size={14} />
+              </Link>
+            )}
           </div>
         </div>
 
@@ -113,6 +120,12 @@ export function TripDetailHeader({ trip }: Props) {
           <div className="flex items-center gap-2 mb-1.5">
             <span className={`w-1.5 h-1.5 rounded-full ${STATUS_DOT[trip.status]}`} />
             <span className="text-white/70 text-xs font-medium">{STATUS_LABELS[trip.status]}</span>
+            {!canEdit && (
+              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-white/90 bg-white/15 backdrop-blur-sm px-2 py-0.5 rounded-full border border-white/10">
+                <Eye size={10} />
+                Solo lectura
+              </span>
+            )}
           </div>
 
           <h1 className="font-display text-xl md:text-2xl text-white font-bold leading-tight text-balance max-w-lg mb-2">
@@ -158,9 +171,11 @@ export function TripDetailHeader({ trip }: Props) {
             </Link>
             <span className="flex-1 text-sm font-semibold text-ink truncate">{trip.title}</span>
             {cityList && <span className="hidden md:block text-xs text-ink-faint truncate max-w-[200px]">{cityList}</span>}
-            <Link href={`/trips/${trip.id}/settings`} className="p-1.5 rounded-lg text-ink-muted hover:text-ink transition-colors flex-shrink-0" aria-label="Ajustes">
-              <Settings size={15} />
-            </Link>
+            {canEdit && (
+              <Link href={`/trips/${trip.id}/settings`} className="p-1.5 rounded-lg text-ink-muted hover:text-ink transition-colors flex-shrink-0" aria-label="Ajustes">
+                <Settings size={15} />
+              </Link>
+            )}
           </motion.div>
         )}
       </AnimatePresence>

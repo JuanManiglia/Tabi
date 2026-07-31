@@ -46,6 +46,8 @@ interface Props {
   onOptimizeDay?: (dayId: string) => void
   onUndoOptimize?: (dayId: string) => void
   undoByDay?: Record<string, Place[]>
+  /** Ronda I — false para un colaborador 'viewer': sin "Optimizar ruta"/"Deshacer". */
+  canEdit?: boolean
 }
 
 // Exportado: MapPanel usa la misma cifra para dar margen extra al fitBounds
@@ -62,7 +64,7 @@ const TRANSPORT: Record<TransportType, { label: string; icon: React.ElementType;
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 
-export function MobileMapDaySheet({ tripId, days, flights = [], onPlaceFocus, bottomOffset = 80, segmentDurations = {}, segmentModes = {}, tripDayEndMin = 1320, tripDayStartMin = 540, initialActiveId, onActiveChange, onOptimizeDay, onUndoOptimize, undoByDay = {} }: Props) {
+export function MobileMapDaySheet({ tripId, days, flights = [], onPlaceFocus, bottomOffset = 80, segmentDurations = {}, segmentModes = {}, tripDayEndMin = 1320, tripDayStartMin = 540, initialActiveId, onActiveChange, onOptimizeDay, onUndoOptimize, undoByDay = {}, canEdit = true }: Props) {
   const firstId = useMemo(() => days.find(d => d.places.length > 0)?.id ?? days[0]?.id ?? '', [days])
   const [activeId, setActiveId] = useState(() =>
     initialActiveId && days.some(d => d.id === initialActiveId) ? initialActiveId : firstId,
@@ -260,7 +262,7 @@ export function MobileMapDaySheet({ tripId, days, flights = [], onPlaceFocus, bo
               <span className="tabular-nums">termina {daySummary.endIsEstimate ? '~' : ''}{fmtHM(daySummary.endMin)}</span>
             </>
           )}
-          {active && canUndoOptimize && onUndoOptimize ? (
+          {canEdit && active && canUndoOptimize && onUndoOptimize ? (
             <>
               <span className="text-ink-faint/30">·</span>
               <button
@@ -272,7 +274,7 @@ export function MobileMapDaySheet({ tripId, days, flights = [], onPlaceFocus, bo
                 Deshacer
               </button>
             </>
-          ) : active && optimizable && onOptimizeDay ? (
+          ) : canEdit && active && optimizable && onOptimizeDay ? (
             <>
               <span className="text-ink-faint/30">·</span>
               <button

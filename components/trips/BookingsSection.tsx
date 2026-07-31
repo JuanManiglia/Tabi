@@ -27,7 +27,7 @@ const KINDS: Record<BookingKind, { label: string; icon: React.ElementType; tile:
 const fmtDate = (d: string | null) =>
   d ? new Date(d + 'T00:00:00').toLocaleDateString('es-ES', { weekday: 'short', day: 'numeric', month: 'short' }) : null
 
-export function BookingsSection({ tripId, mode = 'general', tripPeopleCount }: { tripId: string; mode?: 'car' | 'general'; tripPeopleCount: number }) {
+export function BookingsSection({ tripId, mode = 'general', tripPeopleCount, canEdit }: { tripId: string; mode?: 'car' | 'general'; tripPeopleCount: number; canEdit: boolean }) {
   const currency = useCurrency()
   const carMode  = mode === 'car'
   const visibleKinds: BookingKind[] = carMode ? ['car'] : ['tour', 'ticket', 'restaurant', 'other']
@@ -109,6 +109,7 @@ export function BookingsSection({ tripId, mode = 'general', tripPeopleCount }: {
   const visible = bookings.filter(b => visibleKinds.includes(b.kind))
   // En Transporte, el bloque de coche solo aparece si hay algo o al añadir
   if (carMode && available && visible.length === 0 && !adding) {
+    if (!canEdit) return null
     return (
       <div className="mt-8 max-w-xl">
         <button
@@ -156,10 +157,11 @@ export function BookingsSection({ tripId, mode = 'general', tripPeopleCount }: {
               tripPeopleCount={tripPeopleCount}
               onDelete={() => remove(b)}
               onCostChange={(cost, isShared, splitCount) => handleCostChange(b.id, cost, isShared, splitCount)}
+              canEdit={canEdit}
             />
           ))}
 
-          {adding ? (
+          {!canEdit ? null : adding ? (
             <div className="bg-surface rounded-2xl border border-ink/[0.06] shadow-card p-4 space-y-3">
               {/* Kind selector (fijo a coche en Transporte) */}
               {!carMode && (
@@ -273,11 +275,12 @@ export function BookingsSection({ tripId, mode = 'general', tripPeopleCount }: {
 
 // ─── Booking card ─────────────────────────────────────────────────────────────
 
-function BookingCard({ booking, tripPeopleCount, onDelete, onCostChange }: {
+function BookingCard({ booking, tripPeopleCount, onDelete, onCostChange, canEdit }: {
   booking: TripBooking
   tripPeopleCount: number
   onDelete: () => void
   onCostChange: (cost: number | null, isShared: boolean, splitCount: number) => Promise<void>
+  canEdit: boolean
 }) {
   const cfg  = KINDS[booking.kind] ?? KINDS.other
   const Icon = cfg.icon
@@ -323,18 +326,21 @@ function BookingCard({ booking, tripPeopleCount, onDelete, onCostChange }: {
                 saving={savingCost}
                 onSave={handleCost}
                 className="text-xs font-semibold text-ink"
+                readOnly={!canEdit}
               />
             </div>
             <AttachmentList tripId={booking.trip_id} parentType="booking" parentId={booking.id} />
           </div>
         </div>
-        <button
-          onClick={onDelete}
-          className="p-1.5 rounded-lg text-ink-faint hover:text-red-500 opacity-0 group-hover:opacity-100 transition-[opacity,color] duration-150 flex-shrink-0"
-          aria-label="Eliminar reserva"
-        >
-          <Trash2 size={15} />
-        </button>
+        {canEdit && (
+          <button
+            onClick={onDelete}
+            className="p-1.5 rounded-lg text-ink-faint hover:text-red-500 opacity-0 group-hover:opacity-100 transition-[opacity,color] duration-150 flex-shrink-0"
+            aria-label="Eliminar reserva"
+          >
+            <Trash2 size={15} />
+          </button>
+        )}
       </div>
     </div>
   )
