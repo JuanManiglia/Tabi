@@ -250,6 +250,19 @@
     .tabi-loader-bag, .tabi-loader-tag, .tabi-loader-shadow { animation: none; }
   }
 
+  /* Ocultar la barra de scroll manteniendo el scroll (tiras de miniaturas,
+     chips de días). Ambos nombres porque el código usa los dos; eran clases
+     fantasma (ningún plugin las generaba) y las barras se veían en móvil. */
+  .scrollbar-none,
+  .scrollbar-hide {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+  .scrollbar-none::-webkit-scrollbar,
+  .scrollbar-hide::-webkit-scrollbar {
+    display: none;
+  }
+
   .glass {
     backdrop-filter: blur(12px) saturate(1.5);
     background: rgba(255, 255, 255, 0.85);

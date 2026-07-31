@@ -1135,7 +1135,10 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
             <div className="relative flex-shrink-0">
               {selected.photoUrl ? (
                 <>
-                  <div className="relative h-28 md:h-44">
+                  {/* En la pestaña Fotos la galería es protagonista: alta en vh
+                      (escala con la pantalla) — el h-28 era herencia de cuando
+                      la foto solo coronaba la ficha. */}
+                  <div className="relative h-[28vh] md:h-72">
                     <img
                       src={selected.photoUrls[galleryIdx] ?? selected.photoUrl}
                       alt={selected.name}
