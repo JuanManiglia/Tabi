@@ -82,17 +82,31 @@ export function BudgetTab({ trip, itinerary, items, stays, flights, onCurrencyCh
   // Live totals from shared items state — funde places + hospedaje +
   // transporte + reservas, cada uno con su propio reparto (Ronda G).
   const allPlaces = itinerary.flatMap(d => items[d.id] ?? [])
-  const { personalTotal, groupTotal, myGroupShare, totalSpent, myTotal, byCategory, byDay: byDayTotals } =
-    computeBudgetTotals(itinerary, items, stays, flights, bookings)
+  const {
+    personalTotal, groupTotal, myGroupShare, totalSpent, myTotal,
+    byCategory, byCategoryMine, byDay: byDayTotals, byDayMine: byDayMineTotals,
+  } = computeBudgetTotals(itinerary, items, stays, flights, bookings)
+
+  // trips.budget es PERSONAL (cada uno lleva el suyo) — por defecto la
+  // cabecera, el desglose por categoría y el por-día se miden contra MI
+  // gasto (myTotal), nunca el gasto íntegro del grupo (Ronda H2: un hotel de
+  // 200€ ÷2 antes comía 200 del presupuesto en vez de 100). El toggle deja
+  // ver "Viaje entero" para el panorama completo, pero el número que cuenta
+  // contra el presupuesto sigue siendo el que corresponde a la vista activa.
+  const [view, setView] = useState<'mine' | 'trip'>('mine')
+  const spent          = view === 'mine' ? myTotal : totalSpent
+  const spentSecondary = view === 'mine' ? totalSpent : myTotal
+  const secondaryLabel = view === 'mine' ? 'Coste total del viaje' : 'Tu parte'
 
   const hasBudget  = budget != null && budget > 0
-  const remaining  = hasBudget ? budget - myTotal : null
-  const pct        = hasBudget ? Math.min(myTotal / budget, 1) : 0
-  const isOver     = hasBudget && myTotal > budget
+  const remaining  = hasBudget ? budget - spent : null
+  const pct        = hasBudget ? Math.min(spent / budget, 1) : 0
+  const isOver     = hasBudget && spent > budget
 
   // By category — buckets Hospedaje/Transporte ya fusionados con stays/
-  // flights/bookings dentro de computeBudgetTotals.
-  const sortedCats = Object.entries(byCategory).sort((a, b) => b[1] - a[1])
+  // flights/bookings dentro de computeBudgetTotals. Coherente con la vista activa.
+  const activeByCategory = view === 'mine' ? byCategoryMine : byCategory
+  const sortedCats = Object.entries(activeByCategory).sort((a, b) => b[1] - a[1])
   const maxCat     = sortedCats[0]?.[1] ?? 1
 
   // Tax Free: shopping expenses + first destination with known VAT rate
@@ -114,8 +128,9 @@ export function BudgetTab({ trip, itinerary, items, stays, flights, onCurrencyCh
     : 0
 
   // By day — mismo orden que itinerary, zip con los totales ya calculados
-  // (incluyen estancias/vuelos/reservas de ese día).
-  const byDay = itinerary.map((d, i) => ({ day: d, total: byDayTotals[i]?.total ?? 0 }))
+  // (incluyen estancias/vuelos/reservas de ese día). Coherente con la vista activa.
+  const activeByDayTotals = view === 'mine' ? byDayMineTotals : byDayTotals
+  const byDay = itinerary.map((d, i) => ({ day: d, total: activeByDayTotals[i]?.total ?? 0 }))
 
   const openEdit = () => {
     setBudgetInput(budget != null ? String(budget) : '')
@@ -142,6 +157,24 @@ export function BudgetTab({ trip, itinerary, items, stays, flights, onCurrencyCh
 
   return (
     <div className="max-w-xl space-y-4">
+
+      {/* ── Vista: mi gasto vs. viaje entero — afecta cabecera, categorías y por-día ── */}
+      {totalSpent > 0 && (
+        <div className="flex gap-1 bg-surface-subtle rounded-xl p-1 w-fit">
+          {([['mine', 'Mi gasto'], ['trip', 'Viaje entero']] as const).map(([v, label]) => (
+            <button
+              key={v}
+              onClick={() => setView(v)}
+              className={cn(
+                'px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors',
+                view === v ? 'bg-surface shadow-sm text-ink' : 'text-ink-faint hover:text-ink-muted',
+              )}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
 
       {/* ── Budget summary card ─────────────────────────────────────────── */}
       <div className="bg-surface rounded-2xl border border-ink/[0.06] shadow-card p-5 space-y-4">
@@ -209,7 +242,7 @@ export function BudgetTab({ trip, itinerary, items, stays, flights, onCurrencyCh
             <div className="flex items-end justify-between">
               <div>
                 <p className="text-2xl font-bold text-ink font-display">
-                  {symbol} {fmt(totalSpent)}
+                  {symbol} {fmt(spent)}
                 </p>
                 <p className="text-xs text-ink-faint mt-0.5">
                   {hasBudget
@@ -231,6 +264,15 @@ export function BudgetTab({ trip, itinerary, items, stays, flights, onCurrencyCh
                   style={{ width: `${pct * 100}%` }}
                 />
               </div>
+            )}
+
+            {/* Dato secundario claro: el presupuesto es personal (spent arriba
+                ya es "mi gasto" por defecto), pero el coste íntegro del grupo
+                siempre queda a la vista para no esconder la foto completa. */}
+            {groupTotal > 0 && (
+              <p className="text-[11px] text-ink-faint">
+                {secondaryLabel}: {symbol} {fmt(spentSecondary)}
+              </p>
             )}
           </>
         )}
@@ -263,7 +305,7 @@ export function BudgetTab({ trip, itinerary, items, stays, flights, onCurrencyCh
               if (!config) return null
               const Icon    = config.icon
               const barPct  = (amount / maxCat) * 100
-              const sharePct = totalSpent > 0 ? Math.round((amount / totalSpent) * 100) : 0
+              const sharePct = spent > 0 ? Math.round((amount / spent) * 100) : 0
               return (
                 <div key={cat} className="space-y-1.5">
                   <div className="flex items-center justify-between text-xs">

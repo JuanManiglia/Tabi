@@ -3,7 +3,7 @@ import { type Accommodation } from './accommodations'
 import { type Flight } from './flights'
 import { type TripBooking, type BookingKind } from '@/app/actions/bookings'
 
-// Matemática del presupuesto (Ronda G) — antes solo sumaba `places`; ahora
+// Matemática del presupuesto (Ronda G/H2) — antes solo sumaba `places`; ahora
 // funde hospedaje, transporte y reservas, cada uno con su propio reparto
 // (is_shared/split_count, migración 033) igual que ya tenían los places
 // (ExpenseSheet). Módulo puro y sin 'use client'/'use server' para poder
@@ -13,6 +13,14 @@ interface Costed {
   cost: number | null
   is_shared: boolean
   split_count: number
+}
+
+/** Mi parte de un gasto: si es compartido, cost/split_count; si no, el coste
+ *  entero (es todo mío). trips.budget es PERSONAL — este es el número que
+ *  cuenta contra él, nunca el coste íntegro del grupo (Ronda H2). */
+function mineOf(item: Costed): number {
+  if (item.cost == null) return 0
+  return item.is_shared ? item.cost / Math.max(1, item.split_count || 1) : item.cost
 }
 
 /** Bucket de categoría (CATEGORY_CONFIG) al que se funde cada tipo de reserva. */
@@ -31,17 +39,20 @@ export interface BudgetTotals {
   groupTotal: number
   /** Mi parte de los gastos compartidos (cost / split_count de cada uno). */
   myGroupShare: number
-  /** personalTotal + groupTotal — gasto total del viaje. */
+  /** personalTotal + groupTotal — gasto total del viaje (vista "Viaje entero"). */
   totalSpent: number
-  /** personalTotal + myGroupShare — lo que yo realmente pago. */
+  /** personalTotal + myGroupShare — lo que yo realmente pago (vista "Mi gasto",
+   *  el número que cuenta contra trips.budget — es PERSONAL). */
   myTotal: number
-  /** Por categoría (PlaceCategory) — coste íntegro sin repartir, mismo
-   *  criterio que ya tenía el desglose de places: distribución del gasto
-   *  total del grupo, no "mi parte". */
+  /** Por categoría (PlaceCategory) — coste ÍNTEGRO sin repartir (vista "Viaje entero"). */
   byCategory: Record<string, number>
-  /** Por día del itinerario — places + estancias que hacen check-in ese día +
-   *  vuelos/reservas con esa fecha. */
+  /** Por categoría — SOLO mi parte de cada gasto (vista "Mi gasto"). */
+  byCategoryMine: Record<string, number>
+  /** Por día del itinerario — coste íntegro (vista "Viaje entero"): places +
+   *  estancias que hacen check-in ese día + vuelos/reservas con esa fecha. */
   byDay: Array<{ dayId: string; total: number }>
+  /** Por día — mismo emparejamiento, solo mi parte de cada gasto (vista "Mi gasto"). */
+  byDayMine: Array<{ dayId: string; total: number }>
 }
 
 function foldPersonalGroup(items: Costed[], acc: { personalTotal: number; groupTotal: number; myGroupShare: number }) {
@@ -75,27 +86,34 @@ export function computeBudgetTotals(
   const myTotal    = acc.personalTotal + acc.myGroupShare
 
   const byCategory: Record<string, number> = {}
-  const addCat = (cat: string, cost: number | null) => {
-    if (cost == null || cost <= 0) return
-    byCategory[cat] = (byCategory[cat] ?? 0) + cost
+  const byCategoryMine: Record<string, number> = {}
+  const addCat = (cat: string, item: Costed) => {
+    if (item.cost == null || item.cost <= 0) return
+    byCategory[cat]     = (byCategory[cat] ?? 0) + item.cost
+    byCategoryMine[cat] = (byCategoryMine[cat] ?? 0) + mineOf(item)
   }
-  for (const p of allPlaces) addCat(p.category, p.cost)
-  for (const s of stays)     addCat('hotel', s.cost)
-  for (const f of flights)   addCat('transport', f.cost)
-  for (const b of bookings)  addCat(BOOKING_CATEGORY[b.kind] ?? 'custom', b.cost)
+  for (const p of allPlaces) addCat(p.category, p)
+  for (const s of stays)     addCat('hotel', s)
+  for (const f of flights)   addCat('transport', f)
+  for (const b of bookings)  addCat(BOOKING_CATEGORY[b.kind] ?? 'custom', b)
 
   // Por día: places (como siempre) + estancias en su check-in y vuelos/
   // reservas cuya fecha coincide con la del día — mismo emparejamiento por
-  // fecha que getCheckInForDay/getTransportForDay.
-  const byDay = itinerary.map(day => {
-    let total = (items[day.id] ?? []).reduce((s, p) => s + (p.cost ?? 0), 0)
+  // fecha que getCheckInForDay/getTransportForDay. Se acumulan las dos
+  // magnitudes (íntegra y mi parte) en el mismo recorrido.
+  const byDay: Array<{ dayId: string; total: number }> = []
+  const byDayMine: Array<{ dayId: string; total: number }> = []
+  for (const day of itinerary) {
+    let total = 0, totalMine = 0
+    for (const p of items[day.id] ?? []) { total += p.cost ?? 0; totalMine += mineOf(p) }
     if (day.date) {
-      for (const s of stays)    if (s.check_in_date === day.date) total += s.cost ?? 0
-      for (const f of flights)  if (f.departure_date === day.date) total += f.cost ?? 0
-      for (const b of bookings) if (b.booking_date === day.date) total += b.cost ?? 0
+      for (const s of stays)    if (s.check_in_date === day.date)   { total += s.cost ?? 0; totalMine += mineOf(s) }
+      for (const f of flights)  if (f.departure_date === day.date)  { total += f.cost ?? 0; totalMine += mineOf(f) }
+      for (const b of bookings) if (b.booking_date === day.date)    { total += b.cost ?? 0; totalMine += mineOf(b) }
     }
-    return { dayId: day.id, total }
-  })
+    byDay.push({ dayId: day.id, total })
+    byDayMine.push({ dayId: day.id, total: totalMine })
+  }
 
-  return { ...acc, totalSpent, myTotal, byCategory, byDay }
+  return { ...acc, totalSpent, myTotal, byCategory, byCategoryMine, byDay, byDayMine }
 }
