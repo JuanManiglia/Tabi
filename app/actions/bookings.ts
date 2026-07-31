@@ -72,6 +72,24 @@ export async function createTripBooking(input: {
   return error ? null : (data as TripBooking)
 }
 
+/** Edición mínima desde la tarjeta (Ronda H): coste + reparto — el resto de
+ *  campos de la reserva no tiene editor todavía (solo alta + borrado). */
+export async function updateTripBooking(
+  bookingId: string,
+  tripId: string,
+  input: { cost: number | null; isShared: boolean; splitCount: number },
+): Promise<void> {
+  const supabase = await createClient()
+  const { error } = await (supabase as any)
+    .from('trip_bookings')
+    .update({ cost: input.cost, is_shared: input.isShared, split_count: input.splitCount })
+    .eq('id', bookingId)
+    .eq('trip_id', tripId)
+  // Error PLANO con solo el mensaje (lección Bug D / updatePlaceDuration) —
+  // el PostgrestError crudo no sobrevive limpio el límite de la server action.
+  if (error) throw new Error(error.message)
+}
+
 export async function deleteTripBooking(bookingId: string, tripId: string): Promise<boolean> {
   const supabase = await createClient()
   const { error } = await (supabase as any)

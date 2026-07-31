@@ -68,7 +68,9 @@ export async function updateAccommodation(id: string, tripId: string, input: Par
     })
     .eq('id', id)
     .eq('trip_id', tripId)
-  if (error) throw error
+  // Error PLANO con solo el mensaje — el PostgrestError crudo no sobrevive
+  // limpio el límite de la server action (lección Bug D / updatePlaceDuration).
+  if (error) throw new Error(error.message)
   revalidatePath(`/trips/${tripId}`)
 }
 

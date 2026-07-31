@@ -75,6 +75,26 @@ export async function createFlight(input: FlightInput): Promise<Flight> {
   return data as Flight
 }
 
+/** Edición mínima desde la tarjeta (Ronda H): coste + reparto — el resto de
+ *  campos del vuelo no tiene editor todavía (solo alta + borrado). */
+export async function updateFlight(
+  flightId: string,
+  tripId: string,
+  input: { cost: number | null; isShared: boolean; splitCount: number },
+): Promise<void> {
+  const supabase = await createClient()
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { error } = await (supabase as any)
+    .from('flights')
+    .update({ cost: input.cost, is_shared: input.isShared, split_count: input.splitCount })
+    .eq('id', flightId)
+    .eq('trip_id', tripId)
+  // Error PLANO con solo el mensaje (lección Bug D / updatePlaceDuration) —
+  // el PostgrestError crudo no sobrevive limpio el límite de la server action.
+  if (error) throw new Error(error.message)
+  revalidatePath(`/trips/${tripId}`)
+}
+
 export async function deleteFlight(flightId: string, tripId: string): Promise<void> {
   const supabase = await createClient()
   // eslint-disable-next-line @typescript-eslint/no-explicit-any

@@ -7,14 +7,15 @@ import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/Button'
 import { type Accommodation } from '@/lib/trips/accommodations'
-import { createAccommodation, deleteAccommodation, type AccommodationInput } from '@/app/actions/accommodations'
+import { createAccommodation, updateAccommodation, deleteAccommodation, type AccommodationInput } from '@/app/actions/accommodations'
 import { parseAccommodationEmail, searchHotelSuggestions, type HotelSuggestion } from '@/app/actions/ai'
-import { useCurrency, currencySymbol } from '@/lib/context/CurrencyContext'
 import { SharedCostField } from './SharedCostField'
+import { CostEditor } from './CostEditor'
 
 interface Props {
   tripId: string
-  initialStays: Accommodation[]
+  stays: Accommodation[]
+  setStays: React.Dispatch<React.SetStateAction<Accommodation[]>>
   /** 1 + colaboradores aceptados — prefill del reparto al marcar "Gasto compartido". */
   tripPeopleCount: number
 }
@@ -27,11 +28,8 @@ const nights = (a: Accommodation) => {
   return Math.round(ms / 86_400_000)
 }
 
-export function StaysSection({ tripId, initialStays, tripPeopleCount }: Props) {
-  const [stays, setStays]     = useState<Accommodation[]>(initialStays)
+export function StaysSection({ tripId, stays, setStays, tripPeopleCount }: Props) {
   const [sheetOpen, setSheet] = useState(false)
-  const currency = useCurrency()
-  const symbol   = currencySymbol(currency)
 
   const handleCreated = (stay: Accommodation) => {
     setStays(prev => [...prev, stay].sort((a, b) => a.check_in_date.localeCompare(b.check_in_date)))
@@ -45,6 +43,19 @@ export function StaysSection({ tripId, initialStays, tripPeopleCount }: Props) {
       toast.success('Alojamiento eliminado')
     } catch {
       toast.error('No se pudo eliminar')
+    }
+  }
+
+  // Edición de coste/reparto desde la tarjeta (Ronda H) — optimista con
+  // revert si falla; el mensaje de error ya viene legible (Bug D).
+  const handleCostChange = async (stayId: string, cost: number | null, isShared: boolean, splitCount: number) => {
+    const prev = stays.find(s => s.id === stayId) ?? null
+    setStays(list => list.map(s => s.id === stayId ? { ...s, cost, is_shared: isShared, split_count: splitCount } : s))
+    try {
+      await updateAccommodation(stayId, tripId, { cost, isShared, splitCount })
+    } catch (err) {
+      if (prev) setStays(list => list.map(s => s.id === stayId ? prev : s))
+      toast.error(err instanceof Error ? err.message : 'No se pudo guardar')
     }
   }
 
@@ -66,8 +77,9 @@ export function StaysSection({ tripId, initialStays, tripPeopleCount }: Props) {
           <StayCard
             key={stay.id}
             stay={stay}
-            symbol={symbol}
+            tripPeopleCount={tripPeopleCount}
             onDelete={() => handleDelete(stay.id)}
+            onCostChange={(cost, isShared, splitCount) => handleCostChange(stay.id, cost, isShared, splitCount)}
           />
         ))
       )}
@@ -95,8 +107,19 @@ export function StaysSection({ tripId, initialStays, tripPeopleCount }: Props) {
 
 // ─── Stay card ────────────────────────────────────────────────────────────────
 
-function StayCard({ stay, symbol, onDelete }: { stay: Accommodation; symbol: string; onDelete: () => void }) {
+function StayCard({ stay, tripPeopleCount, onDelete, onCostChange }: {
+  stay: Accommodation
+  tripPeopleCount: number
+  onDelete: () => void
+  onCostChange: (cost: number | null, isShared: boolean, splitCount: number) => Promise<void>
+}) {
   const n = nights(stay)
+  const [savingCost, setSavingCost] = useState(false)
+  const handleCost = async (cost: number | null, isShared: boolean, splitCount: number) => {
+    setSavingCost(true)
+    await onCostChange(cost, isShared, splitCount)
+    setSavingCost(false)
+  }
   return (
     <div className="bg-surface rounded-2xl border border-ink/[0.06] shadow-card p-4 group">
       <div className="flex items-start justify-between gap-3">
@@ -120,9 +143,17 @@ function StayCard({ stay, symbol, onDelete }: { stay: Accommodation; symbol: str
             {stay.confirmation_no && (
               <p className="text-[11px] text-ink-faint mt-1 font-mono">Conf: {stay.confirmation_no}</p>
             )}
-            {stay.cost != null && (
-              <p className="text-xs font-semibold text-ink mt-1">{symbol} {stay.cost.toLocaleString('es-ES')}</p>
-            )}
+            <div className="mt-1">
+              <CostEditor
+                cost={stay.cost}
+                isShared={stay.is_shared}
+                splitCount={stay.split_count}
+                tripPeopleCount={tripPeopleCount}
+                saving={savingCost}
+                onSave={handleCost}
+                className="text-xs font-semibold text-ink"
+              />
+            </div>
             <AttachmentList tripId={stay.trip_id} parentType="accommodation" parentId={stay.id} />
           </div>
         </div>

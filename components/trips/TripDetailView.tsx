@@ -209,6 +209,14 @@ export function TripDetailView({ trip, itinerary, initialStays, initialWishlist,
   // "Optimizar ruta" + "Deshacer" — compartido entre la lista del itinerario
   // y el sheet del mapa (ver useDayOptimizer arriba).
   const { optimizeDay, undoOptimize, undoByDay, invalidateUndo } = useDayOptimizer(trip.id, items, setItems)
+  // Fuente única para hospedaje y transporte (Ronda H) — antes StaysSection/
+  // FlightsSection tenían su PROPIO useState(initialStays/initialFlights), así
+  // que editar el coste desde la tarjeta no se veía en Presupuesto sin
+  // recargar (BudgetTab leía la prop initialStays original, congelada desde
+  // el primer render). Mismo patrón que `items`: el padre es dueño del
+  // estado, las secciones lo reciben junto con su setter.
+  const [stays, setStays]                 = useState<Accommodation[]>(initialStays)
+  const [flights, setFlights]             = useState<Flight[]>(initialFlights)
   // Tú + colaboradores aceptados — mismo criterio que getTripLedger (023) para
   // "quién cuenta como persona del viaje". Prefill del reparto de gasto en
   // hospedaje/transporte/reservas (Ronda G): "Sois N en este viaje".
@@ -415,7 +423,7 @@ export function TripDetailView({ trip, itinerary, initialStays, initialWishlist,
             onPlacePatched={handlePlacePatched}
             focusRequest={focusRequest}
             onPlaceFocus={handlePlaceFocus}
-            flights={initialFlights}
+            flights={flights}
             closedPlaceIds={mobileClosedIds}
             permanentlyClosedIds={mobilePermClosedIds}
             activeDayId={activeDayId}
@@ -443,13 +451,13 @@ export function TripDetailView({ trip, itinerary, initialStays, initialWishlist,
                 setItems={setItems}
                 onExpenseChange={handleExpenseChange}
                 onPlacePatched={handlePlacePatched}
-                accommodations={initialStays}
+                accommodations={stays}
                 wishlistPlaces={effectiveWishlist}
                 onWishlistAdd={handleWishlistAdd}
                 isLive={isLive}
                 focusRequest={focusRequest}
                 onPlaceFocus={handlePlaceFocus}
-                flights={initialFlights}
+                flights={flights}
                 placesLimit={placesLimit}
                 onNavigate={setActiveSection}
                 activeDayId={activeDayId}
@@ -504,17 +512,17 @@ export function TripDetailView({ trip, itinerary, initialStays, initialWishlist,
                 trip={trip}
                 itinerary={itinerary}
                 items={items}
-                accommodations={initialStays}
-                flights={initialFlights}
+                accommodations={stays}
+                flights={flights}
                 onPlaceFocus={handlePlaceFocus}
               />
             )}
             {activeSection === 'stays' && (
-              <StaysSection tripId={trip.id} initialStays={initialStays} tripPeopleCount={tripPeopleCount} />
+              <StaysSection tripId={trip.id} stays={stays} setStays={setStays} tripPeopleCount={tripPeopleCount} />
             )}
             {activeSection === 'flights' && (
               <div>
-                <FlightsSection tripId={trip.id} initialFlights={initialFlights} tripPeopleCount={tripPeopleCount} />
+                <FlightsSection tripId={trip.id} flights={flights} setFlights={setFlights} tripPeopleCount={tripPeopleCount} />
                 <BookingsSection tripId={trip.id} mode="car" tripPeopleCount={tripPeopleCount} />
               </div>
             )}
@@ -534,8 +542,8 @@ export function TripDetailView({ trip, itinerary, initialStays, initialWishlist,
                 trip={trip}
                 itinerary={itinerary}
                 items={items}
-                stays={initialStays}
-                flights={initialFlights}
+                stays={stays}
+                flights={flights}
                 onCurrencyChange={setTripCurrency}
               />
             )}

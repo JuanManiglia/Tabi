@@ -13,15 +13,16 @@ const TRANSPORT: Record<TransportType, { label: string; icon: React.ElementType;
   train:  { label: 'Tren',  icon: TrainFront, tile: 'bg-emerald-100 dark:bg-emerald-500/15', color: 'text-emerald-600 dark:text-emerald-300' },
   bus:    { label: 'Bus',   icon: Bus,        tile: 'bg-amber-100 dark:bg-amber-500/15',     color: 'text-amber-600 dark:text-amber-300' },
 }
-import { createFlight, deleteFlight, type FlightInput } from '@/app/actions/flights'
+import { createFlight, updateFlight, deleteFlight, type FlightInput } from '@/app/actions/flights'
 import { parseFlightEmail, type ParsedFlight, searchCitySuggestions, type CitySuggestion } from '@/app/actions/ai'
-import { useCurrency, currencySymbol } from '@/lib/context/CurrencyContext'
 import { AttachmentList } from './AttachmentList'
 import { SharedCostField } from './SharedCostField'
+import { CostEditor } from './CostEditor'
 
 interface Props {
   tripId: string
-  initialFlights: Flight[]
+  flights: Flight[]
+  setFlights: React.Dispatch<React.SetStateAction<Flight[]>>
   /** 1 + colaboradores aceptados — prefill del reparto al marcar "Gasto compartido". */
   tripPeopleCount: number
 }
@@ -31,11 +32,8 @@ const fmtDate = (d: string | null) =>
 
 const fmtTime = (t: string | null) => t?.slice(0, 5) ?? null
 
-export function FlightsSection({ tripId, initialFlights, tripPeopleCount }: Props) {
-  const [flights, setFlights] = useState<Flight[]>(initialFlights)
+export function FlightsSection({ tripId, flights, setFlights, tripPeopleCount }: Props) {
   const [sheetOpen, setSheet] = useState(false)
-  const currency = useCurrency()
-  const symbol   = currencySymbol(currency)
 
   const handleCreated = (flight: Flight) => {
     setFlights(prev => {
@@ -60,6 +58,19 @@ export function FlightsSection({ tripId, initialFlights, tripPeopleCount }: Prop
     }
   }
 
+  // Edición de coste/reparto desde la tarjeta (Ronda H) — optimista con
+  // revert si falla; el mensaje de error ya viene legible (Bug D).
+  const handleCostChange = async (flightId: string, cost: number | null, isShared: boolean, splitCount: number) => {
+    const prev = flights.find(f => f.id === flightId) ?? null
+    setFlights(list => list.map(f => f.id === flightId ? { ...f, cost, is_shared: isShared, split_count: splitCount } : f))
+    try {
+      await updateFlight(flightId, tripId, { cost, isShared, splitCount })
+    } catch (err) {
+      if (prev) setFlights(list => list.map(f => f.id === flightId ? prev : f))
+      toast.error(err instanceof Error ? err.message : 'No se pudo guardar')
+    }
+  }
+
   return (
     <div className="max-w-xl space-y-3">
       {flights.length === 0 ? (
@@ -77,8 +88,9 @@ export function FlightsSection({ tripId, initialFlights, tripPeopleCount }: Prop
           <FlightCard
             key={flight.id}
             flight={flight}
-            symbol={symbol}
+            tripPeopleCount={tripPeopleCount}
             onDelete={() => handleDelete(flight.id)}
+            onCostChange={(cost, isShared, splitCount) => handleCostChange(flight.id, cost, isShared, splitCount)}
           />
         ))
       )}
@@ -104,7 +116,18 @@ export function FlightsSection({ tripId, initialFlights, tripPeopleCount }: Prop
 
 // ─── Flight card ──────────────────────────────────────────────────────────────
 
-function FlightCard({ flight, symbol, onDelete }: { flight: Flight; symbol: string; onDelete: () => void }) {
+function FlightCard({ flight, tripPeopleCount, onDelete, onCostChange }: {
+  flight: Flight
+  tripPeopleCount: number
+  onDelete: () => void
+  onCostChange: (cost: number | null, isShared: boolean, splitCount: number) => Promise<void>
+}) {
+  const [savingCost, setSavingCost] = useState(false)
+  const handleCost = async (cost: number | null, isShared: boolean, splitCount: number) => {
+    setSavingCost(true)
+    await onCostChange(cost, isShared, splitCount)
+    setSavingCost(false)
+  }
   const depDate  = fmtDate(flight.departure_date)
   const depTime  = fmtTime(flight.departure_time)
   const arrDate  = fmtDate(flight.arrival_date)
@@ -168,9 +191,15 @@ function FlightCard({ flight, symbol, onDelete }: { flight: Flight; symbol: stri
               {flight.confirmation_no && (
                 <p className="text-[11px] text-ink-faint font-mono">Conf: {flight.confirmation_no}</p>
               )}
-              {flight.cost != null && (
-                <p className="text-xs font-semibold text-ink">{symbol} {flight.cost.toLocaleString('es-ES')}</p>
-              )}
+              <CostEditor
+                cost={flight.cost}
+                isShared={flight.is_shared}
+                splitCount={flight.split_count}
+                tripPeopleCount={tripPeopleCount}
+                saving={savingCost}
+                onSave={handleCost}
+                className="text-xs font-semibold text-ink"
+              />
             </div>
 
             {/* Adjuntos (billete, PDF) */}

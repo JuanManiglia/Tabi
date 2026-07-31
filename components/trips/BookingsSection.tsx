@@ -4,11 +4,12 @@ import { Bookmark, Car, Check, Compass, MapPin, Plus, Ticket, Trash2, Utensils }
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/Button'
-import { useCurrency, currencySymbol } from '@/lib/context/CurrencyContext'
-import { getTripBookings, createTripBooking, deleteTripBooking, type BookingKind, type TripBooking } from '@/app/actions/bookings'
+import { useCurrency } from '@/lib/context/CurrencyContext'
+import { getTripBookings, createTripBooking, updateTripBooking, deleteTripBooking, type BookingKind, type TripBooking } from '@/app/actions/bookings'
 import { track } from '@/lib/analytics'
 import { AttachmentList } from './AttachmentList'
 import { SharedCostField } from './SharedCostField'
+import { CostEditor } from './CostEditor'
 
 // Reservas del viaje sobre la tabla trip_bookings, repartidas en dos sitios:
 // el coche de alquiler vive bajo Transporte (mode="car") y el resto (tour,
@@ -28,7 +29,6 @@ const fmtDate = (d: string | null) =>
 
 export function BookingsSection({ tripId, mode = 'general', tripPeopleCount }: { tripId: string; mode?: 'car' | 'general'; tripPeopleCount: number }) {
   const currency = useCurrency()
-  const symbol   = currencySymbol(currency)
   const carMode  = mode === 'car'
   const visibleKinds: BookingKind[] = carMode ? ['car'] : ['tour', 'ticket', 'restaurant', 'other']
 
@@ -91,6 +91,19 @@ export function BookingsSection({ tripId, mode = 'general', tripPeopleCount }: {
     if (!ok) { setBookings(prev => [...prev, b]); toast.error('No se pudo eliminar') }
   }
 
+  // Edición de coste/reparto desde la tarjeta (Ronda H) — optimista con
+  // revert si falla; el mensaje de error ya viene legible (Bug D).
+  const handleCostChange = async (bookingId: string, cost: number | null, isShared: boolean, splitCount: number) => {
+    const prev = bookings.find(b => b.id === bookingId) ?? null
+    setBookings(list => list.map(b => b.id === bookingId ? { ...b, cost, is_shared: isShared, split_count: splitCount } : b))
+    try {
+      await updateTripBooking(bookingId, tripId, { cost, isShared, splitCount })
+    } catch (err) {
+      if (prev) setBookings(list => list.map(b => b.id === bookingId ? prev : b))
+      toast.error(err instanceof Error ? err.message : 'No se pudo guardar')
+    }
+  }
+
   if (loading) return null
 
   const visible = bookings.filter(b => visibleKinds.includes(b.kind))
@@ -136,55 +149,15 @@ export function BookingsSection({ tripId, mode = 'general', tripPeopleCount }: {
             </div>
           )}
 
-          {visible.map(b => {
-            const cfg = KINDS[b.kind] ?? KINDS.other
-            const Icon = cfg.icon
-            return (
-              <div key={b.id} className="bg-surface rounded-2xl border border-ink/[0.06] shadow-card p-4 group">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex items-start gap-3 flex-1 min-w-0">
-                    <div className={cn('w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0 mt-0.5', cfg.tile)}>
-                      <Icon size={18} className={cfg.color} />
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <p className="font-semibold text-ink leading-tight truncate">{b.title}</p>
-                      <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 mt-1">
-                        <span className={cn('text-[10.5px] font-semibold uppercase tracking-wide', cfg.color)}>{cfg.label}</span>
-                        {(b.booking_date || b.booking_time) && (
-                          <p className="text-xs text-ink-muted">
-                            {fmtDate(b.booking_date)}
-                            {b.booking_time && <span className="text-ink-faint"> · {b.booking_time.slice(0, 5)}</span>}
-                            {b.kind === 'car' && b.end_date && <span> → {fmtDate(b.end_date)}</span>}
-                          </p>
-                        )}
-                      </div>
-                      {b.location && (
-                        <p className="flex items-center gap-1 text-xs text-ink-faint mt-1 truncate">
-                          <MapPin size={10} className="flex-shrink-0" />{b.location}
-                        </p>
-                      )}
-                      <div className="flex items-center gap-3 mt-1 flex-wrap">
-                        {b.confirmation_no && (
-                          <p className="text-[11px] text-ink-faint font-mono">Conf: {b.confirmation_no}</p>
-                        )}
-                        {b.cost != null && (
-                          <p className="text-xs font-semibold text-ink">{symbol} {b.cost.toLocaleString('es-ES')}</p>
-                        )}
-                      </div>
-                      <AttachmentList tripId={b.trip_id} parentType="booking" parentId={b.id} />
-                    </div>
-                  </div>
-                  <button
-                    onClick={() => remove(b)}
-                    className="p-1.5 rounded-lg text-ink-faint hover:text-red-500 opacity-0 group-hover:opacity-100 transition-[opacity,color] duration-150 flex-shrink-0"
-                    aria-label="Eliminar reserva"
-                  >
-                    <Trash2 size={15} />
-                  </button>
-                </div>
-              </div>
-            )
-          })}
+          {visible.map(b => (
+            <BookingCard
+              key={b.id}
+              booking={b}
+              tripPeopleCount={tripPeopleCount}
+              onDelete={() => remove(b)}
+              onCostChange={(cost, isShared, splitCount) => handleCostChange(b.id, cost, isShared, splitCount)}
+            />
+          ))}
 
           {adding ? (
             <div className="bg-surface rounded-2xl border border-ink/[0.06] shadow-card p-4 space-y-3">
@@ -294,6 +267,75 @@ export function BookingsSection({ tripId, mode = 'general', tripPeopleCount }: {
           )}
         </>
       )}
+    </div>
+  )
+}
+
+// ─── Booking card ─────────────────────────────────────────────────────────────
+
+function BookingCard({ booking, tripPeopleCount, onDelete, onCostChange }: {
+  booking: TripBooking
+  tripPeopleCount: number
+  onDelete: () => void
+  onCostChange: (cost: number | null, isShared: boolean, splitCount: number) => Promise<void>
+}) {
+  const cfg  = KINDS[booking.kind] ?? KINDS.other
+  const Icon = cfg.icon
+  const [savingCost, setSavingCost] = useState(false)
+  const handleCost = async (cost: number | null, isShared: boolean, splitCount: number) => {
+    setSavingCost(true)
+    await onCostChange(cost, isShared, splitCount)
+    setSavingCost(false)
+  }
+  return (
+    <div className="bg-surface rounded-2xl border border-ink/[0.06] shadow-card p-4 group">
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex items-start gap-3 flex-1 min-w-0">
+          <div className={cn('w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0 mt-0.5', cfg.tile)}>
+            <Icon size={18} className={cfg.color} />
+          </div>
+          <div className="min-w-0 flex-1">
+            <p className="font-semibold text-ink leading-tight truncate">{booking.title}</p>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 mt-1">
+              <span className={cn('text-[10.5px] font-semibold uppercase tracking-wide', cfg.color)}>{cfg.label}</span>
+              {(booking.booking_date || booking.booking_time) && (
+                <p className="text-xs text-ink-muted">
+                  {fmtDate(booking.booking_date)}
+                  {booking.booking_time && <span className="text-ink-faint"> · {booking.booking_time.slice(0, 5)}</span>}
+                  {booking.kind === 'car' && booking.end_date && <span> → {fmtDate(booking.end_date)}</span>}
+                </p>
+              )}
+            </div>
+            {booking.location && (
+              <p className="flex items-center gap-1 text-xs text-ink-faint mt-1 truncate">
+                <MapPin size={10} className="flex-shrink-0" />{booking.location}
+              </p>
+            )}
+            <div className="flex items-center gap-3 mt-1 flex-wrap">
+              {booking.confirmation_no && (
+                <p className="text-[11px] text-ink-faint font-mono">Conf: {booking.confirmation_no}</p>
+              )}
+              <CostEditor
+                cost={booking.cost}
+                isShared={booking.is_shared}
+                splitCount={booking.split_count}
+                tripPeopleCount={tripPeopleCount}
+                saving={savingCost}
+                onSave={handleCost}
+                className="text-xs font-semibold text-ink"
+              />
+            </div>
+            <AttachmentList tripId={booking.trip_id} parentType="booking" parentId={booking.id} />
+          </div>
+        </div>
+        <button
+          onClick={onDelete}
+          className="p-1.5 rounded-lg text-ink-faint hover:text-red-500 opacity-0 group-hover:opacity-100 transition-[opacity,color] duration-150 flex-shrink-0"
+          aria-label="Eliminar reserva"
+        >
+          <Trash2 size={15} />
+        </button>
+      </div>
     </div>
   )
 }

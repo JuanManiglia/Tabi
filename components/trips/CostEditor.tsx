@@ -1,0 +1,179 @@
+'use client'
+import { useState, useRef, useEffect } from 'react'
+import { createPortal } from 'react-dom'
+import { AnimatePresence, motion } from 'framer-motion'
+import { X, Check } from 'lucide-react'
+import { cn } from '@/lib/utils'
+import { useIsDesktop } from '@/lib/hooks/useIsDesktop'
+import { useCurrency, currencySymbol } from '@/lib/context/CurrencyContext'
+import { SharedCostField } from './SharedCostField'
+
+interface Props {
+  cost: number | null
+  isShared: boolean
+  splitCount: number
+  /** 1 + colaboradores aceptados — prefill del reparto al marcar "Gasto compartido". */
+  tripPeopleCount: number
+  saving?: boolean
+  onSave: (cost: number | null, isShared: boolean, splitCount: number) => void
+  /** Clase del trigger cuando SÍ hay coste — cada tarjeta mantiene su propio tamaño. */
+  className?: string
+  label?: string
+}
+
+const fmt = (n: number) => n.toLocaleString('es-ES', { maximumFractionDigits: 2 })
+
+/**
+ * Editor de coste + reparto para tarjetas ya guardadas (hospedaje/transporte/
+ * reservas, Ronda H) — la línea de coste se vuelve tappable ("+ coste" si no
+ * hay ninguno todavía). Mismo patrón que DurationEditor: popover anclado en
+ * escritorio, bottom sheet portado a <body> en móvil. Un popover
+ * `position:absolute` dentro de una tarjeta con overflow queda recortado en
+ * pantallas estrechas — por eso el sheet móvil escapa del todo con un portal
+ * en vez de intentar reposicionarse dentro de la tarjeta.
+ */
+export function CostEditor({ cost, isShared, splitCount, tripPeopleCount, saving, onSave, className, label = 'Coste total' }: Props) {
+  const currency = useCurrency()
+  const symbol   = currencySymbol(currency)
+  const [open,    setOpen]    = useState(false)
+  const [amount,  setAmount]  = useState('')
+  const [shared,  setShared]  = useState(false)
+  const [split,   setSplit]   = useState(2)
+  const [mounted, setMounted] = useState(false)
+  const wrapRef  = useRef<HTMLDivElement>(null)
+  const isDesktop = useIsDesktop()
+
+  useEffect(() => { setMounted(true) }, [])
+
+  useEffect(() => {
+    if (!open) return
+    setAmount(cost != null ? String(cost) : '')
+    setShared(isShared)
+    setSplit(Math.max(1, splitCount))
+  }, [open, cost, isShared, splitCount])
+
+  // Click-outside solo aplica al popover anclado — el sheet móvil se cierra con su propio overlay.
+  useEffect(() => {
+    if (!open || !isDesktop) return
+    const onOutside = (e: MouseEvent) => { if (!wrapRef.current?.contains(e.target as Node)) setOpen(false) }
+    document.addEventListener('mousedown', onOutside)
+    return () => document.removeEventListener('mousedown', onOutside)
+  }, [open, isDesktop])
+
+  const save = () => {
+    const value = amount.trim() ? parseFloat(amount) : null
+    onSave(value, value != null && shared, shared ? split : 1)
+    setOpen(false)
+  }
+
+  const myShare = cost != null && isShared ? cost / Math.max(1, splitCount) : null
+
+  const form = (
+    <div className="space-y-3">
+      <input
+        type="number"
+        min="0"
+        step="0.01"
+        inputMode="decimal"
+        autoFocus
+        value={amount}
+        onChange={e => setAmount(e.target.value)}
+        onKeyDown={e => { if (e.key === 'Enter') save() }}
+        placeholder={`0 ${symbol}`}
+        className="w-full px-3 py-2.5 text-lg font-semibold bg-surface-subtle border border-ink/[0.08] rounded-xl focus:outline-none focus:ring-2 focus:ring-brand-400/30 text-ink placeholder:text-ink-faint/50 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+      />
+      <SharedCostField
+        isShared={shared}
+        splitCount={split}
+        tripPeopleCount={tripPeopleCount}
+        onChange={(s, c) => { setShared(s); setSplit(c) }}
+      />
+    </div>
+  )
+
+  return (
+    <>
+      <div ref={wrapRef} className="relative inline-flex items-center gap-1.5" onClick={e => e.stopPropagation()}>
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          className={cn(
+            'text-left',
+            cost != null ? className : 'text-xs font-medium text-ink-faint hover:text-brand-400 transition-colors',
+          )}
+        >
+          {cost != null ? `${symbol} ${fmt(cost)}` : '+ coste'}
+        </button>
+
+        {myShare != null && (
+          <span className="inline-flex items-center text-[10.5px] font-semibold text-brand-500 bg-brand-50 dark:bg-brand-400/10 px-1.5 py-0.5 rounded-full whitespace-nowrap">
+            ÷{splitCount} · tu parte: {symbol} {fmt(myShare)}
+          </span>
+        )}
+
+        {/* Popover anclado — escritorio */}
+        {isDesktop && open && (
+          <div className="absolute top-full left-0 mt-1.5 z-20 w-64 bg-surface rounded-xl border border-ink/[0.08] shadow-card p-3.5">
+            <p className="text-[11px] font-semibold text-ink-muted mb-2.5">{label}</p>
+            {form}
+            <div className="flex gap-2 mt-3">
+              <button
+                onClick={save}
+                disabled={saving}
+                className="flex-1 flex items-center justify-center gap-1.5 py-2 text-xs font-semibold text-white bg-brand-400 rounded-lg hover:bg-brand-500 disabled:opacity-50 transition-colors"
+              >
+                <Check size={13} />Guardar
+              </button>
+              <button
+                onClick={() => setOpen(false)}
+                className="px-3 py-2 text-xs text-ink-muted hover:text-ink rounded-lg hover:bg-surface-subtle transition-colors"
+              >
+                Cancelar
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Bottom sheet portado a <body> — móvil */}
+      {mounted && !isDesktop && createPortal(
+        <AnimatePresence>
+          {open && (
+            <>
+              <motion.div
+                initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+                className="fixed inset-0 bg-black/40 z-40" onClick={() => setOpen(false)}
+              />
+              <motion.div
+                initial={{ y: '100%' }} animate={{ y: 0 }} exit={{ y: '100%' }}
+                transition={{ type: 'spring', damping: 30, stiffness: 320 }}
+                className="fixed bottom-0 inset-x-0 z-50 bg-surface rounded-t-3xl shadow-hero px-5 pt-3 max-w-xl mx-auto"
+                style={{ paddingBottom: 'calc(32px + var(--tabi-safe-bottom))' }}
+              >
+                <div className="w-10 h-1 bg-ink/10 rounded-full mx-auto mb-4" />
+                <div className="flex items-center justify-between mb-5">
+                  <p className="font-semibold text-ink">{label}</p>
+                  <button
+                    onClick={() => setOpen(false)}
+                    className="p-1.5 rounded-full hover:bg-surface-subtle text-ink-faint transition-colors"
+                  >
+                    <X size={18} />
+                  </button>
+                </div>
+                {form}
+                <button
+                  onClick={save}
+                  disabled={saving}
+                  className="w-full flex items-center justify-center gap-2 py-3.5 mt-4 bg-brand-400 text-white font-semibold rounded-2xl hover:bg-brand-500 disabled:opacity-60 transition-colors"
+                >
+                  <Check size={16} />Guardar
+                </button>
+              </motion.div>
+            </>
+          )}
+        </AnimatePresence>,
+        document.body,
+      )}
+    </>
+  )
+}
