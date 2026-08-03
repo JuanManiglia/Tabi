@@ -152,3 +152,15 @@ producción (doble nudge del mapa, picker desbordado, panel transparente).
 `route_cache` (rutas no-transit, permanente), `place_hours` (30 días), `place_dwell`
 (estancias IA, global), memos en proceso, caché cliente con TTL corto para transit.
 Regla: lo que pagó un usuario no se re-paga — ni por él ni por otros.
+
+## Producto (continuación)
+
+### D23 · Atajo "Ir al hotel" al insertar paradas (2026-08-03, Ronda K)
+**Decisión:** el formulario "+ agregar aquí" ofrece una fila de un tap — "Ir al hotel ·
+{nombre}" (icono BedDouble) — que inserta el **hotel de la noche** (D9,
+`getNightStayForDay`) como parada en esa posición exacta, con sus coordenadas.
+**Por qué:** volver al hotel a media jornada (dejar maletas, descansar) es un movimiento
+constante del viaje real, y buscarlo a mano cada vez era fricción pura.
+**Descartado:** emoji 🏨 como icono (choca con la prohibición de emojis-como-iconos,
+D14/[[Diseno-UX-UI]]); limitarlo al final del día (el botón "Volver al hotel" ya cubría
+solo ese caso).
