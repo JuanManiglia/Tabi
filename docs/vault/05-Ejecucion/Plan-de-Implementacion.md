@@ -1,0 +1,61 @@
+---
+title: Plan de Implementación
+type: ejecucion
+status: vivo
+created: 2026-08-03
+tags: [tabi, plan, roadmap]
+---
+
+# Plan de Implementación
+
+> [!success] Dónde estamos
+> Todo lo planificado hasta la fecha está **construido, desplegado y verificado**
+> (CI en verde, validación del fundador en dispositivo real). Lo que queda es cola
+> priorizada, no deuda.
+
+## Crónica de fases completadas
+
+| Fase | Contenido | Cuándo |
+|---|---|---|
+| MVP | Trips/días/paradas, mapa, IA de itinerarios, hospedaje, vuelos, wishlist, colaboradores, dark mode | may-jun 2026 |
+| P0 Wanderlog | Paridad visual/funcional núcleo + APK Capacitor + `/launch` | jun-jul 2026 |
+| Sprint jul-28 | Plan buscador+tiempos+prioridad (W1-W5): overlay de búsqueda, duraciones por categoría, fin de día, ⭐+sugeridor, IA duraciones, teclado APK. + fixes: **bucle infinito** del mapa y mapa invisible | 2026-07-28 |
+| Rondas C1-C5+C3b+C4b | Centrado del mapa, modos persistentes, inicio del día + resumen honesto, fotos auto-reparables, sincronía de pestañas, tiempo aprox por modo, fotos rotas | 2026-07-28 |
+| Rondas D-E | Dos tiempos (llegada+estancia editable), imputación IA con `place_dwell`, **GPS en vivo**, fix ficha→items | 2026-07-29 |
+| Rondas F-H2 | Optimizar en el sheet, gastos de hospedaje/transporte/reservas con reparto, edición desde tarjeta, presupuesto personal | 2026-07-31 |
+| Ronda I | Rol lector: gating de UI en ~25 componentes + auditoría RLS + migración 034 | 2026-07-31 → 08-01 |
+| Rondas J-K | Shinkansen (sección + **modo de tramo** con velocidad real), día de cambio de hotel, "Ir al hotel", picker con scroll | 2026-08-01 → 08-03 |
+
+Método de trabajo que funcionó: **diseño con grill → specs por rondas → agente ejecutor
+supervisado** (commit+deploy+informe por ronda, verificación visual pre-deploy,
+verificación independiente en git/CI antes de reportar al fundador).
+
+## Cola priorizada
+
+### Ahora (antes/durante el viaje de noviembre)
+1. **Rodaje de campo — Japón nov 2026** *(definition of done: un día completo guiado
+   solo por Modo Hoy + GPS en vivo sin abrir otra app)*. Los fallos de terreno definen rondas.
+2. Flecos menores: `parseFlightEmail` con tipo de transporte; unificar distancia de
+   TodaySection con el [[Motor-de-Tiempos]]; v1.1 IA redacta el porqué de las sugerencias.
+
+### Después (con las señales acordadas)
+3. **Gamificación F1** (badges/niveles/XP/Pro temporal) → F2 photo spots ampliados.
+4. **Monetización dura**: enforcement de cuotas free + Stripe *(gate: ~10-20 early
+   adopters pidiendo Pro)* + términos legales del opt-in de plantillas.
+5. **B2B Agencia**: plantillas con branding *(gate: primera agencia interesada)*.
+6. **iOS** por Capacitor *(gate: Mac + cuenta developer)*.
+
+### Aparcado con criterio (no antes de sus gates)
+- **React Native / turn-by-turn con voz** *(gate: ~500+ usuarios activos)* — mientras,
+  "Abrir en Google Maps" cubre el tramo final.
+- **Senderismo** (rutas por IA v1; routing real de trails = infra OSM/Wikiloc, fase 2).
+- **OAuth Gmail** (premium v2; requiere revisión de Google).
+- **Gamificación F3** (streaks/leaderboards) *(gate: 100+ usuarios activos)*.
+- Web push, Sentry, split de MapPanel, swipe-preview con gesto del sistema.
+
+## Dependencias operativas
+
+- Migraciones: se aplican a mano en Supabase y se registran en el repo (usuario = DBA).
+- APK: se recompila **solo** al tocar config nativa (`gradlew assembleRelease` +
+  firma vía Android Studio); el resto se auto-actualiza desde Vercel.
+- El npm local del equipo no instala paquetes ([[Riesgos]]) — features sin deps nuevas.

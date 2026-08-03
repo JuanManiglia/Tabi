@@ -1,0 +1,154 @@
+---
+title: Decision Log (ADR ligero)
+type: decision-log
+status: vivo
+created: 2026-08-03
+tags: [tabi, decisiones, adr]
+---
+
+# Decision Log
+
+> [!note] Formato
+> Cada entrada: **Decisión / Por qué / Descartado**. Fechas = cuándo se fijó.
+> Las lecciones de ingeniería van al final — son decisiones también.
+
+## Producto
+
+### D1 · Posicionamiento: Wanderlog-bonito pero rápido (2026-05)
+**Decisión:** copiar los patrones buenos de Wanderlog (mapa+itinerario, ficha rica,
+sugerencias) compitiendo en velocidad y español.
+**Por qué:** el fundador: "me gusta cómo se ve Wanderlog, no soporto que sea lento".
+**Descartado:** diferenciarse por estética "editorial luxe" (se probó en mockups y se rechazó).
+
+### D2 · MVP web-first, APK como cascarón (2026-05 → 2026-06)
+**Decisión:** Next.js PWA en Vercel; Android = Capacitor cargando la URL remota
+(`server.url`), arrancando en `/launch`.
+**Por qué:** cada deploy web actualiza la app instalada al instante; solo se recompila
+APK al tocar config nativa. TWA no daba plugins; RN/Kotlin = semanas sin tracción.
+**Descartado:** TWA (sin GPS/notifs), React Native ya (4-6 sem), Kotlin (8-10 sem),
+Flutter (equipo sin Dart). RN queda como paso 2 **si** hay ~500+ usuarios y demanda
+de turn-by-turn con voz.
+
+### D3 · Freemium 3 tiers, Stripe después (2026-05-31)
+**Decisión:** Free $0 / Pro $4.99 mes ($49 año) / Agencia $29+; tablas `subscriptions`
+y `user_quota` desde ya (todos free); Stripe se conecta con ~10-20 early adopters.
+Cuotas: free 2 viajes·15 lugares (50 con opt-in de plantillas)·100 llamadas mapa;
+IA y "Cómo llegar" = Pro.
+**Por qué:** el coste variable real son las APIs de Google/Anthropic por usuario;
+cobrar antes de tener demanda es fricción sin ingreso.
+**Descartado:** ads (contra la marca), pago único (no cubre coste recurrente de APIs).
+
+### D4 · Plantillas por opt-in con recompensa (2026-05-31)
+**Decisión:** el usuario decide por viaje si su itinerario (anonimizado) puede
+publicarse en `/explore`; recompensa: 15→50 lugares + 1 mes Pro al publicarse.
+**Por qué:** contenido para adquisición sin apropiarse de datos; el opt-in explícito
+exige además cláusula en TOS (licencia no exclusiva, mundial, perpetua).
+**Descartado:** minar todos los viajes por defecto (inaceptable en privacidad).
+
+### D5 · Gamificación en 3 fases, la 3 aparcada (2026-05-31)
+**Decisión:** F1 badges+niveles+XP+Pro temporal; F2 photo spots compartidos;
+F3 (streaks/leaderboards/tienda de puntos) **solo con 100+ usuarios activos**.
+**Por qué:** F1/F2 refuerzan uso y contenido; F3 sin masa social es un cementerio.
+
+### D6 · Rol lector = ver + desear + opinar (2026-07-31)
+**Decisión:** viewer ve todo, añade a wishlist, vota y comenta. Nada más — y la UI
+no le muestra lo que no puede hacer. Invitar/expulsar = owner/admin (ni editores).
+**Por qué:** petición explícita del fundador; opinar no muta el plan.
+**Descartado:** ocultar también votos/comentarios al lector (matarían lo social del grupo).
+
+### D7 · El presupuesto es personal (2026-07-31)
+**Decisión:** el presupuesto del viaje se consume con **mi gasto** (personal + mi parte
+de compartidos); toggle "Mi gasto | Viaje entero" para la foto de grupo.
+**Por qué:** un hotel de 200€ ÷2 debe descontar 100€, no 200€ — cada uno lleva su bolsillo.
+
+## Modelo de datos y dominio
+
+### D8 · Wishlist = places con `trip_day_id NULL` (2026-05)
+**Por qué:** cero tablas nuevas; la IA la recibe para no repetir sugerencias; asignar a
+día es un UPDATE. Consecuencia tardía: la excepción RLS de la migración 034.
+
+### D9 · Hospedaje en tabla propia con lógica multi-ciudad (2026-05)
+**Decisión:** `accommodations` separada; cada día resuelve su estancia; el **hotel del
+día = donde duermes esa noche** (`getNightStayForDay`, Ronda J) — en un día de
+transición: checkout de A por la mañana, check-in de B por la tarde.
+**Por qué:** el bug real: "salgo de un hotel y la app dice que duermo en él".
+
+### D10 · Transporte público partido: Bus / Tren-Metro / Shinkansen (2026-07 → 08)
+**Decisión:** `TRANSIT` (bus), `TRANSIT_RAIL` (metro/tren) por `transit_mode` de
+Google; `SHINKANSEN` como modo de tramo propio (ruta = transit rail; aproximación a
+220 km/h + 15 espera + rodeo 1.15).
+**Por qué:** "Bus/Metro" mezclado enrutaba mal en Japón; y el tier de tren convencional
+estimaba Tokio→Hiroshima en ~12h cuando el Nozomi tarda 3h50.
+
+### D11 · Modos y duraciones de tramo persistentes y de fuente única (2026-07-28)
+**Decisión:** `places.next_mode` persiste el modo del tramo saliente; `segmentModes` y
+`segmentDurations` viven una sola vez en `TripDetailView`; al cambiar modo se invalida
+la duración real vieja.
+**Por qué:** los modos se perdían al recargar; y cada pantalla con su copia produjo
+"2h25 aquí, 35min allá" en el mismo tramo.
+
+### D12 · Estancia por lugar: manual > IA cacheada > categoría (2026-07-29)
+**Decisión:** `duration_min` + `duration_source`; imputación automática con Haiku al
+abrir el viaje y al añadir lugar; caché global `place_dwell` por `google_place_id`
+compartida **entre usuarios**; defaults por categoría como red (transporte 5,
+aeropuerto 45 por heurística de nombre, atracción 45).
+**Por qué:** el fundador: "dos tiempos: llegada y estancia… hay que inferirla… y que
+quede en caché para no gastar en cada iteración y entre usuarios". Google no expone
+el "tiempo típico" por API.
+**Descartado:** solo defaults de categoría (90min para un templete era absurdo);
+inferir en cada render (coste).
+
+## Diseño
+
+### D13 · Playfair (serif) SE QUEDA (2026-07-13)
+**Decisión:** mantener la display serif pese a ser el cliché "hecho con IA".
+**Por qué:** decisión de gusto del fundador tras ver 3 alternativas sans en un
+comparador visual. La regla derivada: que el serif se vea intencional exige disciplina
+en todo lo demás (superficies, color).
+**Descartado:** Bricolage Grotesque, Hanken Grotesk, DM Sans.
+
+### D14 · Superficies sólidas, coral disciplinado (2026-07-13)
+**Decisión:** sheets/fichas de contenido opacos (nada de cristal con blur); coral solo
+para acción principal y estado activo; cristal solo en chips flotantes.
+**Por qué:** el cristal sobre el mapa se veía "lavado"; el coral en 78 sitios dejaba de
+resaltar. Refuerzo posterior: las opacidades /96 y /97 eran **clases fantasma** que
+Tailwind nunca generó — el "cristal" era transparencia accidental.
+
+### D15 · Ficha del lugar con pestañas estilo Wanderlog (2026-07-28)
+**Decisión:** Acerca de / Fotos / Reseñas; foto en miniatura junto al nombre; info
+primero. Verificada en headless antes de portar (patrón debug-page).
+
+### D16 · La maleta 旅 como sistema de carga (2026-07-12)
+**Decisión:** TabiLoader SVG animado (rebote + voltereta 'tumble') en splash, login,
+IA y botones (`Button loading`); prohibidos los spinners genéricos en flujos de marca.
+
+## Ingeniería (lecciones con rango de decisión)
+
+### D17 · Estado compartido = fuente única en TripDetailView
+Tras el **bucle infinito** del mapa móvil (lambdas/objetos inline en deps de efectos →
+congelado total): callbacks a refs en capas del mapa, `useCallback`/constantes para
+todo lo que baja al subárbol, y cada dato compartido (items, modos, duraciones, stays,
+flights, optimizador) vive una sola vez.
+
+### D18 · Nada de estado local espejo de props en tarjetas
+El editor de estancia "no guardaba": el chip vivía en estado local y el padre lo
+pisaba. Patrón obligatorio: parchear `items` en el padre (como `onExpenseChange`).
+
+### D19 · Errores de server actions legibles
+`throw error` de PostgREST cruza el límite de la action como dump ilegible; siempre
+`throw new Error(error.message)`. PostgREST además responde "éxito, 0 filas" cuando
+RLS filtra un UPDATE/DELETE — el optimismo de UI debe contar con ello.
+
+### D20 · Cuidado con los unions copiados (2026-08-03)
+`RouteMode`, `Mode` y casts inline duplican el union `TravelMode` y **tsc no avisa** si
+quedan incompletos al ampliarlo. Al tocar `TravelMode`: grep obligatorio de las copias.
+
+### D21 · Verificación visual pre-deploy en pantallas auth-gated
+Patrón fijo: `app/debug-*/page.tsx` temporal + bypass de middleware + navegador
+headless (browse) + borrar todo antes de commitear. Ha cazado bugs reales antes de
+producción (doble nudge del mapa, picker desbordado, panel transparente).
+
+### D22 · Caches compartidas para coste de APIs
+`route_cache` (rutas no-transit, permanente), `place_hours` (30 días), `place_dwell`
+(estancias IA, global), memos en proceso, caché cliente con TTL corto para transit.
+Regla: lo que pagó un usuario no se re-paga — ni por él ni por otros.
