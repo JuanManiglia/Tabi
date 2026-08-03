@@ -33,6 +33,7 @@ const MAPS_TRAVELMODE: Record<TravelMode, string> = {
   DRIVING:      'driving',
   TRANSIT:      'transit',
   TRANSIT_RAIL: 'transit',
+  SHINKANSEN:   'transit',
   BICYCLING:    'bicycling',
 }
 
@@ -113,7 +114,7 @@ export function DirectionsPanel({ destination, previousPlace, userLocation, defa
         setResult(r)
         if (!r) {
           setError(
-            mode === 'TRANSIT' || mode === 'TRANSIT_RAIL'
+            mode === 'TRANSIT' || mode === 'TRANSIT_RAIL' || mode === 'SHINKANSEN'
               ? 'No hay transporte público entre estos puntos según Google Directions. Intenta abrirlo en Google Maps que usa más fuentes de datos.'
             : mode === 'BICYCLING'
               ? 'No se encontró ruta en bici. Intenta a pie.'

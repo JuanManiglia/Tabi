@@ -16,13 +16,13 @@ export async function computeRouteClient(
   const req: google.maps.DirectionsRequest = {
     origin: toLoc(origin),
     destination: toLoc(destination),
-    travelMode: (mode === 'TRANSIT_RAIL' ? 'TRANSIT' : mode) as google.maps.TravelMode,
+    travelMode: ((mode === 'TRANSIT_RAIL' || mode === 'SHINKANSEN') ? 'TRANSIT' : mode) as google.maps.TravelMode,
   }
-  if (mode === 'TRANSIT' || mode === 'TRANSIT_RAIL') {
+  if (mode === 'TRANSIT' || mode === 'TRANSIT_RAIL' || mode === 'SHINKANSEN') {
     req.transitOptions = {
       departureTime: new Date(),
-      // TRANSIT = bus; TRANSIT_RAIL = metro/tren.
-      modes: (mode === 'TRANSIT_RAIL'
+      // TRANSIT = bus; TRANSIT_RAIL/SHINKANSEN = metro/tren (rail).
+      modes: ((mode === 'TRANSIT_RAIL' || mode === 'SHINKANSEN')
         ? ['SUBWAY', 'TRAIN', 'TRAM', 'RAIL']
         : ['BUS']) as google.maps.TransitMode[],
     }

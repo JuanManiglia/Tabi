@@ -31,6 +31,7 @@ const MODE_VERB: Record<TravelMode, string> = {
   DRIVING:      'en coche',
   TRANSIT:      'en bus',
   TRANSIT_RAIL: 'en tren / metro',
+  SHINKANSEN:   'en shinkansen',
   BICYCLING:    'en bici',
 }
 
@@ -41,7 +42,7 @@ export function SegmentConnector({ mode, durationMin, isEstimate, transitSteps, 
   const [pickerOpen, setPickerOpen] = useState(false)
   const [stepsOpen,  setStepsOpen]  = useState(false)
   const hasNote    = noteValue.trim().length > 0
-  const hasTransit = (mode === 'TRANSIT' || mode === 'TRANSIT_RAIL') && transitSteps && transitSteps.length > 0
+  const hasTransit = (mode === 'TRANSIT' || mode === 'TRANSIT_RAIL' || mode === 'SHINKANSEN') && transitSteps && transitSteps.length > 0
 
   const saveNote = async () => {
     setEditing(false)
@@ -191,16 +192,18 @@ export function SegmentConnector({ mode, durationMin, isEstimate, transitSteps, 
         </div>
       )}
 
-      {/* Mode picker */}
+      {/* Mode picker — max-w + scroll horizontal: con 6 modos (Ronda K1,
+          shinkansen) la fila ya no cabe entera en 390px; antes de esto los
+          últimos botones quedaban fuera de la pantalla e intocables. */}
       {pickerOpen && (
-        <div className="absolute z-20 mt-0.5 ml-0 flex items-center gap-0.5 bg-surface rounded-full px-1 py-0.5 border border-ink/[0.08] shadow-card">
+        <div className="absolute z-20 mt-0.5 ml-0 max-w-[220px] overflow-x-auto scrollbar-hide flex items-center gap-0.5 bg-surface rounded-full px-1 py-0.5 border border-ink/[0.08] shadow-card">
           {TRAVEL_MODE_CONFIG.map(({ id, icon: Icon, label, shortLabel }) => (
             <button
               key={id}
               onClick={() => { onModeChange(id); setPickerOpen(false) }}
               title={label}
               className={cn(
-                'inline-flex items-center gap-1 px-2 py-1 rounded-full text-[10px] font-semibold transition-colors',
+                'flex-shrink-0 whitespace-nowrap inline-flex items-center gap-1 px-2 py-1 rounded-full text-[10px] font-semibold transition-colors',
                 mode === id
                   ? 'bg-brand-400/10 text-brand-400'
                   : 'text-ink-faint hover:text-ink hover:bg-surface-subtle',
@@ -212,7 +215,7 @@ export function SegmentConnector({ mode, durationMin, isEstimate, transitSteps, 
           ))}
           <button
             onClick={() => setPickerOpen(false)}
-            className="px-1 text-ink-faint/40 hover:text-ink-muted"
+            className="flex-shrink-0 px-1 text-ink-faint/40 hover:text-ink-muted"
             aria-label="Cerrar"
           >
             <ChevronDown size={10} className="rotate-180" />

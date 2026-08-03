@@ -57,8 +57,8 @@ function locationParam(loc: PlaceLocation): string {
   return loc.googlePlaceId ? `place_id:${loc.googlePlaceId}` : `${loc.lat},${loc.lng}`
 }
 
-type RouteMode = 'WALKING' | 'BICYCLING' | 'TRANSIT' | 'TRANSIT_RAIL' | 'DRIVING'
-const isTransitMode = (m: RouteMode) => m === 'TRANSIT' || m === 'TRANSIT_RAIL'
+type RouteMode = 'WALKING' | 'BICYCLING' | 'TRANSIT' | 'TRANSIT_RAIL' | 'DRIVING' | 'SHINKANSEN'
+const isTransitMode = (m: RouteMode) => m === 'TRANSIT' || m === 'TRANSIT_RAIL' || m === 'SHINKANSEN'
 
 export async function computeRoute(
   origin: PlaceLocation,
@@ -129,9 +129,11 @@ async function computeRouteUncached(
   })
   if (transit) {
     params.set('departure_time', 'now')
-    // TRANSIT = bus; TRANSIT_RAIL = metro/tren (rail). Google acepta varios
-    // tipos separados por '|'.
-    params.set('transit_mode', mode === 'TRANSIT_RAIL' ? 'subway|train|tram|rail' : 'bus')
+    // TRANSIT = bus; TRANSIT_RAIL/SHINKANSEN = metro/tren (rail) — Google no
+    // separa alta velocidad, así que el shinkansen usa el mismo filtro rail y
+    // aparece solo cuando de verdad es la opción de Google para el tramo.
+    // Acepta varios tipos separados por '|'.
+    params.set('transit_mode', (mode === 'TRANSIT_RAIL' || mode === 'SHINKANSEN') ? 'subway|train|tram|rail' : 'bus')
   }
 
   const res = await fetch(

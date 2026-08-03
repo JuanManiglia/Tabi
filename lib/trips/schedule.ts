@@ -251,7 +251,10 @@ export function haversineKm(a: { lat: number; lng: number }, b: { lat: number; l
 // tramo de distancia — una velocidad fija por modo subestimaba mucho los
 // trayectos largos (p. ej. un expreso aeropuerto-ciudad a 55 km no va a la
 // misma velocidad media que un tren de cercanías de 3 paradas).
-type SpeedTier = { maxKm: number; speedKmh: number; waitMin: number }
+// `detour` por tramo anula el factor de rodeo global (DETOUR_FACTOR) cuando un
+// modo no lo comparte — el rail de alta velocidad va prácticamente recto entre
+// estaciones, muy por debajo del rodeo de calles/vías normales.
+type SpeedTier = { maxKm: number; speedKmh: number; waitMin: number; detour?: number }
 
 // Ordenados de menor a mayor distancia; el último tramo (maxKm: Infinity)
 // siempre aplica como resto. WALKING/BICYCLING no varían con la distancia.
@@ -272,6 +275,10 @@ const MODE_SPEED_TIERS: Record<TravelMode, SpeedTier[]> = {
     { maxKm: 25,       speedKmh: 45, waitMin: 8 },
     { maxKm: Infinity, speedKmh: 75, waitMin: 10 },
   ],
+  // Tren bala: una sola velocidad media (siempre es larga distancia) y rodeo
+  // bajo (1.15 en vez del 1.3 genérico) — la vía de alta velocidad no serpentea
+  // como una carretera o un cercanías.
+  SHINKANSEN: [{ maxKm: Infinity, speedKmh: 220, waitMin: 15, detour: 1.15 }],
 }
 // Las calles/vías reales no son una línea recta — corrige la distancia haversine.
 const DETOUR_FACTOR = 1.3
@@ -285,7 +292,7 @@ const DETOUR_FACTOR = 1.3
  */
 export function approxTravelMin(km: number, mode: TravelMode): number {
   const tier = MODE_SPEED_TIERS[mode].find(t => km < t.maxKm) ?? MODE_SPEED_TIERS[mode][MODE_SPEED_TIERS[mode].length - 1]
-  const min = tier.waitMin + (km * DETOUR_FACTOR / tier.speedKmh) * 60
+  const min = tier.waitMin + (km * (tier.detour ?? DETOUR_FACTOR) / tier.speedKmh) * 60
   return Math.max(1, Math.round(min))
 }
 

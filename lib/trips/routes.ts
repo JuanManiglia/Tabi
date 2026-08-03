@@ -1,9 +1,11 @@
-import { Footprints, Bike, Bus, TrainFront, Car } from 'lucide-react'
+import { Footprints, Bike, Bus, TrainFront, TrainFrontTunnel, Car } from 'lucide-react'
 import { type DayWithPlaces } from './places'
 
-// TRANSIT = bus; TRANSIT_RAIL = metro/tren (ambos van a Google como 'transit'
-// pero con distinto filtro transit_mode). Ver app/actions/routes.ts.
-export type TravelMode = 'WALKING' | 'BICYCLING' | 'TRANSIT' | 'TRANSIT_RAIL' | 'DRIVING'
+// TRANSIT = bus; TRANSIT_RAIL = metro/tren; SHINKANSEN = tren bala (los tres
+// van a Google como 'transit' pero con distinto filtro transit_mode — el
+// mismo que TRANSIT_RAIL, Google no separa alta velocidad aparte). Ver
+// app/actions/routes.ts.
+export type TravelMode = 'WALKING' | 'BICYCLING' | 'TRANSIT' | 'TRANSIT_RAIL' | 'DRIVING' | 'SHINKANSEN'
 
 export const DAY_COLORS = [
   '#FF6B6B', '#4B9EF5', '#4CAF82', '#FF9F43',
@@ -14,8 +16,9 @@ export const TRAVEL_MODE_CONFIG = [
   { id: 'WALKING'      as TravelMode, icon: Footprints, label: 'A pie',       shortLabel: 'Pie'   },
   { id: 'BICYCLING'    as TravelMode, icon: Bike,       label: 'Bici',        shortLabel: 'Bici'  },
   { id: 'TRANSIT'      as TravelMode, icon: Bus,        label: 'Bus',         shortLabel: 'Bus'   },
-  { id: 'TRANSIT_RAIL' as TravelMode, icon: TrainFront, label: 'Tren / Metro', shortLabel: 'Tren'  },
-  { id: 'DRIVING'      as TravelMode, icon: Car,        label: 'Coche',       shortLabel: 'Coche' },
+  { id: 'TRANSIT_RAIL' as TravelMode, icon: TrainFront,       label: 'Tren / Metro', shortLabel: 'Tren'       },
+  { id: 'SHINKANSEN'   as TravelMode, icon: TrainFrontTunnel, label: 'Shinkansen',   shortLabel: 'Shinkansen' },
+  { id: 'DRIVING'      as TravelMode, icon: Car,              label: 'Coche',        shortLabel: 'Coche'      },
 ]
 
 const VALID_TRAVEL_MODES = new Set<string>(TRAVEL_MODE_CONFIG.map(c => c.id))
