@@ -4,7 +4,7 @@ import { BedDouble, Check, LocateFixed, MapPin, Navigation, PartyPopper } from '
 import { cn } from '@/lib/utils'
 import { type TripWithStatus } from '@/lib/trips/queries'
 import { type DayWithPlaces, type Place } from '@/lib/trips/places'
-import { type Accommodation, getStayForDay } from '@/lib/trips/accommodations'
+import { type Accommodation, getNightStayForDay } from '@/lib/trips/accommodations'
 import { type Flight, type TransportType, getTransportForDay } from '@/lib/trips/flights'
 import { type PlaceMap } from '@/components/itinerary/ItineraryBoard'
 import { CATEGORY_CONFIG } from '@/components/itinerary/categoryConfig'
@@ -115,7 +115,10 @@ export function TodaySection({ trip, itinerary, items, accommodations, flights, 
     return () => { alive = false }
   }, [weatherAnchor?.lat, weatherAnchor?.lng, todayIso]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const stayTonight    = getStayForDay(accommodations, todayIso) ?? null
+  // "Esta noche duermes en" — en un día de cambio de hotel, la noche pertenece
+  // al hotel en el que se hace check-in hoy, no al que se deja por la mañana
+  // (getNightStayForDay resuelve esa prioridad; ver Ronda J).
+  const stayTonight    = getNightStayForDay(accommodations, todayIso) ?? null
   const transportToday = getTransportForDay(flights, todayIso)
 
   const dateLabel = new Date(todayIso + 'T00:00:00').toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long' })

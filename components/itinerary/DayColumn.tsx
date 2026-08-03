@@ -6,7 +6,7 @@ import { AlertTriangle, BedDouble, ChevronDown, Clock, Footprints, Map as MapIco
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { type DayWithPlaces, type Place, type PlaceCategory } from '@/lib/trips/places'
-import { type Accommodation, getStayForDay, getCheckInForDay, getCheckOutForDay } from '@/lib/trips/accommodations'
+import { type Accommodation, getStayForDay, getCheckInForDay, getCheckOutForDay, getNightStayForDay } from '@/lib/trips/accommodations'
 import { type Flight, type TransportType, getTransportForDay } from '@/lib/trips/flights'
 import { type TravelMode, DAY_COLORS, gmapsDayUrl } from '@/lib/trips/routes'
 import { createPlace, estimateDurationsAI, type AdjustedDuration } from '@/app/actions/places'
@@ -87,6 +87,10 @@ export function DayColumn({
   const stayForDay    = getStayForDay(accommodations ?? [], day.date)
   const checkInDay    = getCheckInForDay(accommodations ?? [], day.date)
   const checkOutDay   = getCheckOutForDay(accommodations ?? [], day.date)
+  // Día de cambio de hotel: checkout de uno y check-in de otro el mismo día.
+  // El check-in (tarde) es temporalmente posterior al checkout (mañana) — el
+  // banner de check-in se pinta después de la línea de tiempo, no antes.
+  const transitionDay = !!(checkInDay && checkOutDay)
   const transportToday = getTransportForDay(flights ?? [], day.date)
   const currency    = useCurrency()
   const symbol      = currencySymbol(currency)
@@ -450,16 +454,11 @@ export function DayColumn({
           {/* Transport departing today (from the Transporte section, matched by date) */}
           {transportToday.map(t => <TransportBanner key={t.id} flight={t} />)}
 
-          {/* Check-in banner (arrival day — keep as compact notice above timeline) */}
-          {checkInDay && (
-            <div className="flex items-center gap-2.5 px-3 py-2 mb-3 rounded-xl bg-surface-muted border border-ink/[0.06]">
-              <BedDouble size={13} className="text-ink-faint flex-shrink-0" />
-              <div className="flex-1 min-w-0">
-                <span className="text-[11px] font-semibold text-ink-muted">Check-in · </span>
-                <span className="text-[11px] text-ink-muted truncate">{checkInDay.name}</span>
-              </div>
-            </div>
-          )}
+          {/* Check-in banner — en día normal de llegada va arriba (te instalas y
+              luego sales). En día de cambio de hotel, el check-in de la tarde
+              se pinta DESPUÉS de la línea de tiempo, detrás del checkout de la
+              mañana, para respetar el orden temporal de ambos eventos. */}
+          {checkInDay && !transitionDay && <CheckInBanner accommodation={checkInDay} />}
 
           {/* ── Timeline ───────────────────────────────── */}
           <div
@@ -590,10 +589,18 @@ export function DayColumn({
             )}
           </div>
 
+          {/* Check-in de la tarde en día de cambio de hotel — después del
+              checkout de la mañana, antes de "Volver al hotel". */}
+          {checkInDay && transitionDay && <CheckInBanner accommodation={checkInDay} />}
+
           {/* ── Volver al hotel ────────────────────────── */}
+          {/* Duermes esta noche en el check-in de hoy si lo hay (día de cambio
+              de hotel incluido) — solo si no hay ninguno se cae al hotel que
+              sigues teniendo o del que sales, para no ocultar el botón el
+              último día de una estancia sin nada reservado después. */}
           {canEdit && (stayForDay || checkInDay || checkOutDay) && (
             <ReturnToHotelButton
-              accommodation={(checkOutDay ?? checkInDay ?? stayForDay)!}
+              accommodation={(getNightStayForDay(accommodations ?? [], day.date) ?? checkOutDay ?? stayForDay)!}
               tripId={tripId}
               dayId={day.id}
               maxSortOrder={maxSortOrder}
@@ -702,6 +709,24 @@ function TransportBanner({ flight }: { flight: Flight }) {
         )}
       </div>
       {time && <span className="text-[11px] tabular-nums text-ink-faint flex-shrink-0">{time}</span>}
+    </div>
+  )
+}
+
+// ─── Check-in banner (compact notice — el hotel al que se llega hoy) ──────────
+
+function CheckInBanner({ accommodation }: { accommodation: Accommodation }) {
+  const time = accommodation.check_in_time?.slice(0, 5)
+  return (
+    <div className="flex items-center gap-2.5 px-3 py-2 mb-3 rounded-xl bg-surface-muted border border-ink/[0.06]">
+      <BedDouble size={13} className="text-ink-faint flex-shrink-0" />
+      <div className="flex-1 min-w-0">
+        <span className="text-[11px] font-semibold text-ink-muted">Check-in · </span>
+        <span className="text-[11px] text-ink-muted truncate">{accommodation.name}</span>
+      </div>
+      {/* Sin check_in_time real, "por la tarde" es solo una etiqueta visual —
+          nunca se persiste una hora inventada. */}
+      <span className="text-[11px] text-ink-faint flex-shrink-0 tabular-nums">{time ?? 'por la tarde'}</span>
     </div>
   )
 }

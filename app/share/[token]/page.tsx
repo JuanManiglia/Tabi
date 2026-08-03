@@ -83,6 +83,22 @@ function HotelReadOnly({ a, dayColor, isCheckOut }: { a: Accommodation; dayColor
   )
 }
 
+// ─── Check-in banner (compact notice — el hotel al que se llega hoy) ──────────
+
+function CheckInBanner({ accommodation }: { accommodation: Accommodation }) {
+  const time = accommodation.check_in_time?.slice(0, 5)
+  return (
+    <div className="flex items-center gap-2.5 px-3 py-2 mb-3 rounded-xl bg-surface-muted border border-ink/[0.06]">
+      <BedDouble size={13} className="text-ink-faint flex-shrink-0" />
+      <span className="text-[11px] font-semibold text-ink-muted">Check-in · </span>
+      <span className="text-[11px] text-ink-muted truncate">{accommodation.name}</span>
+      {/* Sin check_in_time real, "por la tarde" es solo una etiqueta visual —
+          nunca se persiste una hora inventada. */}
+      <span className="text-[11px] text-ink-faint flex-shrink-0 tabular-nums ml-auto">{time ?? 'por la tarde'}</span>
+    </div>
+  )
+}
+
 // ─── Day card ─────────────────────────────────────────────────────────────────
 
 function ReadOnlyDayCard({ day, dayIndex, accommodations }: { day: DayWithPlaces; dayIndex: number; accommodations: Accommodation[] }) {
@@ -90,6 +106,9 @@ function ReadOnlyDayCard({ day, dayIndex, accommodations }: { day: DayWithPlaces
   const stayForDay = getStayForDay(accommodations, day.date)
   const checkInDay = getCheckInForDay(accommodations, day.date)
   const checkOutDay = getCheckOutForDay(accommodations, day.date)
+  // Día de cambio de hotel: el check-in (tarde) es posterior al checkout
+  // (mañana) — mismo criterio que DayColumn (Ronda J).
+  const transitionDay = !!(checkInDay && checkOutDay)
 
   const weekday = day.date ? new Date(day.date + 'T00:00:00').toLocaleDateString('es-ES', { weekday: 'short' }) : `D${day.day_number}`
   const dayNum  = day.date ? new Date(day.date + 'T00:00:00').getDate() : null
@@ -118,14 +137,9 @@ function ReadOnlyDayCard({ day, dayIndex, accommodations }: { day: DayWithPlaces
 
       {/* Body */}
       <div className="px-4 pb-4 pt-1">
-        {/* Check-in compact banner */}
-        {checkInDay && (
-          <div className="flex items-center gap-2.5 px-3 py-2 mb-3 rounded-xl bg-surface-muted border border-ink/[0.06]">
-            <BedDouble size={13} className="text-ink-faint flex-shrink-0" />
-            <span className="text-[11px] font-semibold text-ink-muted">Check-in · </span>
-            <span className="text-[11px] text-ink-muted truncate">{checkInDay.name}</span>
-          </div>
-        )}
+        {/* Check-in compact banner — arriba solo si NO es día de cambio de
+            hotel (si lo es, va después de la lista: ver más abajo). */}
+        {checkInDay && !transitionDay && <CheckInBanner accommodation={checkInDay} />}
 
         {/* Hotel as first timeline item on stay/checkout days */}
         {(stayForDay || checkOutDay) && (
@@ -193,6 +207,10 @@ function ReadOnlyDayCard({ day, dayIndex, accommodations }: { day: DayWithPlaces
             </div>
           </div>
         )}
+
+        {/* Check-in de la tarde en día de cambio de hotel — después del
+            checkout de la mañana y de las paradas del día. */}
+        {checkInDay && transitionDay && <CheckInBanner accommodation={checkInDay} />}
       </div>
     </div>
   )

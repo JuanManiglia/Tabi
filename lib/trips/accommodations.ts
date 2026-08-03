@@ -37,3 +37,17 @@ export function getCheckOutForDay(accommodations: Accommodation[], dayDate: stri
   if (!dayDate) return null
   return accommodations.find(a => a.check_out_date === dayDate) ?? null
 }
+
+/** Returns where the user SLEEPS on the night of `dayDate` — the hotel checked
+ *  INTO that day if there is one (even on a same-day hotel-change, where a
+ *  different accommodation also checks out that morning — getStayForDay alone
+ *  would wrongly return the one being left). Falls back to the ongoing stay
+ *  unless it also checks out `dayDate` with nothing booked after (last night
+ *  of that stay, e.g. departure day): then there's no hotel that night. */
+export function getNightStayForDay(accommodations: Accommodation[], dayDate: string | null): Accommodation | null {
+  if (!dayDate) return null
+  const checkIn = getCheckInForDay(accommodations, dayDate)
+  if (checkIn) return checkIn
+  const stay = getStayForDay(accommodations, dayDate)
+  return stay && stay.check_out_date !== dayDate ? stay : null
+}
