@@ -1,7 +1,7 @@
 'use client'
 import { Fragment, useState, useMemo, useEffect } from 'react'
 import { motion } from 'framer-motion'
-import { ChevronUp, ChevronDown, Clock, MapPin, StickyNote, Plane, TrainFront, Bus, ArrowRight, Star, Footprints, Timer, Route, Undo2 } from 'lucide-react'
+import { ChevronUp, ChevronDown, Clock, MapPin, StickyNote, Plane, TrainFront, TrainFrontTunnel, Bus, ArrowRight, Star, Footprints, Timer, Route, Undo2 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { type DayWithPlaces, type Place } from '@/lib/trips/places'
 import { type Flight, type TransportType, getTransportForDay } from '@/lib/trips/flights'
@@ -57,9 +57,10 @@ const EXPANDED_RATIO = 0.86
 const EASE_OUT       = [0.23, 1, 0.32, 1] as const
 
 const TRANSPORT: Record<TransportType, { label: string; icon: React.ElementType; tile: string; color: string }> = {
-  flight: { label: 'Vuelo', icon: Plane,      tile: 'bg-sky-100 dark:bg-sky-500/15',         color: 'text-sky-600 dark:text-sky-300' },
-  train:  { label: 'Tren',  icon: TrainFront, tile: 'bg-emerald-100 dark:bg-emerald-500/15', color: 'text-emerald-600 dark:text-emerald-300' },
-  bus:    { label: 'Bus',   icon: Bus,        tile: 'bg-amber-100 dark:bg-amber-500/15',     color: 'text-amber-600 dark:text-amber-300' },
+  flight:     { label: 'Vuelo',      icon: Plane,            tile: 'bg-sky-100 dark:bg-sky-500/15',     color: 'text-sky-600 dark:text-sky-300' },
+  train:      { label: 'Tren',       icon: TrainFront,       tile: 'bg-emerald-100 dark:bg-emerald-500/15', color: 'text-emerald-600 dark:text-emerald-300' },
+  shinkansen: { label: 'Shinkansen', icon: TrainFrontTunnel, tile: 'bg-rose-100 dark:bg-rose-500/15',   color: 'text-rose-600 dark:text-rose-300' },
+  bus:        { label: 'Bus',        icon: Bus,              tile: 'bg-amber-100 dark:bg-amber-500/15', color: 'text-amber-600 dark:text-amber-300' },
 }
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)

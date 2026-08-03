@@ -2,7 +2,7 @@
 import { Fragment, useState, useRef, useEffect, useMemo } from 'react'
 import { useDroppable } from '@dnd-kit/core'
 import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable'
-import { AlertTriangle, BedDouble, ChevronDown, Clock, Footprints, Map as MapIcon, MapPin, Route, Undo2, Plane, TrainFront, Bus, ArrowRight, Utensils, Sparkles } from 'lucide-react'
+import { AlertTriangle, BedDouble, ChevronDown, Clock, Footprints, Map as MapIcon, MapPin, Route, Undo2, Plane, TrainFront, TrainFrontTunnel, Bus, ArrowRight, Utensils, Sparkles } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { type DayWithPlaces, type Place, type PlaceCategory } from '@/lib/trips/places'
@@ -672,9 +672,10 @@ export function DayColumn({
 // ─── Transport banner (derived from the Transporte section, shown on its date) ──
 
 const TRANSPORT_META: Record<TransportType, { label: string; icon: React.ElementType; tile: string; color: string }> = {
-  flight: { label: 'Vuelo', icon: Plane,      tile: 'bg-sky-100 dark:bg-sky-500/15',         color: 'text-sky-600 dark:text-sky-300' },
-  train:  { label: 'Tren',  icon: TrainFront, tile: 'bg-emerald-100 dark:bg-emerald-500/15', color: 'text-emerald-600 dark:text-emerald-300' },
-  bus:    { label: 'Bus',   icon: Bus,        tile: 'bg-amber-100 dark:bg-amber-500/15',     color: 'text-amber-600 dark:text-amber-300' },
+  flight:     { label: 'Vuelo',      icon: Plane,            tile: 'bg-sky-100 dark:bg-sky-500/15',     color: 'text-sky-600 dark:text-sky-300' },
+  train:      { label: 'Tren',       icon: TrainFront,       tile: 'bg-emerald-100 dark:bg-emerald-500/15', color: 'text-emerald-600 dark:text-emerald-300' },
+  shinkansen: { label: 'Shinkansen', icon: TrainFrontTunnel, tile: 'bg-rose-100 dark:bg-rose-500/15',   color: 'text-rose-600 dark:text-rose-300' },
+  bus:        { label: 'Bus',        icon: Bus,              tile: 'bg-amber-100 dark:bg-amber-500/15', color: 'text-amber-600 dark:text-amber-300' },
 }
 
 function TransportBanner({ flight }: { flight: Flight }) {

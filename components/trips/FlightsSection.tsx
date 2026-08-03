@@ -2,16 +2,17 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react'
 import { createPortal } from 'react-dom'
 import { AnimatePresence, motion } from 'framer-motion'
-import { Plane, TrainFront, Bus, Plus, X, Trash2, ArrowRight, Loader2, Sparkles, ChevronRight, MapPin } from 'lucide-react'
+import { Plane, TrainFront, TrainFrontTunnel, Bus, Plus, X, Trash2, ArrowRight, Loader2, Sparkles, ChevronRight, MapPin } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/Button'
 import { type Flight, type TransportType } from '@/lib/trips/flights'
 
 const TRANSPORT: Record<TransportType, { label: string; icon: React.ElementType; tile: string; color: string }> = {
-  flight: { label: 'Vuelo', icon: Plane,      tile: 'bg-sky-100 dark:bg-sky-500/15',         color: 'text-sky-600 dark:text-sky-300' },
-  train:  { label: 'Tren',  icon: TrainFront, tile: 'bg-emerald-100 dark:bg-emerald-500/15', color: 'text-emerald-600 dark:text-emerald-300' },
-  bus:    { label: 'Bus',   icon: Bus,        tile: 'bg-amber-100 dark:bg-amber-500/15',     color: 'text-amber-600 dark:text-amber-300' },
+  flight:     { label: 'Vuelo',      icon: Plane,            tile: 'bg-sky-100 dark:bg-sky-500/15',     color: 'text-sky-600 dark:text-sky-300' },
+  train:      { label: 'Tren',       icon: TrainFront,       tile: 'bg-emerald-100 dark:bg-emerald-500/15', color: 'text-emerald-600 dark:text-emerald-300' },
+  shinkansen: { label: 'Shinkansen', icon: TrainFrontTunnel, tile: 'bg-rose-100 dark:bg-rose-500/15',   color: 'text-rose-600 dark:text-rose-300' },
+  bus:        { label: 'Bus',        icon: Bus,              tile: 'bg-amber-100 dark:bg-amber-500/15', color: 'text-amber-600 dark:text-amber-300' },
 }
 import { createFlight, updateFlight, deleteFlight, type FlightInput } from '@/app/actions/flights'
 import { parseFlightEmail, type ParsedFlight, searchCitySuggestions, type CitySuggestion } from '@/app/actions/ai'

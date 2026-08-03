@@ -191,7 +191,7 @@ export function TodaySection({ trip, itinerary, items, accommodations, flights, 
         const to   = t.arrival_airport || t.arrival_city
         return (
           <div key={t.id} className="bg-surface rounded-2xl border border-ink/[0.06] shadow-card px-4 py-3 flex items-center gap-3">
-            <span className="text-lg leading-none">{(t.transport_type as TransportType) === 'train' ? '🚄' : (t.transport_type as TransportType) === 'bus' ? '🚌' : '✈️'}</span>
+            <span className="text-lg leading-none">{(t.transport_type as TransportType) === 'shinkansen' ? '🚅' : (t.transport_type as TransportType) === 'train' ? '🚄' : (t.transport_type as TransportType) === 'bus' ? '🚌' : '✈️'}</span>
             <div className="flex-1 min-w-0">
               <p className="text-sm font-semibold text-ink truncate">
                 {[t.airline, t.flight_number].filter(Boolean).join(' ') || 'Transporte'}

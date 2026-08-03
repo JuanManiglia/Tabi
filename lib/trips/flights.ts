@@ -1,4 +1,4 @@
-export type TransportType = 'flight' | 'train' | 'bus'
+export type TransportType = 'flight' | 'train' | 'bus' | 'shinkansen'
 
 export interface Flight {
   id: string
