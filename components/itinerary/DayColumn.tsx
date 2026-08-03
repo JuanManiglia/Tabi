@@ -91,6 +91,10 @@ export function DayColumn({
   // El check-in (tarde) es temporalmente posterior al checkout (mañana) — el
   // banner de check-in se pinta después de la línea de tiempo, no antes.
   const transitionDay = !!(checkInDay && checkOutDay)
+  // Hotel donde se duerme ESTA noche (Ronda J2) — fuente única para "Volver al
+  // hotel" y para el atajo "Ir al hotel" de AddPlaceInline (Ronda K2). null
+  // genuino cuando no hay nada reservado esa noche (ej. día de vuelta).
+  const nightStay      = getNightStayForDay(accommodations ?? [], day.date)
   const transportToday = getTransportForDay(flights ?? [], day.date)
   const currency    = useCurrency()
   const symbol      = currencySymbol(currency)
@@ -528,6 +532,7 @@ export function DayColumn({
                           destination={destination}
                           biasLat={prevPlace.lat}
                           biasLng={prevPlace.lng}
+                          nightStay={nightStay}
                           autoFocus
                           onAdded={p => {
                             setInsertAfterId(null)
@@ -600,7 +605,7 @@ export function DayColumn({
               último día de una estancia sin nada reservado después. */}
           {canEdit && (stayForDay || checkInDay || checkOutDay) && (
             <ReturnToHotelButton
-              accommodation={(getNightStayForDay(accommodations ?? [], day.date) ?? checkOutDay ?? stayForDay)!}
+              accommodation={(nightStay ?? checkOutDay ?? stayForDay)!}
               tripId={tripId}
               dayId={day.id}
               maxSortOrder={maxSortOrder}
@@ -630,6 +635,7 @@ export function DayColumn({
               destination={destination}
               biasLat={lastPlace?.lat}
               biasLng={lastPlace?.lng}
+              nightStay={nightStay}
               onAdded={place => {
                 onPlaceAdded(day.id, {
                   id: place.id, trip_id: tripId, trip_day_id: day.id,

@@ -1,9 +1,10 @@
 'use client'
 import { useState, useRef, useEffect } from 'react'
-import { Plus, X, Loader2, MapPin } from 'lucide-react'
+import { Plus, X, Loader2, MapPin, BedDouble } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { type PlaceCategory } from '@/lib/trips/places'
+import { type Accommodation } from '@/lib/trips/accommodations'
 import { createPlace } from '@/app/actions/places'
 import { searchPlaceSuggestions, type PlaceSuggestion } from '@/app/actions/ai'
 import { CATEGORIES } from './categoryConfig'
@@ -17,6 +18,10 @@ interface Props {
   /** Lat/lng anchor for nearby biasing — usually the last place added that day */
   biasLat?: number | null
   biasLng?: number | null
+  /** Ronda K2 — hotel donde se duerme esa noche (getNightStayForDay en
+   *  DayColumn); si existe, ofrece un atajo de un tap para insertarlo como
+   *  parada justo en este punto, sin tener que buscarlo a mano. */
+  nightStay?: Accommodation | null
   onAdded: (place: {
     id: string
     title: string
@@ -36,7 +41,7 @@ interface Props {
 const DEBOUNCE_MS = 240
 
 export function AddPlaceInline({
-  tripId, dayId, maxSortOrder, destination, biasLat, biasLng,
+  tripId, dayId, maxSortOrder, destination, biasLat, biasLng, nightStay,
   onAdded, autoFocus, onCancel,
 }: Props) {
   const [open, setOpen]               = useState(autoFocus ?? false)
@@ -132,6 +137,31 @@ export function AddPlaceInline({
     }
   }
 
+  // Ronda K2 — inserta el hotel de esa noche tal cual (mismos datos que
+  // "Volver al hotel" en DayColumn: sin googlePlaceId, Accommodation no lo
+  // tiene), en el punto exacto de inserción (maxSortOrder).
+  const handleAddHotel = async () => {
+    if (!nightStay) return
+    setLoading(true)
+    try {
+      const { id } = await createPlace({
+        tripId, dayId, title: nightStay.name, category: 'hotel', maxSortOrder,
+        address: nightStay.address ?? undefined,
+        lat:     nightStay.lat ?? undefined,
+        lng:     nightStay.lng ?? undefined,
+      })
+      onAdded({
+        id, title: nightStay.name, category: 'hotel', sort_order: maxSortOrder + 1,
+        address: nightStay.address, lat: nightStay.lat, lng: nightStay.lng,
+      })
+      reset()
+    } catch (e) {
+      reportAddError(e)
+    } finally {
+      setLoading(false)
+    }
+  }
+
   if (!open) {
     return (
       <button
@@ -168,6 +198,18 @@ export function AddPlaceInline({
           )
         })}
       </div>
+
+      {/* Atajo al hotel de esa noche (Ronda K2) — un tap, sin buscarlo a mano */}
+      {nightStay && (
+        <button
+          onClick={handleAddHotel}
+          disabled={loading}
+          className="flex items-center gap-2 w-full px-3 py-2 rounded-lg text-sm font-medium text-blue-600 dark:text-blue-300 bg-blue-50 dark:bg-blue-500/10 hover:bg-blue-100 dark:hover:bg-blue-500/20 disabled:opacity-60 transition-colors"
+        >
+          <BedDouble size={15} className="flex-shrink-0" />
+          <span className="truncate">Ir al hotel · {nightStay.name}</span>
+        </button>
+      )}
 
       {/* Title input */}
       <div className="flex gap-1.5">
