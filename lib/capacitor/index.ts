@@ -105,6 +105,14 @@ async function attachOAuthDeepLinkListener(): Promise<void> {
       import('@/lib/supabase/client'),
     ])
     App.addListener('appUrlOpen', async ({ url }) => {
+      // App Link https verificado (invitación /invite/token, share, QR):
+      // Android abre la APK con la URL completa — navegamos el WebView a esa
+      // ruta y listo. El flujo OAuth (scheme propio) sigue más abajo.
+      if (url.startsWith('https://tabi-app-six.vercel.app/')) {
+        const path = url.slice('https://tabi-app-six.vercel.app'.length)
+        if (typeof window !== 'undefined' && path) window.location.assign(path)
+        return
+      }
       if (!url.startsWith('app.tabi.travel://')) return
       const supabase = createClient()
 
