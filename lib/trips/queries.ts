@@ -26,6 +26,8 @@ export type TripWithStatus = {
   day_start_min: number
   status: TripStatus
   destinations: Array<{ city: string; country: string; lat: number | null; lng: number | null }>
+  /** Presente solo en viajes ajenos donde soy colaborador aceptado. */
+  shared_role?: 'viewer' | 'editor' | 'admin'
 }
 
 export async function getTrips(): Promise<TripWithStatus[]> {
@@ -33,18 +35,41 @@ export async function getTrips(): Promise<TripWithStatus[]> {
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return []
 
-  const { data, error } = await supabase
-    .from('trips')
-    .select(`
-      *,
-      destinations:trip_destinations(city, country, lat, lng)
-    `)
-    .eq('owner_id', user.id)
-    .order('created_at', { ascending: false })
+  // Mis viajes = los que poseo + los compartidos conmigo (colaboración
+  // aceptada). RLS ya permite leer ambos; el filtro por owner_id solo no basta
+  // — un invitado aceptado veía "Mis viajes" vacío.
+  const sb = supabase as any
+  const [own, collabs] = await Promise.all([
+    sb.from('trips')
+      .select(`*, destinations:trip_destinations(city, country, lat, lng)`)
+      .eq('owner_id', user.id)
+      .order('created_at', { ascending: false }),
+    sb.from('trip_collaborators')
+      .select('trip_id, role')
+      .eq('user_id', user.id)
+      .eq('status', 'accepted'),
+  ])
+  if (own.error) throw new Error(own.error.message)
 
-  if (error) throw error
+  const roleByTrip = new Map<string, 'viewer' | 'editor' | 'admin'>()
+  for (const c of collabs.data ?? []) roleByTrip.set(c.trip_id, c.role)
+  const ownIds = new Set((own.data ?? []).map((t: any) => t.id))
+  const sharedIds = Array.from(roleByTrip.keys()).filter(id => !ownIds.has(id))
 
-  return (data ?? []).map(trip => ({
+  let shared: any[] = []
+  if (sharedIds.length > 0) {
+    const res = await sb
+      .from('trips')
+      .select(`*, destinations:trip_destinations(city, country, lat, lng)`)
+      .in('id', sharedIds)
+      .order('created_at', { ascending: false })
+    if (!res.error) shared = res.data ?? []
+  }
+
+  return [
+    ...(own.data ?? []),
+    ...shared.map((t: any) => ({ ...t, shared_role: roleByTrip.get(t.id) })),
+  ].map((trip: any) => ({
     ...trip,
     status: deriveStatus(trip.start_date, trip.end_date),
   }))

@@ -31,6 +31,15 @@ export default async function TripDetailPage({ params }: { params: { id: string 
   const eff = user ? await getEffectiveSubscription(user.id).catch(() => null) : null
   const placesLimit = eff ? placesPerTripFor(eff.tier, !!trip.opt_in_explore) : TIERS.free.placesPerTrip
 
+  // Perfil del dueño para la pestaña de personas. Legible por colaboradores
+  // gracias a la política users_select_shared (035); si aún no está aplicada,
+  // maybeSingle devuelve null y la UI cae al rótulo "Propietario".
+  const { data: ownerProfile } = await (supabase as any)
+    .from('users')
+    .select('name, email, avatar_url')
+    .eq('id', trip.owner_id)
+    .maybeSingle()
+
   // Mi rol en el viaje (Ronda I) — el dueño manda; si no, el rol del
   // colaborador ACEPTADO; sin sesión o sin fila de colaborador, 'viewer' por
   // defecto (fail-closed: sin dato de rol, se trata como solo lectura).
@@ -48,6 +57,7 @@ export default async function TripDetailPage({ params }: { params: { id: string 
       initialFlights={flights}
       initialDiary={diary}
       initialCollaborators={collaborators}
+      ownerProfile={ownerProfile ?? null}
       placesLimit={placesLimit}
       myRole={myRole}
     />

@@ -12,6 +12,9 @@ import { inviteCollaborator, createQrInvite, removeCollaborator } from '@/app/ac
 interface Props {
   trip: TripWithStatus
   initialCollaborators: Collaborator[]
+  /** Perfil del dueño del viaje (nombre real, no el título del viaje). Null si
+   *  RLS aún no permite leerlo (migración 035 sin aplicar). */
+  owner?: { name: string | null; email: string | null; avatar_url: string | null } | null
   /** Ronda I — solo owner/admin gestionan colaboradores (coincide con la
    *  política real de trip_collaborators: is_trip_owner OR is_trip_admin, NO
    *  is_trip_editor) — un editor tampoco ve invitar/expulsar/QR. */
@@ -148,7 +151,7 @@ function PendingExtras({ collab }: { collab: Collaborator }) {
 
 // ─── Main component ───────────────────────────────────────────────────────────
 
-export function CollaboratorsSection({ trip, initialCollaborators, canManage }: Props) {
+export function CollaboratorsSection({ trip, initialCollaborators, owner, canManage }: Props) {
   const [collaborators, setCollaborators] = useState<Collaborator[]>(initialCollaborators)
   const [mode,     setMode]     = useState<null | 'email' | 'qr'>(null)
   const [email,    setEmail]    = useState('')
@@ -215,7 +218,8 @@ export function CollaboratorsSection({ trip, initialCollaborators, canManage }: 
       <div>
         <p className="text-[11px] font-bold uppercase tracking-widest text-ink-faint mb-2">Propietario</p>
         <CollabRow
-          label={trip.title}
+          avatar={owner?.avatar_url}
+          label={owner?.name ?? owner?.email ?? 'Propietario'}
           sublabel="Propietario del viaje"
           badge={<span className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300"><Crown size={9} />Propietario</span>}
         />

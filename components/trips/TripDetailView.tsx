@@ -43,6 +43,8 @@ interface Props {
   initialFlights: Flight[]
   initialDiary: DiaryEntry[]
   initialCollaborators: Collaborator[]
+  /** Perfil del dueño (nombre/email/avatar) para la pestaña de personas. */
+  ownerProfile: { name: string | null; email: string | null; avatar_url: string | null } | null
   /** Effective places-per-trip cap; -1 = unlimited (Pro/Agency). */
   placesLimit: number
   /** Mi rol en el viaje (Ronda I), computado en la page server-side desde
@@ -145,7 +147,7 @@ function useDayOptimizer(tripId: string, items: PlaceMap, setItems: React.Dispat
   return { optimizeDay, undoOptimize, undoByDay, invalidateUndo }
 }
 
-export function TripDetailView({ trip, itinerary, initialStays, initialWishlist, initialFlights, initialDiary, initialCollaborators, placesLimit, myRole }: Props) {
+export function TripDetailView({ trip, itinerary, initialStays, initialWishlist, initialFlights, initialDiary, initialCollaborators, ownerProfile, placesLimit, myRole }: Props) {
   // Ronda I — un colaborador 'viewer' ve todo pero no muta el plan: nada de
   // drag, papeleras, editores, altas ni IA de escritura. SÍ conserva: añadir a
   // la lista de deseos (petición explícita) y votar/comentar (opinión, ya
@@ -567,6 +569,7 @@ export function TripDetailView({ trip, itinerary, initialStays, initialWishlist,
               <CollaboratorsSection
                 trip={trip}
                 initialCollaborators={initialCollaborators}
+                owner={ownerProfile}
                 canManage={canManageCollaborators}
               />
             )}

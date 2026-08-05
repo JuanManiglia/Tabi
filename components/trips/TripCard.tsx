@@ -1,7 +1,7 @@
 'use client'
 import Link from 'next/link'
 import { motion } from 'framer-motion'
-import { MapPin, Calendar } from 'lucide-react'
+import { MapPin, Calendar, Users } from 'lucide-react'
 import { type TripWithStatus } from '@/lib/trips/queries'
 import { cn } from '@/lib/utils'
 
@@ -65,12 +65,20 @@ export function TripCard({ trip, priority }: TripCardProps) {
 
           {/* Top badges */}
           <div className="absolute inset-x-2.5 top-2.5 flex items-start justify-between">
-            <span className={cn(
-              'rounded-md px-2 py-0.5 text-[10px] font-semibold backdrop-blur-sm',
-              STATUS_STYLES[trip.status],
-            )}>
-              {STATUS_LABELS[trip.status]}
-            </span>
+            <div className="flex items-center gap-1.5">
+              <span className={cn(
+                'rounded-md px-2 py-0.5 text-[10px] font-semibold backdrop-blur-sm',
+                STATUS_STYLES[trip.status],
+              )}>
+                {STATUS_LABELS[trip.status]}
+              </span>
+              {trip.shared_role && (
+                <span className="inline-flex items-center gap-1 rounded-md bg-sky-500/90 px-2 py-0.5 text-[10px] font-semibold text-white backdrop-blur-sm">
+                  <Users size={10} />
+                  Compartido
+                </span>
+              )}
+            </div>
 
             {countdownLabel && (
               <span className="rounded-md bg-brand-400 px-2 py-0.5 text-[10px] font-semibold text-white">
