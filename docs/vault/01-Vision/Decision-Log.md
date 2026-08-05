@@ -164,3 +164,22 @@ constante del viaje real, y buscarlo a mano cada vez era fricción pura.
 **Descartado:** emoji 🏨 como icono (choca con la prohibición de emojis-como-iconos,
 D14/[[Diseno-UX-UI]]); limitarlo al final del día (el botón "Volver al hotel" ya cubría
 solo ese caso).
+
+### D24 · Invitaciones que abren la APK + perfiles visibles entre compañeros de viaje (2026-08-05, Ronda L)
+**Decisión:** los enlaces de invitación (`/invite/token`, QR y email) abren la APK
+directamente vía **App Links verificados de Android**: `assetlinks.json` publicado con
+la huella SHA-256 del certificado de firma, intent-filter `https` con `autoVerify` en
+el manifest, y un handler `appUrlOpen` que navega el WebView a la ruta recibida. Además,
+"Mis viajes" del invitado lista los viajes compartidos (unión propios + colaboraciones
+aceptadas, badge "Compartido"), y la migración 035 añade la política
+`users_select_shared`: el perfil (nombre/avatar) es legible **solo entre miembros de un
+mismo viaje**, vía función SECURITY DEFINER `shares_trip_with` (patrón anti-recursión
+de la 003).
+**Por qué:** probar la invitación real destapó tres roturas encadenadas: el enlace abría
+el navegador y no la app; el invitado aceptaba y su lista salía vacía (la query filtraba
+solo `owner_id`); y todo nombre ajeno salía "Usuario" porque `users_own` (001) solo
+permite leer tu propia fila — el propietario incluso se pintaba con el título del viaje
+como nombre.
+**Descartado:** abrir perfiles a cualquier usuario autenticado (privacidad: solo
+compañeros de viaje); resolver nombres con service-role desde el servidor (agujero de
+RLS innecesario habiendo política declarativa).
