@@ -1,6 +1,7 @@
 'use client'
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { BedDouble, Check, LocateFixed, MapPin, Navigation, PartyPopper } from 'lucide-react'
+import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { type TripWithStatus } from '@/lib/trips/queries'
 import { type DayWithPlaces, type Place } from '@/lib/trips/places'
@@ -8,25 +9,24 @@ import { type Accommodation, getNightStayForDay } from '@/lib/trips/accommodatio
 import { type Flight, type TransportType, getTransportForDay } from '@/lib/trips/flights'
 import { type PlaceMap } from '@/components/itinerary/ItineraryBoard'
 import { CATEGORY_CONFIG } from '@/components/itinerary/categoryConfig'
-import { DAY_COLORS } from '@/lib/trips/routes'
+import { DAY_COLORS, TRAVEL_MODE_CONFIG, type TravelMode } from '@/lib/trips/routes'
+import { MODE_VERB } from '@/components/itinerary/SegmentConnector'
+import {
+  estimateArrivals, effectiveDwellMin, parseHM, fmtHM,
+  firstLiveAnchorPlace, buildApproxDurations, mergeSegmentDurations,
+} from '@/lib/trips/schedule'
+import { useLiveGps } from '@/hooks/useLiveGps'
+import { useLiveFirstLeg } from '@/hooks/useLiveFirstLeg'
 import { getDayForecast, weatherMeta, type DayForecast } from '@/lib/weather/forecast'
 import { track } from '@/lib/analytics'
 import { tapLight, tapSuccess } from '@/lib/haptics'
 
-// Modo Hoy — compañero de viaje mientras el viaje está EN CURSO: siguiente
-// parada con distancia a pie desde el GPS, clima de hoy, transporte y hotel
-// del día, y progreso de visitas. Cero coste de APIs: la distancia es
-// haversine (estimación) y la navegación real la hace el deep link de Google
-// Maps; el clima es Open-Meteo.
-
-const fmtKm = (km: number) => (km < 1 ? `${Math.round(km * 1000)} m` : `${km.toFixed(1)} km`)
-
-function haversineKm(a: { lat: number; lng: number }, b: { lat: number; lng: number }): number {
-  const R = 6371, toRad = (d: number) => (d * Math.PI) / 180
-  const dLat = toRad(b.lat - a.lat), dLng = toRad(b.lng - a.lng)
-  const s = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(a.lat)) * Math.cos(toRad(b.lat)) * Math.sin(dLng / 2) ** 2
-  return 2 * R * Math.asin(Math.sqrt(s))
-}
+// Modo Hoy — compañero de viaje mientras el viaje está EN CURSO: "¿dónde
+// estoy y qué toca ahora?" de un vistazo. Ronda M unifica esto con el MISMO
+// motor de tiempos que el itinerario (lib/trips/schedule.ts + useLiveGps/
+// useLiveFirstLeg) — antes esta sección calculaba su propia distancia
+// haversine de un solo tiro; ahora comparte cronograma, GPS en vivo y modos
+// de tramo con DayColumn, así que nunca puede mostrar un número distinto.
 
 function localTodayIso(): string {
   const d = new Date()
@@ -46,10 +46,12 @@ interface Props {
   items: PlaceMap
   accommodations: Accommodation[]
   flights: Flight[]
+  segmentModes: Record<string, TravelMode>
+  segmentDurations: Record<string, number | null>
   onPlaceFocus?: (place: Place) => void
 }
 
-export function TodaySection({ trip, itinerary, items, accommodations, flights, onPlaceFocus }: Props) {
+export function TodaySection({ trip, itinerary, items, accommodations, flights, segmentModes, segmentDurations, onPlaceFocus }: Props) {
   const todayIso = localTodayIso()
   const dayIndex = itinerary.findIndex(d => d.date === todayIso)
   const todayDay = dayIndex >= 0 ? itinerary[dayIndex] : null
@@ -83,27 +85,116 @@ export function TodaySection({ trip, itinerary, items, accommodations, flights, 
     })
   }
 
-  const nextStop = places.find(p => !visited.has(p.id)) ?? null
-
-  // GPS (una lectura al abrir + botón de refresco). Solo para estimar distancia.
-  const [pos, setPos] = useState<{ lat: number; lng: number } | null>(null)
-  const [locating, setLocating] = useState(false)
-  const locate = () => {
-    if (!('geolocation' in navigator)) return
-    setLocating(true)
-    navigator.geolocation.getCurrentPosition(
-      p => { setPos({ lat: p.coords.latitude, lng: p.coords.longitude }); setLocating(false) },
-      () => setLocating(false),
-      { enableHighAccuracy: false, timeout: 8000, maximumAge: 60_000 },
-    )
-  }
-  useEffect(() => { locate() }, []) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { track('today_opened') }, [])
 
-  const distanceKm = pos && nextStop && nextStop.lat != null && nextStop.lng != null
-    ? haversineKm(pos, { lat: nextStop.lat, lng: nextStop.lng })
-    : null
-  const walkMin = distanceKm != null && distanceKm <= 5 ? Math.max(1, Math.round(distanceKm * 12)) : null
+  // ── Reloj EN VIVO (solo tiene sentido si hoy es día de viaje) ──────────
+  const [nowMin, setNowMin] = useState(() => { const d = new Date(); return d.getHours() * 60 + d.getMinutes() })
+  const hasToday = !!todayDay
+  useEffect(() => {
+    if (!hasToday) return
+    const tick = () => { const d = new Date(); setNowMin(d.getHours() * 60 + d.getMinutes()) }
+    tick()
+    const id = setInterval(tick, 60_000)
+    return () => clearInterval(id)
+  }, [hasToday])
+
+  // GPS en vivo (mismo hook que DayColumn/MobileMapDaySheet — preferencia
+  // compartida vía localStorage) — la parada ancla es la primera sin
+  // visitar cuyo horario no la fije ya en el futuro (mismo criterio EXACTO
+  // que estimateArrivals, ver firstLiveAnchorPlace).
+  const gps = useLiveGps()
+  const toggleLiveGps = async () => {
+    if (gps.enabled) { gps.disable(); return }
+    const ok = await gps.enable()
+    if (!ok) toast.error('No se pudo acceder a tu ubicación — revisa el permiso de localización')
+  }
+  const anchorPlace = useMemo(
+    () => (todayDay ? firstLiveAnchorPlace(places, nowMin, visited) : null),
+    [todayDay, places, nowMin, visited],
+  )
+  const anchorMode = useMemo((): TravelMode => {
+    if (!anchorPlace) return 'WALKING'
+    const idx = places.findIndex(p => p.id === anchorPlace.id)
+    const prev = idx > 0 ? places[idx - 1] : null
+    return prev ? (segmentModes[`${prev.id}-${anchorPlace.id}`] ?? 'WALKING') : 'WALKING'
+  }, [anchorPlace, places, segmentModes])
+  const firstLeg = useLiveFirstLeg(
+    gps.enabled ? gps.position : null,
+    anchorPlace?.lat != null && anchorPlace?.lng != null
+      ? { lat: anchorPlace.lat, lng: anchorPlace.lng, google_place_id: anchorPlace.google_place_id }
+      : null,
+    anchorMode,
+  )
+
+  // Cronograma — mismo pipeline que DayColumn: aproximado por distancia+modo,
+  // real (Google Directions) siempre pisa, encadenado en vivo desde ahora.
+  const approxDurations = useMemo(() => buildApproxDurations(places, segmentModes), [places, segmentModes])
+  const effectiveSegmentDurations = useMemo(
+    () => mergeSegmentDurations(approxDurations, segmentDurations),
+    [approxDurations, segmentDurations],
+  )
+  const effectiveDayEndMin   = todayDay?.day_end_min   ?? trip.day_end_min
+  const effectiveDayStartMin = todayDay?.day_start_min ?? trip.day_start_min
+  const { arrivals } = useMemo(
+    () => estimateArrivals(places, effectiveSegmentDurations, {
+      nowMin, visitedIds: visited, dayEndMin: effectiveDayEndMin, defaultStartMin: effectiveDayStartMin,
+      firstLegTravelMin: firstLeg.min ?? undefined,
+    }),
+    [places, effectiveSegmentDurations, nowMin, visited, effectiveDayEndMin, effectiveDayStartMin, firstLeg.min],
+  )
+  // Llegada de una parada: hora fija si la tiene, si no la estimada por el
+  // motor (arrivals no incluye las de hora fija futura, ver schedule.ts).
+  const arrivalOf = useCallback((p: Place): number | null => arrivals[p.id] ?? parseHM(p.start_time), [arrivals])
+  // Minutos de trayecto mostrados entre dos tarjetas — se derivan de la
+  // DIFERENCIA de llegadas ya calculada (nunca de un lookup aparte de
+  // segmentDurations), para que el número nunca pueda desalinearse del ETA
+  // que se muestra al lado (el bug histórico que documenta mergeSegmentDurations).
+  const minutesBetween = useCallback((from: Place, to: Place): number | null => {
+    const a = arrivalOf(from), b = arrivalOf(to)
+    if (a == null || b == null) return null
+    return Math.max(0, b - (a + effectiveDwellMin(from)))
+  }, [arrivalOf])
+
+  const pending = useMemo(() => places.filter(p => !visited.has(p.id)), [places, visited])
+  const currentIdx = useMemo(
+    () => pending.findIndex(p => {
+      const arr = arrivalOf(p)
+      return arr != null && nowMin >= arr && nowMin < arr + effectiveDwellMin(p)
+    }),
+    [pending, arrivalOf, nowMin],
+  )
+  // "Lugar actual" = la parada cuya ventana [llegada, llegada+estancia]
+  // contiene ahora mismo; si ninguna, la tarjeta "Ahora" pasa a "Siguiente"
+  // con ETA (aún no has llegado, o el GPS dice que sigues en camino).
+  const currentPlace = currentIdx >= 0 ? pending[currentIdx] : null
+  const nextPlace     = currentIdx >= 0 ? (pending[currentIdx + 1] ?? null) : (pending[0] ?? null)
+  const laterPlace    = currentIdx >= 0 ? (pending[currentIdx + 2] ?? null) : (pending[1] ?? null)
+
+  const currentArrival  = currentPlace ? arrivalOf(currentPlace) : null
+  const currentDwell    = currentPlace ? effectiveDwellMin(currentPlace) : 0
+  const currentEndMin   = currentArrival != null ? currentArrival + currentDwell : null
+  const remainMin       = currentEndMin != null ? Math.max(0, currentEndMin - nowMin) : null
+  const progressPct     = currentArrival != null && currentDwell > 0
+    ? Math.min(100, Math.max(0, ((nowMin - currentArrival) / currentDwell) * 100))
+    : 0
+
+  // El trayecto GPS→primera-parada solo aplica cuando "siguiente" ES la
+  // parada ancla del motor (nadie más recibe ese trayecto, ver schedule.ts).
+  const nextIsGpsAnchor = !currentPlace && !!nextPlace && anchorPlace?.id === nextPlace.id
+  const nextLegMin = nextIsGpsAnchor
+    ? firstLeg.min
+    : (currentPlace && nextPlace ? minutesBetween(currentPlace, nextPlace) : null)
+  const nextLegMode: TravelMode = nextIsGpsAnchor
+    ? anchorMode
+    : (currentPlace && nextPlace ? (segmentModes[`${currentPlace.id}-${nextPlace.id}`] ?? 'WALKING') : 'WALKING')
+  const laterLegMin  = nextPlace && laterPlace ? minutesBetween(nextPlace, laterPlace) : null
+  const laterLegMode: TravelMode = nextPlace && laterPlace ? (segmentModes[`${nextPlace.id}-${laterPlace.id}`] ?? 'WALKING') : 'WALKING'
+
+  // "Esta noche duermes en" — en un día de cambio de hotel, la noche pertenece
+  // al hotel en el que se hace check-in hoy, no al que se deja por la mañana
+  // (getNightStayForDay resuelve esa prioridad; ver Ronda J).
+  const stayTonight    = getNightStayForDay(accommodations, todayIso) ?? null
+  const transportToday = getTransportForDay(flights, todayIso)
 
   // Clima de HOY (pronóstico real: hoy siempre está en la ventana de 16 días)
   const weatherAnchor = places.find(p => p.lat != null && p.lng != null) ?? null
@@ -115,17 +206,16 @@ export function TodaySection({ trip, itinerary, items, accommodations, flights, 
     return () => { alive = false }
   }, [weatherAnchor?.lat, weatherAnchor?.lng, todayIso]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // "Esta noche duermes en" — en un día de cambio de hotel, la noche pertenece
-  // al hotel en el que se hace check-in hoy, no al que se deja por la mañana
-  // (getNightStayForDay resuelve esa prioridad; ver Ronda J).
-  const stayTonight    = getNightStayForDay(accommodations, todayIso) ?? null
-  const transportToday = getTransportForDay(flights, todayIso)
-
-  const dateLabel = new Date(todayIso + 'T00:00:00').toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long' })
+  const dateLabel = new Date(todayIso + 'T00:00:00')
+    .toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'short' })
+    .replace(',', '')
   const doneCount = places.filter(p => visited.has(p.id)).length
   const allDone   = places.length > 0 && doneCount === places.length
   const meta      = forecast ? weatherMeta(forecast.code) : null
   const WeatherIcon = meta?.icon
+  // Fila destacada del "Plan de hoy": la parada activa, o si no hay ninguna
+  // en curso, la próxima por llegar.
+  const highlightId = currentPlace?.id ?? nextPlace?.id ?? null
 
   if (!todayDay) {
     return (
@@ -150,10 +240,33 @@ export function TodaySection({ trip, itinerary, items, accommodations, flights, 
       <div className="bg-surface rounded-2xl border border-ink/[0.06] shadow-card p-5">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
-            <p className="text-[11px] font-bold uppercase tracking-widest" style={{ color: dayColor }}>
-              Día {todayDay.day_number} de {itinerary.length}
-            </p>
-            <p className="font-display text-display-xs font-bold text-ink capitalize mt-0.5">{dateLabel}</p>
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <p className="font-display text-display-xs font-bold text-ink capitalize leading-tight">
+                {dateLabel}
+                <span className="font-sans text-sm font-semibold text-ink-muted normal-case"> · Día {todayDay.day_number}</span>
+              </p>
+              {gps.enabled ? (
+                <button
+                  type="button"
+                  onClick={toggleLiveGps}
+                  className="flex-shrink-0 inline-flex items-center gap-1.5 text-[10.5px] font-semibold text-emerald-600 dark:text-emerald-400"
+                  title="GPS en vivo activado — toca para apagar"
+                >
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                  En vivo
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={toggleLiveGps}
+                  className="flex-shrink-0 inline-flex items-center gap-1 text-[10.5px] font-medium text-ink-faint hover:text-ink-muted transition-colors"
+                  title="Activar GPS en vivo: ancla la hora a tu posición real"
+                >
+                  <LocateFixed size={11} />
+                  Activar ubicación
+                </button>
+              )}
+            </div>
             {todayDay.title && <p className="text-sm text-ink-muted italic mt-0.5">{todayDay.title}</p>}
           </div>
           {forecast && WeatherIcon && meta && (
@@ -209,7 +322,7 @@ export function TodaySection({ trip, itinerary, items, accommodations, flights, 
         )
       })}
 
-      {/* ── Siguiente parada ─────────────────────────────────────────── */}
+      {/* ── Ahora / Siguiente / +1 ───────────────────────────────────── */}
       {places.length === 0 ? (
         <div className="bg-surface rounded-2xl border border-ink/[0.06] shadow-card p-6 text-center">
           <p className="text-2xl mb-2">🌤️</p>
@@ -222,67 +335,116 @@ export function TodaySection({ trip, itinerary, items, accommodations, flights, 
           <p className="font-display text-base font-semibold text-ink">¡Todo visitado!</p>
           <p className="text-sm text-ink-muted mt-1">Las {places.length} paradas de hoy, completadas. A disfrutar la noche.</p>
         </div>
-      ) : nextStop && (
-        <div className="bg-surface rounded-2xl border-2 shadow-card overflow-hidden" style={{ borderColor: `${dayColor}55` }}>
-          {nextStop.photo_url && (
-            <button type="button" onClick={() => onPlaceFocus?.(nextStop)} className="block w-full h-36 overflow-hidden bg-surface-subtle">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={nextStop.photo_url} alt={nextStop.title} className="w-full h-full object-cover" />
+      ) : (
+        <>
+          {currentPlace && (
+            <button
+              type="button"
+              onClick={() => onPlaceFocus?.(currentPlace)}
+              className="tap w-full text-left bg-gradient-to-br from-brand-400 to-brand-500 rounded-2xl shadow-card p-5 text-white"
+            >
+              <p className="text-[10.5px] font-bold uppercase tracking-widest text-white/80">Ahora</p>
+              <p className="font-display text-xl font-bold mt-1 leading-tight">{currentPlace.title}</p>
+              {remainMin != null && currentEndMin != null && (
+                <p className="text-[13px] text-white/85 mt-1.5">
+                  Quedan ~{remainMin} min de visita · hasta {fmtHM(currentEndMin)}
+                </p>
+              )}
+              <div className="h-1 bg-white/25 rounded-full overflow-hidden mt-3">
+                <div className="h-full bg-white rounded-full transition-all duration-500" style={{ width: `${progressPct}%` }} />
+              </div>
             </button>
           )}
-          <div className="p-4 space-y-2.5">
-            <p className="text-[10.5px] font-bold uppercase tracking-widest" style={{ color: dayColor }}>Siguiente parada</p>
-            <div>
-              <p className="font-display text-lg font-bold text-ink leading-tight">{nextStop.title}</p>
-              <div className="flex items-center gap-2 mt-1 flex-wrap">
-                {CATEGORY_CONFIG[nextStop.category] && (
-                  <span className={cn('inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full', CATEGORY_CONFIG[nextStop.category].bg, CATEGORY_CONFIG[nextStop.category].text)}>
-                    {CATEGORY_CONFIG[nextStop.category].label}
-                  </span>
-                )}
-                {nextStop.address && (
-                  <span className="text-[12px] text-ink-faint truncate">{nextStop.address.split(',')[0]}</span>
-                )}
-              </div>
-            </div>
 
-            {/* Distancia estimada desde el GPS */}
-            <p className="flex items-center gap-1.5 text-[12.5px] text-ink-muted">
-              <LocateFixed size={13} className={cn('flex-shrink-0', locating && 'animate-pulse')} />
-              {distanceKm != null ? (
-                <>A {fmtKm(distanceKm)}{walkMin != null && <> · ~{walkMin} min a pie</>}<span className="text-ink-faint/60"> (aprox.)</span></>
-              ) : locating ? (
-                'Buscando tu ubicación…'
-              ) : (
-                <button onClick={locate} className="underline underline-offset-2 hover:text-ink transition-colors">
-                  Activa la ubicación para ver la distancia
-                </button>
-              )}
-            </p>
-
-            <div className="flex gap-2 pt-1">
-              {navUrl(nextStop) && (
-                <a
-                  href={navUrl(nextStop)!}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  onClick={() => track('today_navigate')}
-                  className="tap flex-1 flex items-center justify-center gap-2 py-2.5 rounded-xl bg-brand-400 text-white text-sm font-semibold hover:bg-brand-500 transition-colors"
+          {nextPlace && (
+            <button
+              type="button"
+              onClick={() => onPlaceFocus?.(nextPlace)}
+              className="tap w-full text-left bg-surface rounded-2xl border-2 shadow-card p-4"
+              style={{ borderColor: `${dayColor}55` }}
+            >
+              <div className="flex items-start gap-3">
+                <span
+                  className="w-7 h-7 rounded-full flex items-center justify-center text-[12px] font-bold text-white flex-shrink-0 tabular-nums mt-0.5"
+                  style={{ background: dayColor }}
                 >
-                  <Navigation size={15} />
-                  Cómo llegar
-                </a>
-              )}
-              <button
-                onClick={() => toggleVisited(nextStop.id)}
-                className="tap flex-1 flex items-center justify-center gap-2 py-2.5 rounded-xl border border-ink/[0.12] text-sm font-semibold text-ink hover:bg-surface-subtle transition-colors"
-              >
-                <Check size={15} />
-                Visitado
-              </button>
+                  {places.findIndex(p => p.id === nextPlace.id) + 1}
+                </span>
+                <div className="flex-1 min-w-0">
+                  <p className="text-[10.5px] font-bold uppercase tracking-widest text-ink-faint">
+                    {currentPlace ? 'Siguiente parada' : 'Siguiente'}
+                  </p>
+                  <p className="font-display text-base font-bold text-ink leading-tight mt-0.5">{nextPlace.title}</p>
+                  {(CATEGORY_CONFIG[nextPlace.category] || nextPlace.address) && (
+                    <div className="flex items-center gap-2 mt-1 flex-wrap">
+                      {CATEGORY_CONFIG[nextPlace.category] && (
+                        <span className={cn('inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full', CATEGORY_CONFIG[nextPlace.category].bg, CATEGORY_CONFIG[nextPlace.category].text)}>
+                          {CATEGORY_CONFIG[nextPlace.category].label}
+                        </span>
+                      )}
+                      {nextPlace.address && <span className="text-[12px] text-ink-faint truncate">{nextPlace.address.split(',')[0]}</span>}
+                    </div>
+                  )}
+                  {nextLegMin != null ? (
+                    <p className={cn('text-[12.5px] text-ink-muted mt-1.5', nextIsGpsAnchor && firstLeg.isApprox && 'italic')}>
+                      {nextLegMin} min {MODE_VERB[nextLegMode]}{nextIsGpsAnchor && ' desde tu posición'}
+                    </p>
+                  ) : nextIsGpsAnchor && !gps.enabled ? (
+                    <span
+                      role="button"
+                      tabIndex={0}
+                      onClick={e => { e.stopPropagation(); toggleLiveGps() }}
+                      onKeyDown={e => { if (e.key === 'Enter') { e.stopPropagation(); toggleLiveGps() } }}
+                      className="inline-block text-[12.5px] text-ink-muted underline underline-offset-2 hover:text-ink transition-colors mt-1.5"
+                    >
+                      Activa la ubicación para ver el trayecto
+                    </span>
+                  ) : nextIsGpsAnchor ? (
+                    <p className="text-[12.5px] text-ink-faint mt-1.5">Calculando trayecto…</p>
+                  ) : null}
+                </div>
+                {(() => {
+                  const eta = arrivalOf(nextPlace)
+                  return eta != null ? (
+                    <div className="text-right flex-shrink-0">
+                      <p className="text-xl font-bold text-brand-400 tabular-nums leading-none">{fmtHM(eta)}</p>
+                      <p className="text-[10px] text-ink-faint mt-0.5">llegada</p>
+                    </div>
+                  ) : null
+                })()}
+              </div>
+            </button>
+          )}
+
+          {nextPlace && laterPlace && laterLegMin != null && (
+            <div className="pl-4 flex items-center gap-1.5 text-[11px] text-ink-faint/70">
+              {(() => {
+                const Icon = TRAVEL_MODE_CONFIG.find(c => c.id === laterLegMode)?.icon
+                return Icon ? <Icon size={11} /> : null
+              })()}
+              <span>{laterLegMin} min {MODE_VERB[laterLegMode]}</span>
             </div>
-          </div>
-        </div>
+          )}
+
+          {laterPlace && (
+            <button
+              type="button"
+              onClick={() => onPlaceFocus?.(laterPlace)}
+              className="tap w-full text-left bg-surface-subtle rounded-2xl border border-ink/[0.06] px-4 py-3"
+            >
+              <div className="flex items-center gap-3">
+                <span className="w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-bold text-white flex-shrink-0 tabular-nums bg-[#A8A29E]">
+                  {places.findIndex(p => p.id === laterPlace.id) + 1}
+                </span>
+                <p className="flex-1 min-w-0 text-[13.5px] font-medium text-ink-muted truncate">{laterPlace.title}</p>
+                {(() => {
+                  const eta = arrivalOf(laterPlace)
+                  return eta != null ? <span className="text-[12px] text-ink-faint tabular-nums flex-shrink-0">~{fmtHM(eta)} aprox.</span> : null
+                })()}
+              </div>
+            </button>
+          )}
+        </>
       )}
 
       {/* ── Plan de hoy (lista completa) ─────────────────────────────── */}
@@ -291,11 +453,11 @@ export function TodaySection({ trip, itinerary, items, accommodations, flights, 
           <p className="text-[11px] font-bold uppercase tracking-widest text-ink-faint px-1 pb-1">Plan de hoy</p>
           {places.map((p, i) => {
             const done = visited.has(p.id)
-            const isNext = nextStop?.id === p.id
+            const isHighlighted = highlightId === p.id
             return (
               <div
                 key={p.id}
-                className={cn('flex items-center gap-2.5 px-2 py-1.5 rounded-xl', isNext && 'bg-surface-subtle')}
+                className={cn('flex items-center gap-2.5 px-2 py-1.5 rounded-xl', isHighlighted && 'bg-surface-subtle')}
               >
                 <span
                   className="w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-bold text-white flex-shrink-0 tabular-nums"
@@ -347,6 +509,36 @@ export function TodaySection({ trip, itinerary, items, accommodations, flights, 
               className="p-2 rounded-xl text-ink-muted hover:text-brand-400 hover:bg-surface-subtle transition-colors flex-shrink-0"
             >
               <MapPin size={16} />
+            </a>
+          )}
+        </div>
+      )}
+
+      {/* ── Acciones fijas: ir al hotel / cómo llegar a la siguiente ──── */}
+      {((stayTonight && navUrl(stayTonight)) || (nextPlace && navUrl(nextPlace))) && (
+        <div className="flex gap-2">
+          {stayTonight && navUrl(stayTonight) && (
+            <a
+              href={navUrl(stayTonight)!}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={() => track('today_navigate_hotel')}
+              className="tap flex-1 flex items-center justify-center gap-2 py-3 rounded-xl bg-brand-400/10 text-brand-500 text-sm font-semibold hover:bg-brand-400/15 transition-colors"
+            >
+              <BedDouble size={15} />
+              Ir al hotel
+            </a>
+          )}
+          {nextPlace && navUrl(nextPlace) && (
+            <a
+              href={navUrl(nextPlace)!}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={() => track('today_navigate')}
+              className="tap flex-1 flex items-center justify-center gap-2 py-3 rounded-xl bg-brand-400 text-white text-sm font-semibold hover:bg-brand-500 transition-colors"
+            >
+              <Navigation size={15} />
+              Cómo llegar
             </a>
           )}
         </div>

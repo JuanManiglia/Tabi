@@ -26,7 +26,9 @@ interface Props {
   canEdit?: boolean
 }
 
-const MODE_VERB: Record<TravelMode, string> = {
+// Exportado — Modo Hoy en vivo (TodaySection, Ronda M) reutiliza las mismas
+// frases en vez de duplicar el literal.
+export const MODE_VERB: Record<TravelMode, string> = {
   WALKING:      'a pie',
   DRIVING:      'en coche',
   TRANSIT:      'en bus',

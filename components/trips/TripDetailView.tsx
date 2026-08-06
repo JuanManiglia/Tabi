@@ -530,6 +530,8 @@ export function TripDetailView({ trip, itinerary, initialStays, initialWishlist,
                 items={items}
                 accommodations={stays}
                 flights={flights}
+                segmentModes={segmentModes}
+                segmentDurations={segmentDurations}
                 onPlaceFocus={handlePlaceFocus}
               />
             )}
