@@ -18,7 +18,7 @@ import { cacheGet, cacheSet } from '@/lib/cache/clientStore'
 import { categoryFromGoogleTypes } from '@/lib/trips/placeCategories'
 import { CATEGORY_CONFIG } from '@/components/itinerary/categoryConfig'
 import { useIsDark } from '@/lib/hooks/useIsDark'
-import { createPlacePinElement, ensurePinStyles } from '@/lib/maps/placePin'
+import { createPlacePinElement, ensurePinStyles, buildPhotoCircleHTML } from '@/lib/maps/placePin'
 import { TabiLoader } from '@/components/brand/TabiLoader'
 import { type PlaceReview } from '@/app/actions/placeReviews'
 import { DirectionsPanel } from './DirectionsPanel'
@@ -1773,11 +1773,12 @@ function NumberedMarker({ place, index, color, selected, onClick }: { place: Pla
   const lng       = place.lng
   const category  = place.category
   const title     = place.title
+  const photoUrl  = place.photo_url
 
   useEffect(() => {
     if (!map || !mapsLib || lat == null || lng == null) return
     ensurePinStyles()
-    const el = createPlacePinElement({ category, orderNumber: index, selected, color })
+    const el = createPlacePinElement({ category, orderNumber: index, selected, color, photoUrl })
     const marker = new mapsLib.AdvancedMarkerElement({
       map,
       position: { lat, lng },
@@ -1788,7 +1789,7 @@ function NumberedMarker({ place, index, color, selected, onClick }: { place: Pla
     })
     const listener = marker.addListener('click', () => onClickRef.current?.(placeRef.current))
     return () => { listener.remove(); marker.map = null }
-  }, [map, mapsLib, lat, lng, category, title, index, selected, color])
+  }, [map, mapsLib, lat, lng, category, title, index, selected, color, photoUrl])
   return null
 }
 
@@ -1847,9 +1848,26 @@ function WishlistMarker({ place, onSelect }: { place: Place; onSelect: (p: Place
   const mapsLib = useMapsLibrary('marker')
   useEffect(() => {
     if (!map || !mapsLib || !place.lat || !place.lng) return
+    ensurePinStyles()
     const el = document.createElement('div')
-    el.style.cssText = `width:28px;height:28px;background:white;border:2.5px solid #f43f5e;border-radius:50%;display:flex;align-items:center;justify-content:center;cursor:pointer;box-shadow:0 2px 8px rgba(244,63,94,.3);`
-    el.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="#f43f5e" stroke="none"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>'
+    // Corazón clásico — fallback si no hay foto, o si la foto falla al cargar.
+    const renderHeart = () => {
+      el.style.cssText = `position:relative;width:28px;height:28px;background:white;border:2.5px solid #f43f5e;border-radius:50%;display:flex;align-items:center;justify-content:center;cursor:pointer;box-shadow:0 2px 8px rgba(244,63,94,.3);`
+      el.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="#f43f5e" stroke="none"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>'
+    }
+    if (place.photo_url) {
+      // Deseos con foto: círculo gris ligeramente translúcido, badge "D" gris
+      // (distingue de los números de parada del itinerario, que son por día).
+      el.style.cssText = 'position:relative;width:38px;height:38px;cursor:pointer;'
+      el.innerHTML = buildPhotoCircleHTML({
+        photoUrl: place.photo_url, diameter: 38, ringColor: '#ffffff', opacity: 0.82, grayscale: true,
+        badge: { text: 'D', bg: '#A8A29E' },
+      })
+      const img = el.querySelector('img')
+      if (img) img.addEventListener('error', renderHeart, { once: true })
+    } else {
+      renderHeart()
+    }
     el.addEventListener('click', e => { e.stopPropagation(); onSelect(place) })
     const marker = new mapsLib.AdvancedMarkerElement({ map, position: { lat: place.lat!, lng: place.lng! }, content: el, title: place.title })
     return () => { marker.map = null }
