@@ -1,5 +1,5 @@
 'use client'
-import { useState } from 'react'
+import { useState, useRef } from 'react'
 import { Users, Plus, Mail, QrCode, Copy, Check, Trash2, Loader2, Crown, Clock, X, ChevronDown } from 'lucide-react'
 import { QRCodeSVG } from 'qrcode.react'
 import { toast } from 'sonner'
@@ -33,10 +33,13 @@ const ROLE_COLORS: Record<CollaboratorRole, string> = {
   admin:  'bg-purple-500/15 text-purple-700 dark:text-purple-300',
 }
 
+// Ronda I/034: un 'viewer' YA NO es solo lectura — puede añadir deseos, votar
+// y comentar (opinar no es editar el plan). El texto viejo ("Solo puede ver
+// el viaje") quedó desactualizado con ese cambio; aquí queda al día.
 const ROLE_DESC: Record<CollaboratorRole, string> = {
-  viewer: 'Solo puede ver el viaje.',
-  editor: 'Puede añadir y editar lugares, notas y gastos.',
-  admin:  'Puede editar todo, incluidos alojamientos y colaboradores.',
+  viewer: 'Puede ver y añadir deseos.',
+  editor: 'Puede añadir y editar el plan.',
+  admin:  'Puede editar todo y gestionar colaboradores.',
 }
 
 function initials(name: string | null, email: string | null): string {
@@ -159,6 +162,11 @@ export function CollaboratorsSection({ trip, initialCollaborators, owner, canMan
   const [inviting, setInviting] = useState(false)
   const [removing, setRemoving] = useState<string | null>(null)
   const [newQrToken, setNewQrToken] = useState<string | null>(null)
+  const inviteBlockRef = useRef<HTMLDivElement>(null)
+
+  const focusInviteBlock = () => {
+    inviteBlockRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  }
 
   const accepted = collaborators.filter(c => c.status === 'accepted')
   const pending  = collaborators.filter(c => c.status === 'pending')
@@ -211,8 +219,25 @@ export function CollaboratorsSection({ trip, initialCollaborators, owner, canMan
     }
   }
 
+  const peopleCount = 1 + accepted.length // mismo cálculo que tripPeopleCount en TripDetailView
+
   return (
     <div className="max-w-lg space-y-5">
+
+      {/* ── Facepile: dueño + colaboradores accepted, de un vistazo ────── */}
+      <div className="flex items-center gap-3.5 flex-wrap">
+        <Facepile owner={owner} accepted={accepted} canManage={canManage} onAddClick={focusInviteBlock} />
+        <div className="min-w-0">
+          <p className="text-sm font-semibold text-ink">
+            Sois {peopleCount} en este viaje
+          </p>
+          {peopleCount > 1 && (
+            <p className="text-[11px] text-ink-faint mt-0.5">
+              Los gastos compartidos se dividen ÷{peopleCount}
+            </p>
+          )}
+        </div>
+      </div>
 
       {/* ── Owner ─────────────────────────────────────── */}
       <div>
@@ -235,7 +260,17 @@ export function CollaboratorsSection({ trip, initialCollaborators, owner, canMan
                 key={c.id}
                 avatar={c.avatar_url}
                 label={c.display_name ?? c.email ?? 'Usuario'}
-                sublabel={c.display_name ? c.email ?? undefined : undefined}
+                sublabel={
+                  <>
+                    {ROLE_DESC[c.role]}
+                    {/* Email en tercera línea, tenue — solo si hay nombre real
+                        (si no, el email ya ES el label de arriba, repetirlo
+                        no aporta). Prioridad: nombre + rol claros. */}
+                    {c.display_name && c.email && (
+                      <span className="block text-[10px] text-ink-faint/70 truncate mt-0.5">{c.email}</span>
+                    )}
+                  </>
+                }
                 badge={<RoleBadge role={c.role} />}
                 action={canManage ? <RemoveBtn id={c.id} removing={removing} onRemove={handleRemove} /> : undefined}
               />
@@ -350,23 +385,39 @@ export function CollaboratorsSection({ trip, initialCollaborators, owner, canMan
         </div>
       )}
 
-      {/* ── Action buttons ────────────────────────────── */}
+      {/* ── Invitar: dos tarjetas grandes — mismos flujos de siempre
+            (mode 'email'/'qr'), solo cambia la presentación. */}
       {canManage && !mode && (
-        <div className="flex gap-2">
-          <button
-            onClick={() => setMode('email')}
-            className="flex-1 flex items-center justify-center gap-2 py-3 rounded-2xl border-2 border-dashed border-ink/[0.08] hover:border-brand-400/40 text-sm text-ink-muted hover:text-brand-400 transition-colors"
-          >
-            <Mail size={15} />
-            Por email
-          </button>
-          <button
-            onClick={() => setMode('qr')}
-            className="flex-1 flex items-center justify-center gap-2 py-3 rounded-2xl border-2 border-dashed border-ink/[0.08] hover:border-brand-400/40 text-sm text-ink-muted hover:text-brand-400 transition-colors"
-          >
-            <QrCode size={15} />
-            Por QR
-          </button>
+        <div ref={inviteBlockRef}>
+          <div className="grid grid-cols-2 gap-3">
+            <button
+              onClick={() => setMode('email')}
+              className="flex flex-col items-center gap-2 p-5 rounded-2xl border-2 border-dashed border-ink/[0.08] hover:border-brand-400/40 hover:bg-brand-50/50 dark:hover:bg-brand-400/[0.06] transition-colors text-center"
+            >
+              <div className="w-11 h-11 rounded-2xl bg-brand-400/10 flex items-center justify-center text-brand-400 flex-shrink-0">
+                <Mail size={20} />
+              </div>
+              <div>
+                <p className="text-sm font-semibold text-ink">Por email</p>
+                <p className="text-[11px] text-ink-muted mt-0.5">Enlace directo a la app</p>
+              </div>
+            </button>
+            <button
+              onClick={() => setMode('qr')}
+              className="flex flex-col items-center gap-2 p-5 rounded-2xl border-2 border-dashed border-ink/[0.08] hover:border-brand-400/40 hover:bg-brand-50/50 dark:hover:bg-brand-400/[0.06] transition-colors text-center"
+            >
+              <div className="w-11 h-11 rounded-2xl bg-brand-400/10 flex items-center justify-center text-brand-400 flex-shrink-0">
+                <QrCode size={20} />
+              </div>
+              <div>
+                <p className="text-sm font-semibold text-ink">Por QR</p>
+                <p className="text-[11px] text-ink-muted mt-0.5">Escanear en persona</p>
+              </div>
+            </button>
+          </div>
+          <p className="text-[11px] text-ink-faint text-center mt-3">
+            Las invitaciones abren la app directamente
+          </p>
         </div>
       )}
     </div>
@@ -388,6 +439,52 @@ function RemoveBtn({ id, removing, onRemove }: { id: string; removing: string | 
     >
       {removing === id ? <Loader2 size={13} className="animate-spin" /> : <Trash2 size={13} />}
     </button>
+  )
+}
+
+function Facepile({ owner, accepted, canManage, onAddClick }: {
+  owner?: { name: string | null; email: string | null; avatar_url: string | null } | null
+  accepted: Collaborator[]
+  canManage: boolean
+  onAddClick: () => void
+}) {
+  // Dueño primero, luego accepted — mismo orden y mismo N que "Sois N en
+  // este viaje" al lado. Pendientes fuera: aún no viajan con nosotros.
+  const people = [
+    { avatar: owner?.avatar_url ?? null, label: owner?.name ?? owner?.email ?? 'Tú' },
+    ...accepted.map(c => ({ avatar: c.avatar_url ?? null, label: c.display_name ?? c.email ?? 'Usuario' })),
+  ]
+  return (
+    <div className="flex items-center flex-shrink-0">
+      {people.map((p, i) => (
+        <div
+          key={i}
+          className={cn(
+            'w-10 h-10 rounded-full border-[2.5px] border-surface overflow-hidden flex-shrink-0 bg-surface-subtle',
+            i > 0 && '-ml-2.5',
+          )}
+        >
+          {p.avatar ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={p.avatar} alt="" className="w-full h-full object-cover" />
+          ) : (
+            <div className="w-full h-full bg-gradient-to-br from-brand-300 to-brand-500 flex items-center justify-center">
+              <span className="text-[12px] font-bold text-white">{initials(p.label, null)}</span>
+            </div>
+          )}
+        </div>
+      ))}
+      {canManage && (
+        <button
+          onClick={onAddClick}
+          title="Invitar a alguien"
+          aria-label="Invitar a alguien"
+          className="w-10 h-10 rounded-full -ml-2.5 flex-shrink-0 border-[2.5px] border-dashed border-ink/20 bg-surface flex items-center justify-center text-ink-faint hover:text-brand-400 hover:border-brand-400/40 transition-colors"
+        >
+          <Plus size={16} />
+        </button>
+      )}
+    </div>
   )
 }
 
