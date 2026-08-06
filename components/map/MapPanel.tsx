@@ -22,6 +22,7 @@ import { createPlacePinElement, ensurePinStyles, buildPhotoCircleHTML } from '@/
 import { TabiLoader } from '@/components/brand/TabiLoader'
 import { type PlaceReview } from '@/app/actions/placeReviews'
 import { DirectionsPanel } from './DirectionsPanel'
+import { PlacePreviewCard } from './PlacePreviewCard'
 import { PhotoSpotLayer } from './PhotoSpotLayer'
 import { PhotoSpotCard } from './PhotoSpotCard'
 import { AddPhotoSpotModal } from './AddPhotoSpotModal'
@@ -171,6 +172,77 @@ function todayHoursFrom(oh: { weekdayDescriptions?: string[] } | null | undefine
 const fmtDur = (min: number) =>
   min >= 60 ? `${Math.floor(min / 60)}h${min % 60 > 0 ? ` ${min % 60}min` : ''}` : `${min} min`
 
+/** Vista instantánea (datos ya guardados, sin red) de una parada del itinerario
+ *  como SelectedPlace — usada tanto por la ficha rica (openSavedPlace) como
+ *  por la vista previa de un toque (openPlacePreview, Feature F) para no
+ *  duplicar la construcción del objeto. */
+function buildInstantSelectedPlace(place: Place): SelectedPlace {
+  return {
+    googlePlaceId: place.google_place_id ?? `saved-${place.id}`,
+    name:          place.title,
+    address:       place.address ?? '',
+    lat:           place.lat ?? 0,
+    lng:           place.lng ?? 0,
+    types:         [],
+    category:      place.category,
+    photoUrl:      place.photo_url,
+    photoUrls:     place.photo_url ? [place.photo_url] : [],
+    rating:        null,
+    ratingCount:   null,
+    description:   place.notes,
+    phone:         null,
+    website:       null,
+    googleMapsUrl: null,
+    todayHours:    null,
+    saved:         true,
+    savedPlaceId:  place.id,
+    starred:       place.starred,
+    durationMin:    place.duration_min,
+    durationSource: place.duration_source,
+  }
+}
+
+/** Enriquecimiento desde Google Places (rating, horario, galería…) — cache de
+ *  dispositivo primero (PLACE_DETAILS_NS), si no hay hit hace fetchFields.
+ *  Compartido entre la ficha rica y la vista previa (Feature F) para que
+ *  ambas paguen la MISMA llamada/caché, nunca dos peticiones para el mismo
+ *  google_place_id. null si no hay id, no hay librería de Maps, o falla. */
+async function fetchPlaceEnrichment(
+  placesLib: google.maps.PlacesLibrary | null,
+  googlePlaceId: string | null | undefined,
+): Promise<PlaceEnrichment | null> {
+  if (!googlePlaceId || !placesLib) return null
+  const cached = cacheGet<PlaceEnrichment>(PLACE_DETAILS_NS, googlePlaceId)
+  if (cached) return cached
+  try {
+    const g = new placesLib.Place({ id: googlePlaceId })
+    await g.fetchFields({
+      fields: [
+        'photos', 'rating', 'userRatingCount', 'regularOpeningHours',
+        'editorialSummary', 'internationalPhoneNumber', 'websiteURI', 'googleMapsURI',
+      ],
+    })
+    const gallery = (g.photos ?? [])
+      .slice(0, 8)
+      .map(ph => ph.getURI({ maxWidth: 800, maxHeight: 600 }))
+      .filter((u): u is string => !!u)
+    const enrich: PlaceEnrichment = {
+      photoUrls:     gallery,
+      rating:        g.rating ?? null,
+      ratingCount:   g.userRatingCount ?? null,
+      description:   g.editorialSummary ?? null,
+      phone:         g.internationalPhoneNumber ?? null,
+      website:       g.websiteURI ?? null,
+      googleMapsUrl: g.googleMapsURI ?? null,
+      todayHours:    todayHoursFrom(g.regularOpeningHours),
+    }
+    if (gallery.length || enrich.rating != null) cacheSet(PLACE_DETAILS_NS, googlePlaceId, enrich, PLACE_DETAILS_TTL)
+    return enrich
+  } catch {
+    return null
+  }
+}
+
 function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focusRequest, segmentModes, onDurationsComputed, onTransitStepsComputed, wishlistPlaces, onWishlistAdd, onPlacePanelOpenChange, onSearchOpenChange, onItinerarySelect, closedPlaceIds, permanentlyClosedIds, onPlacePatched, canEdit = true }: Props) {
   const [selected, setSelected]           = useState<SelectedPlace | null>(null)
   // Fuente de verdad para estancia/⭐ de una parada GUARDADA: SIEMPRE los datos
@@ -182,6 +254,21 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
   const liveStarred = livePlace ? livePlace.starred : (selected?.starred ?? false)
   const liveDurationMin = livePlace ? livePlace.duration_min : (selected?.durationMin ?? null)
   const liveDurationSource = livePlace ? livePlace.duration_source : (selected?.durationSource ?? null)
+
+  // Vista previa de un toque (Ronda M, Feature F) — móvil: primer toque en un
+  // marcador de parada guardada abre esto en vez de la ficha rica (`selected`
+  // más arriba). Ref espejo para leerla desde handlePlaceClick/handleMapClick
+  // sin meter `previewPlace` en las deps de esos callbacks (mismo motivo que
+  // onDurationsRef en DayRouteLayer: identidad estable hacia el árbol del mapa).
+  const [previewPlace, setPreviewPlace] = useState<SelectedPlace | null>(null)
+  const previewPlaceRef = useRef(previewPlace)
+  useEffect(() => { previewPlaceRef.current = previewPlace }, [previewPlace])
+  const livePreviewPlace  = previewPlace?.savedPlaceId ? places.find(p => p.id === previewPlace.savedPlaceId) : undefined
+  const previewDurationMin = livePreviewPlace ? livePreviewPlace.duration_min : (previewPlace?.durationMin ?? null)
+  const previewDwellMin = previewPlace
+    ? effectiveDwellMin({ title: previewPlace.name, category: previewPlace.category, duration_min: previewDurationMin })
+    : 0
+
   const [galleryIdx, setGalleryIdx]       = useState(0)
   // Auto-reparar la foto de portada si está rota (photo name de Google
   // caducado) — un intento por sesión (mismo guard que usePhotoRetry, para
@@ -430,82 +517,61 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
     // este panBy también nudgeara, el pin quedaría con doble desplazamiento
     // (y se va fuera de pantalla). Una sola fuente de verdad para el nudge.
     if (map && place.lat != null && place.lng != null) map.panTo({ lat: place.lat, lng: place.lng })
-    setSelected({
-      googlePlaceId: place.google_place_id ?? `saved-${place.id}`,
-      name:          place.title,
-      address:       place.address ?? '',
-      lat:           place.lat ?? 0,
-      lng:           place.lng ?? 0,
-      types:         [],
-      category:      place.category,
-      photoUrl:      place.photo_url,
-      photoUrls:     place.photo_url ? [place.photo_url] : [],
-      rating:        null,
-      ratingCount:   null,
-      description:   place.notes,
-      phone:         null,
-      website:       null,
-      googleMapsUrl: null,
-      todayHours:    null,
-      saved:         true,
-      savedPlaceId:  place.id,
-      starred:       place.starred,
-      durationMin:    place.duration_min,
-      durationSource: place.duration_source,
-    })
-    if (!place.google_place_id || !placesLib) return
-
-    const applyEnrichment = (e: PlaceEnrichment) =>
-      setSelected(prev => (prev && prev.savedPlaceId === place.id) ? {
-        ...prev,
-        photoUrls:     e.photoUrls.length ? e.photoUrls : prev.photoUrls,
-        photoUrl:      e.photoUrls[0] ?? prev.photoUrl,
-        rating:        e.rating ?? prev.rating,
-        ratingCount:   e.ratingCount ?? prev.ratingCount,
-        description:   e.description ?? prev.description,
-        phone:         e.phone,
-        website:       e.website,
-        googleMapsUrl: e.googleMapsUrl,
-        todayHours:    e.todayHours,
-      } : prev)
-
-    // Device cache hit → no Place Details / Photos call at all.
-    const cached = cacheGet<PlaceEnrichment>(PLACE_DETAILS_NS, place.google_place_id)
-    if (cached) { applyEnrichment(cached); return }
-
-    try {
-      const g = new placesLib.Place({ id: place.google_place_id })
-      await g.fetchFields({
-        fields: [
-          'photos', 'rating', 'userRatingCount', 'regularOpeningHours',
-          'editorialSummary', 'internationalPhoneNumber', 'websiteURI', 'googleMapsURI',
-        ],
-      })
-      const gallery = (g.photos ?? [])
-        .slice(0, 8)
-        .map(ph => ph.getURI({ maxWidth: 800, maxHeight: 600 }))
-        .filter((u): u is string => !!u)
-      const enrich: PlaceEnrichment = {
-        photoUrls:     gallery,
-        rating:        g.rating ?? null,
-        ratingCount:   g.userRatingCount ?? null,
-        description:   g.editorialSummary ?? null,
-        phone:         g.internationalPhoneNumber ?? null,
-        website:       g.websiteURI ?? null,
-        googleMapsUrl: g.googleMapsURI ?? null,
-        todayHours:    todayHoursFrom(g.regularOpeningHours),
-      }
-      if (gallery.length || enrich.rating != null)
-        cacheSet(PLACE_DETAILS_NS, place.google_place_id, enrich, PLACE_DETAILS_TTL)
-      applyEnrichment(enrich)
-    } catch {
-      /* keep the instant view if enrichment fails */
-    }
+    setSelected(buildInstantSelectedPlace(place))
+    const enrich = await fetchPlaceEnrichment(placesLib, place.google_place_id)
+    if (!enrich) return
+    setSelected(prev => (prev && prev.savedPlaceId === place.id) ? {
+      ...prev,
+      photoUrls:     enrich.photoUrls.length ? enrich.photoUrls : prev.photoUrls,
+      photoUrl:      enrich.photoUrls[0] ?? prev.photoUrl,
+      rating:        enrich.rating ?? prev.rating,
+      ratingCount:   enrich.ratingCount ?? prev.ratingCount,
+      description:   enrich.description ?? prev.description,
+      phone:         enrich.phone,
+      website:       enrich.website,
+      googleMapsUrl: enrich.googleMapsUrl,
+      todayHours:    enrich.todayHours,
+    } : prev)
   }, [map, placesLib, onItinerarySelect])
 
+  // Vista previa de un toque (Feature F) — mismo arranque instantáneo +
+  // enriquecimiento que openSavedPlace, pero escribe en `previewPlace` en vez
+  // de `selected`: nunca abre la ficha rica por su cuenta.
+  const openPlacePreview = useCallback(async (place: Place) => {
+    setSelectedItineraryId(place.id)
+    onItinerarySelect?.(place.id)
+    if (map && place.lat != null && place.lng != null) map.panTo({ lat: place.lat, lng: place.lng })
+    setPreviewPlace(buildInstantSelectedPlace(place))
+    const enrich = await fetchPlaceEnrichment(placesLib, place.google_place_id)
+    if (!enrich) return
+    setPreviewPlace(prev => (prev && prev.savedPlaceId === place.id) ? {
+      ...prev,
+      rating:      enrich.rating ?? prev.rating,
+      ratingCount: enrich.ratingCount ?? prev.ratingCount,
+      todayHours:  enrich.todayHours,
+    } : prev)
+  }, [map, placesLib, onItinerarySelect])
+
+  const closePlacePreview = useCallback(() => setPreviewPlace(null), [])
+
+  // Móvil: primer toque en un marcador de parada guardada → vista previa;
+  // "Ficha" (más abajo) o un SEGUNDO toque en ESE MISMO marcador → ficha rica
+  // completa. Tocar un marcador DISTINTO (con la previa o la ficha rica ya
+  // abiertas) reemplaza el contenido por el de la nueva parada — nunca
+  // apila. Desktop no cambia: abre la ficha rica directo, como siempre.
   const handlePlaceClick = useCallback((p: Place) => {
+    if (isMobileViewport()) {
+      if (previewPlaceRef.current?.savedPlaceId === p.id) {
+        setPreviewPlace(null)
+        void openSavedPlace(p)
+      } else {
+        setSelected(null)
+        void openPlacePreview(p)
+      }
+      return
+    }
     void openSavedPlace(p)
-  }, [openSavedPlace])
+  }, [openPlacePreview, openSavedPlace])
 
   // Fit map to all existing places on first load
   useEffect(() => {
@@ -574,6 +640,9 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
 
 
   const handleMapClick = useCallback(async (event: MapMouseEvent) => {
+    // Vista previa (Feature F): tocar fuera del marcador/tarjeta la descarta
+    // — cualquier toque en el mapa base cuenta, sea un POI o fondo vacío.
+    if (previewPlaceRef.current) setPreviewPlace(null)
     const placeId = event.detail.placeId
     if (!placeId || !placesLib) return
     event.stop()
@@ -921,6 +990,23 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
         userLocation={userLocation}
         onClose={handleDirectionsClose}
         onRouteComputed={handleRouteComputed}
+      />
+
+      {/* ── Vista previa de un toque (móvil, Feature F) ──────────────────
+            z-30: por encima del day sheet colapsado y de la ficha rica
+            (ambos z-20), por debajo del portal de DirectionsPanel (z-[70]) —
+            nunca se solapan porque abrir direcciones cierra la previa. */}
+      <PlacePreviewCard
+        place={previewPlace}
+        dwellMin={previewDwellMin}
+        closed={!!(previewPlace?.savedPlaceId && closedPlaceIds?.has(previewPlace.savedPlaceId))}
+        permanentlyClosed={!!(previewPlace?.savedPlaceId && permanentlyClosedIds?.has(previewPlace.savedPlaceId))}
+        onDismiss={closePlacePreview}
+        onOpenFicha={() => {
+          const raw = previewPlace?.savedPlaceId ? places.find(p => p.id === previewPlace.savedPlaceId) : undefined
+          setPreviewPlace(null)
+          if (raw) void openSavedPlace(raw)
+        }}
       />
 
       {/* ── Floating action cluster (bottom-right) ───────────────────────
