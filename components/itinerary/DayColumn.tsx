@@ -114,6 +114,12 @@ export function DayColumn({
   const gmapsUrl       = gmapsDayUrl(places)
   const closedCount    = closedPlaceIds ? places.filter(p => closedPlaceIds.has(p.id)).length : 0
   const permClosedCount = permanentlyClosedIds ? places.filter(p => permanentlyClosedIds.has(p.id)).length : 0
+  // Portada del día (Ronda M, Feature G) — foto del lugar ⭐ si existe; si no,
+  // la primera parada con foto; si ninguna, degradado del color DEL DÍA (mismo
+  // DAY_COLORS que los marcadores del mapa — nunca de categoría).
+  const bannerPhoto = places.find(p => p.starred && p.photo_url)?.photo_url
+    ?? places.find(p => p.photo_url)?.photo_url
+    ?? null
   // ── Cronograma EN VIVO: si el día es HOY, ancla las horas en la hora actual
   //    desde la primera parada sin visitar y recalcula al marcar visitado. ──
   const isToday = useMemo(() => {
@@ -264,6 +270,56 @@ export function DayColumn({
         }}
         className="w-full text-left group cursor-pointer select-none"
       >
+        {/* ── Portada (Feature G) ─────────────────────────
+              Foto (⭐ del día > primera con foto > degradado del color del
+              día). Aspect más generoso con el día expandido ("activo" en
+              pantalla); más fino colapsado — sigue de preview sin ocupar
+              tanto espacio en la lista. */}
+        <div className="relative w-full overflow-hidden" style={{ aspectRatio: collapsed ? '16/5' : '16/7' }}>
+          {bannerPhoto ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={bannerPhoto} alt="" className="absolute inset-0 h-full w-full object-cover" />
+          ) : (
+            <div className="absolute inset-0" style={{ background: `linear-gradient(135deg, ${dayColor}, ${dayColor}99)` }} />
+          )}
+          <div className="absolute inset-0 bg-gradient-to-t from-ink/70 via-ink/25 to-transparent" />
+          <div className="relative flex h-full flex-col justify-between p-3">
+            {/* Solo la INICIAL en mayúscula (no CSS capitalize: "4 de
+                noviembre" tiene preposición, y el título es texto libre del
+                usuario — un capitalize por palabra escribía "4 De Noviembre"
+                y "Shibuya Y Harajuku"). */}
+            {day.date && (
+              <p className="text-[11px] font-medium text-white/80">{dateLabel.charAt(0).toUpperCase() + dateLabel.slice(1)}</p>
+            )}
+            <p className="truncate font-display text-[19px] font-bold leading-tight text-white">
+              Día {day.day_number}{day.title ? ` · ${day.title}` : ''}
+            </p>
+          </div>
+        </div>
+
+        {/* ── Chips de resumen (Feature G) — mismo computeDaySummary que ya
+              usaba esta cabecera; se quitaron del texto plano de abajo para
+              no repetir el mismo dato dos veces en pantalla. */}
+        {places.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5 px-4 pt-2.5">
+            <span className="inline-flex items-center gap-1 rounded-full bg-surface-subtle px-2 py-1 text-[11px] font-medium text-ink-muted">
+              {places.length} {places.length === 1 ? 'lugar' : 'lugares'}
+            </span>
+            {places.length >= 2 && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-surface-subtle px-2 py-1 text-[11px] font-medium text-ink-muted">
+                <Footprints size={11} />
+                {daySummary.trekIsEstimate ? '~' : ''}{fmtDur(daySummary.totalTrekMin)} a pie
+              </span>
+            )}
+            {daySummary.endMin != null && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-surface-subtle px-2 py-1 text-[11px] font-medium text-ink-muted">
+                <Clock size={11} />
+                Fin {daySummary.endIsEstimate ? '~' : ''}{fmtHM(daySummary.endMin)}
+              </span>
+            )}
+          </div>
+        )}
+
         <div className="flex items-center gap-3 px-4 py-3">
           {/* Color dot (aligned to rail at 19px) */}
           <div className="flex-shrink-0 w-10 flex items-center justify-center">
@@ -273,43 +329,14 @@ export function DayColumn({
             />
           </div>
 
-          {/* Title + meta */}
+          {/* Meta — el día/fecha/título ya se muestran en la portada de arriba */}
           <div className="flex-1 min-w-0">
-            <p className="font-display text-[15px] font-semibold text-ink capitalize leading-tight">
-              Día {day.day_number}
-              {day.date && (
-                <span className="font-normal text-ink-faint ml-1.5">· {dateLabel}</span>
-              )}
-            </p>
-            <div className="flex items-center gap-1.5 mt-1 flex-wrap">
-              <span className="text-[11px] text-ink-faint">
-                {places.length} {places.length === 1 ? 'parada' : 'paradas'}
-              </span>
-              {places.length >= 2 && (
-                <>
-                  <span className="text-ink-faint/30">·</span>
-                  <span className="inline-flex items-center gap-1 text-[11px] text-ink-faint">
-                    <Footprints size={11} />
-                    {daySummary.trekIsEstimate ? '~' : ''}{fmtDur(daySummary.totalTrekMin)}
-                  </span>
-                </>
-              )}
+            <div className="flex items-center gap-1.5 flex-wrap">
               {places.length > 0 && (
-                <>
-                  <span className="text-ink-faint/30">·</span>
-                  <span className="inline-flex items-center gap-1 text-[11px] text-ink-faint">
-                    <Clock size={11} />
-                    {daySummary.dwellIsEstimate ? '~' : ''}{fmtDur(daySummary.totalDwellMin)}
-                  </span>
-                </>
-              )}
-              {daySummary.endMin != null && (
-                <>
-                  <span className="text-ink-faint/30">·</span>
-                  <span className="text-[11px] text-ink-faint">
-                    termina {daySummary.endIsEstimate ? '~' : ''}{fmtHM(daySummary.endMin)}
-                  </span>
-                </>
+                <span className="inline-flex items-center gap-1 text-[11px] text-ink-faint">
+                  <Clock size={11} />
+                  {daySummary.dwellIsEstimate ? '~' : ''}{fmtDur(daySummary.totalDwellMin)}
+                </span>
               )}
               {hasCost && (
                 <>
