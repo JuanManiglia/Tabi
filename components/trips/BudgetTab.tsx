@@ -29,6 +29,21 @@ interface Props {
 const fmt = (n: number) =>
   new Intl.NumberFormat('es-ES', { minimumFractionDigits: 0, maximumFractionDigits: 0 }).format(n)
 
+/** Días que quedan de viaje para repartir lo disponible — viaje futuro: su
+ *  duración completa; en curso: de hoy al fin inclusive; pasado: null (no
+ *  tiene sentido un "€/día restante" para un viaje que ya terminó). */
+function daysRemainingInTrip(trip: TripWithStatus): number | null {
+  if (trip.status === 'past' || !trip.start_date || !trip.end_date) return null
+  const end = new Date(trip.end_date + 'T00:00:00')
+  if (trip.status === 'planning') {
+    const start = new Date(trip.start_date + 'T00:00:00')
+    return Math.round((end.getTime() - start.getTime()) / 86400000) + 1
+  }
+  const today = new Date()
+  today.setHours(0, 0, 0, 0)
+  return Math.max(1, Math.round((end.getTime() - today.getTime()) / 86400000) + 1)
+}
+
 // Standard VAT rates for tax-free tourist shopping (refundable at departure)
 const TAX_FREE_RATES: Record<string, { rate: number; name: string }> = {
   'Spain':            { rate: 0.21, name: 'España' },
@@ -102,8 +117,23 @@ export function BudgetTab({ trip, itinerary, items, stays, flights, onCurrencyCh
 
   const hasBudget  = budget != null && budget > 0
   const remaining  = hasBudget ? budget - spent : null
-  const pct        = hasBudget ? Math.min(spent / budget, 1) : 0
   const isOver     = hasBudget && spent > budget
+
+  // Anillo (Feature C) — % real sin capar (isOver puede pasar de 100, el
+  // relleno visual sí se capa a 360° pero el número del centro no miente).
+  // Coral hasta el 80%; 80-100% ámbar de aviso; superado el 100%, rojo.
+  const pctRaw     = hasBudget ? (spent / budget) * 100 : 0
+  const pctDisplay = Math.round(pctRaw)
+  const ringFillPct = Math.min(pctRaw, 100)
+  const ringColor  = pctRaw > 100 ? '#ef4444' : pctRaw >= 80 ? '#f59e0b' : '#ff6b6b'
+
+  // €/día restante — mismo `remaining` de arriba, ya conmutado por el toggle;
+  // sin sentido si ya no queda nada disponible o el viaje no tiene días que
+  // repartir por delante (pasado, o sin fechas).
+  const daysLeft = daysRemainingInTrip(trip)
+  const perDayRemaining = remaining != null && remaining > 0 && daysLeft != null && daysLeft > 0
+    ? remaining / daysLeft
+    : null
 
   // By category — buckets Hospedaje/Transporte ya fusionados con stays/
   // flights/bookings dentro de computeBudgetTotals. Coherente con la vista activa.
@@ -239,38 +269,64 @@ export function BudgetTab({ trip, itinerary, items, stays, flights, onCurrencyCh
               </button>
             </div>
           </div>
+        ) : hasBudget ? (
+          <>
+            <div className="flex items-center gap-4">
+              {/* Anillo de progreso — conic-gradient CSS puro, sin librerías.
+                  El relleno se capa a 360° (no hay forma de dibujar más de un
+                  círculo entero), pero el color escala a ámbar/rojo y el
+                  número del centro muestra el % REAL sin capar. */}
+              <div
+                className="relative w-20 h-20 flex-shrink-0 rounded-full"
+                style={{ background: `conic-gradient(${ringColor} ${ringFillPct}%, rgb(var(--surface-subtle)) ${ringFillPct}% 100%)` }}
+              >
+                <div className="absolute inset-[7px] rounded-full bg-surface flex items-center justify-center">
+                  <p className="font-display text-lg font-bold tabular-nums" style={{ color: ringColor }}>
+                    {pctDisplay}%
+                  </p>
+                </div>
+              </div>
+
+              <div className="min-w-0 flex-1">
+                <p className="text-xs text-ink-faint">Llevo gastado</p>
+                <p className="text-xl font-bold text-ink font-display tabular-nums leading-tight">
+                  {symbol} {fmt(spent)}{' '}
+                  <span className="text-sm font-normal text-ink-muted">de {symbol} {fmt(budget)}</span>
+                </p>
+                <p className="text-xs mt-0.5 tabular-nums">
+                  {isOver ? (
+                    <span className="text-red-500 font-medium">{symbol} {fmt(Math.abs(remaining!))} sobre el presupuesto</span>
+                  ) : (
+                    <span className="text-ink-faint">
+                      {symbol} {fmt(remaining!)} disponibles
+                      {perDayRemaining != null && <> · {symbol} {fmt(perDayRemaining)}/día restante</>}
+                    </span>
+                  )}
+                </p>
+                {/* Dato secundario claro: el presupuesto es personal (spent
+                    arriba ya es "mi gasto" por defecto), pero el coste íntegro
+                    del grupo siempre queda a la vista para no esconder la foto
+                    completa. */}
+                {groupTotal > 0 && (
+                  <p className="text-[11px] text-ink-faint mt-1">
+                    {secondaryLabel}: {symbol} {fmt(spentSecondary)}
+                  </p>
+                )}
+              </div>
+            </div>
+          </>
         ) : (
           <>
+            {/* Sin presupuesto definido — nada de anillo (no hay contra qué
+                medir el %), mismo estado que ya existía. */}
             <div className="flex items-end justify-between">
               <div>
                 <p className="text-2xl font-bold text-ink font-display">
                   {symbol} {fmt(spent)}
                 </p>
-                <p className="text-xs text-ink-faint mt-0.5">
-                  {hasBudget
-                    ? isOver
-                      ? <span className="text-red-500">{symbol} {fmt(Math.abs(remaining!))} sobre el presupuesto</span>
-                      : `${symbol} ${fmt(remaining!)} disponibles`
-                    : 'gastado hasta ahora'}
-                </p>
+                <p className="text-xs text-ink-faint mt-0.5">gastado hasta ahora</p>
               </div>
-              {hasBudget && (
-                <p className="text-sm text-ink-muted">de {symbol} {fmt(budget)}</p>
-              )}
             </div>
-
-            {hasBudget && (
-              <div className="h-2 bg-surface-subtle rounded-full overflow-hidden">
-                <div
-                  className={cn('h-full rounded-full transition-all duration-500', isOver ? 'bg-red-400' : 'bg-brand-400')}
-                  style={{ width: `${pct * 100}%` }}
-                />
-              </div>
-            )}
-
-            {/* Dato secundario claro: el presupuesto es personal (spent arriba
-                ya es "mi gasto" por defecto), pero el coste íntegro del grupo
-                siempre queda a la vista para no esconder la foto completa. */}
             {groupTotal > 0 && (
               <p className="text-[11px] text-ink-faint">
                 {secondaryLabel}: {symbol} {fmt(spentSecondary)}
@@ -300,7 +356,7 @@ export function BudgetTab({ trip, itinerary, items, stays, flights, onCurrencyCh
       {/* ── Category breakdown ──────────────────────────────────────────── */}
       {sortedCats.length > 0 && (
         <div className="bg-surface rounded-2xl border border-ink/[0.06] shadow-card p-5 space-y-4">
-          <p className="text-sm font-semibold text-ink">Por categoría</p>
+          <p className="text-xs font-semibold text-ink-faint uppercase tracking-widest">Por categoría</p>
           <div className="space-y-3">
             {sortedCats.map(([cat, amount]) => {
               const config  = CATEGORY_CONFIG[cat as keyof typeof CATEGORY_CONFIG]
