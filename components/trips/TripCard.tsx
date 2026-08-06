@@ -35,7 +35,7 @@ export function TripCard({ trip, priority }: TripCardProps) {
     : null
 
   const duration  = trip.start_date && trip.end_date ? getDuration(trip.start_date, trip.end_date) : null
-  const daysUntil = trip.start_date && trip.status !== 'past' ? getDaysUntil(trip.start_date) : null
+  const daysUntil = trip.start_date && trip.status === 'planning' ? getDaysUntil(trip.start_date) : null
   const countdownLabel =
     daysUntil === null ? null
     : daysUntil <= 0   ? 'Hoy'
