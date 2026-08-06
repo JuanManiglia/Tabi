@@ -5,7 +5,7 @@ import { MapPin, Calendar, Users } from 'lucide-react'
 import { type TripWithStatus } from '@/lib/trips/queries'
 import { cn } from '@/lib/utils'
 
-const STATUS_LABELS = { planning: 'Planificando', active: 'En curso', past: 'Pasado' }
+export const STATUS_LABELS = { planning: 'Planificando', active: 'En curso', past: 'Pasado' }
 
 const STATUS_STYLES = {
   planning: 'bg-sky-500/90 text-white',

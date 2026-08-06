@@ -46,10 +46,8 @@ export function DashboardHeader({ trips, userName }: Props) {
     >
       <motion.div variants={fadeUp} transition={{ duration: 0.4, ease: [0.23, 1, 0.32, 1] }} className="flex items-start justify-between gap-4">
         <div>
-          <p className="text-[13px] font-medium text-ink-faint mb-0.5">
-            {greeting}{firstName ? `, ${firstName}` : ''}
-          </p>
-          <h1 className="font-display text-2xl text-ink font-bold leading-tight">Mis viajes</h1>
+          <p className="text-[13px] font-medium text-ink-muted mb-0.5">{greeting},</p>
+          <h1 className="font-display text-2xl text-ink font-bold leading-tight">{firstName ?? 'Mis viajes'}</h1>
         </div>
         <div className="mt-0.5">
           <ImportButton />
