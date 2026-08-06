@@ -2,17 +2,28 @@
 import { useState, useEffect } from 'react'
 import { createPortal } from 'react-dom'
 import { AnimatePresence, motion } from 'framer-motion'
-import { Heart, Plus, X, Trash2, CalendarDays, ChevronDown, Loader2, MessageCircle, ThumbsDown, ThumbsUp } from 'lucide-react'
+import { Heart, Plus, X, Trash2, Loader2, MessageCircle, ThumbsDown, ThumbsUp } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/Button'
 import { type Place, type PlaceCategory, type DayWithPlaces } from '@/lib/trips/places'
 import { addToWishlist, assignWishlistToDay, deleteWishlistPlace } from '@/app/actions/wishlist'
 import { getTripSocial, setPlaceVote, type VoteSummary } from '@/app/actions/social'
+import { effectiveDwellMin } from '@/lib/trips/schedule'
 import { track } from '@/lib/analytics'
 import { tapLight } from '@/lib/haptics'
 import { PlaceCommentsSheet } from './PlaceCommentsSheet'
 import { CATEGORY_CONFIG, CATEGORIES } from '@/components/itinerary/categoryConfig'
+
+// Nota (Feature H): la nota social "X añadió N lugares" que pedía el mockup
+// se omite a propósito — places NO tiene columna de autor (created_by/
+// added_by), solo trip_id/trip_day_id/... (ver supabase/migrations/004_places.sql
+// y ninguna migración posterior se la añade). Prohibido inventar una migración
+// para esto; si en el futuro se añade esa columna, aquí es donde iría.
+
+/** Mismo estilo que fmtDur en DayColumn/SegmentConnector/TodaySection/MapPanel. */
+const fmtDur = (min: number) =>
+  min >= 60 ? `${Math.floor(min / 60)}h${min % 60 > 0 ? ` ${min % 60}min` : ''}` : `${min} min`
 
 interface Props {
   tripId: string
@@ -110,6 +121,15 @@ export function WishlistSection({ tripId, initialWishlist, itinerary, onAssigned
 
   return (
     <div className="max-w-xl space-y-3">
+      {wishlist.length > 0 && (
+        <div className="flex items-center gap-2">
+          <h2 className="font-display text-display-xs font-bold text-ink">Lista de deseos</h2>
+          <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-brand-400/10 text-brand-500 text-xs font-semibold">
+            {wishlist.length} {wishlist.length === 1 ? 'lugar' : 'lugares'}
+          </span>
+        </div>
+      )}
+
       {wishlist.length === 0 ? (
         <div className="flex flex-col items-center text-center py-12">
           <div className="w-14 h-14 rounded-2xl bg-surface-subtle flex items-center justify-center mb-4">
@@ -121,20 +141,22 @@ export function WishlistSection({ tripId, initialWishlist, itinerary, onAssigned
           </p>
         </div>
       ) : (
-        sortedWishlist.map(place => (
-          <WishCard
-            key={place.id}
-            place={place}
-            itinerary={itinerary}
-            onAssign={dayId => handleAssign(place, dayId)}
-            onDelete={() => handleDelete(place.id)}
-            vote={socialOn ? (votes[place.id] ?? { up: 0, down: 0, mine: 0 }) : null}
-            commentCount={commentCounts[place.id] ?? 0}
-            onVote={dir => handleVote(place.id, dir)}
-            onOpenComments={() => setCommentsFor(place)}
-            canEdit={canEdit}
-          />
-        ))
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+          {sortedWishlist.map(place => (
+            <WishCard
+              key={place.id}
+              place={place}
+              itinerary={itinerary}
+              onAssign={dayId => handleAssign(place, dayId)}
+              onDelete={() => handleDelete(place.id)}
+              vote={socialOn ? (votes[place.id] ?? { up: 0, down: 0, mine: 0 }) : null}
+              commentCount={commentCounts[place.id] ?? 0}
+              onVote={dir => handleVote(place.id, dir)}
+              onOpenComments={() => setCommentsFor(place)}
+              canEdit={canEdit}
+            />
+          ))}
+        </div>
       )}
 
       <button
@@ -185,6 +207,16 @@ function WishCard({ place, itinerary, onAssign, onDelete, vote, commentCount, on
   const cfg  = CATEGORY_CONFIG[place.category] ?? CATEGORY_CONFIG.custom
   const Icon = cfg.icon
 
+  // Ciudad (primer tramo de la dirección — mismo criterio que PlaceItem/
+  // MobileMapDaySheet/TodaySection, ver address.split(',')[0]) + estancia SOLO
+  // si hay un dato real (manual o imputado por IA); sin duration_min no se
+  // inventa un default de categoría solo para rellenar la línea.
+  const city = place.address?.split(',')[0]?.trim() || null
+  const dwellMin = place.duration_min != null
+    ? effectiveDwellMin({ title: place.title, category: place.category, duration_min: place.duration_min })
+    : null
+  const subtitle = [city, dwellMin != null ? `~${fmtDur(dwellMin)}` : null].filter(Boolean).join(' · ')
+
   const handleAssign = async (dayId: string) => {
     setAssigning(true)
     setDayPicker(false)
@@ -193,43 +225,48 @@ function WishCard({ place, itinerary, onAssign, onDelete, vote, commentCount, on
   }
 
   return (
-    <div className="bg-surface rounded-2xl border border-ink/[0.06] shadow-card overflow-hidden group">
-      <div className="flex items-start gap-3 p-4">
-        <div className={cn('w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0 mt-0.5', cfg.bg)}>
-          <Icon size={16} className={cfg.text} />
-        </div>
-        <div className="flex-1 min-w-0">
-          <p className="font-semibold text-sm text-ink leading-tight truncate">{place.title}</p>
-          {place.address && <p className="text-xs text-ink-faint mt-0.5 truncate">{place.address}</p>}
-          {place.notes && <p className="text-xs text-ink-muted mt-1 line-clamp-2 leading-relaxed">{place.notes}</p>}
-        </div>
+    <div className="bg-surface rounded-2xl border border-ink/[0.06] shadow-card overflow-hidden group flex flex-col">
+      {/* Foto 4:3 a sangre — fallback: degradado suave con el icono de la
+          categoría (mismo criterio de prioridad que la vista previa de F:
+          photo_url si existe, si no un tratamiento por categoría). */}
+      <div
+        className="relative aspect-[4/3] w-full overflow-hidden flex-shrink-0"
+        style={!place.photo_url ? { background: `linear-gradient(135deg, ${cfg.dot}40, ${cfg.dot}0d)` } : undefined}
+      >
+        {place.photo_url ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={place.photo_url} alt="" className="absolute inset-0 h-full w-full object-cover" />
+        ) : (
+          <div className="absolute inset-0 flex items-center justify-center">
+            <Icon size={26} style={{ color: cfg.dot }} />
+          </div>
+        )}
         {canEdit && (
           <button
             onClick={onDelete}
-            className="p-1.5 rounded-lg text-ink-faint hover:text-red-500 opacity-0 group-hover:opacity-100 transition-[opacity,color] duration-150 flex-shrink-0"
+            className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-black/40 backdrop-blur-sm text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"
             aria-label="Eliminar"
           >
-            <Trash2 size={15} />
+            <Trash2 size={12} />
           </button>
         )}
       </div>
 
-      <div className="border-t border-ink/[0.06] px-4 py-2.5">
-        <div className="flex items-center justify-between gap-2">
+      <div className="p-2.5 flex-1 flex flex-col gap-1.5">
+        <div>
+          <p className="text-[13.5px] font-semibold text-ink leading-snug line-clamp-2">{place.title}</p>
+          {subtitle && <p className="text-[11px] text-ink-faint truncate mt-0.5">{subtitle}</p>}
+        </div>
+
+        <div className="mt-auto flex items-center justify-between gap-1.5 pt-1">
           {canEdit ? (
             <button
               onClick={() => setDayPicker(v => !v)}
               disabled={assigning}
-              className="flex items-center gap-1.5 text-xs text-brand-400 font-medium hover:text-brand-500 transition-colors disabled:opacity-50"
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-brand-400/10 text-brand-500 text-[11px] font-semibold hover:bg-brand-400/15 transition-colors disabled:opacity-50 flex-shrink-0"
             >
-              {assigning
-                ? <Loader2 size={12} className="animate-spin" />
-                : <CalendarDays size={12} />
-              }
-              {assigning ? 'Asignando…' : 'Añadir al itinerario'}
-              {!assigning && (
-                <ChevronDown size={11} className={cn('transition-transform', dayPicker && 'rotate-180')} />
-              )}
+              {assigning ? <Loader2 size={11} className="animate-spin" /> : <Plus size={11} />}
+              {assigning ? 'Asignando…' : 'Añadir a un día'}
             </button>
           ) : <span />}
 
@@ -240,34 +277,34 @@ function WishCard({ place, itinerary, onAssign, onDelete, vote, commentCount, on
                 onClick={() => onVote(1)}
                 title="Me apetece"
                 className={cn(
-                  'inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold transition-colors',
+                  'inline-flex items-center gap-0.5 px-1.5 py-1 rounded-lg text-[10.5px] font-semibold transition-colors',
                   vote.mine === 1
                     ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-300'
                     : 'text-ink-faint hover:text-emerald-600 hover:bg-emerald-500/10',
                 )}
               >
-                <ThumbsUp size={12} />
+                <ThumbsUp size={11} />
                 {vote.up > 0 && <span className="tabular-nums">{vote.up}</span>}
               </button>
               <button
                 onClick={() => onVote(-1)}
                 title="No me convence"
                 className={cn(
-                  'inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold transition-colors',
+                  'inline-flex items-center gap-0.5 px-1.5 py-1 rounded-lg text-[10.5px] font-semibold transition-colors',
                   vote.mine === -1
                     ? 'bg-red-500/15 text-red-500'
                     : 'text-ink-faint hover:text-red-500 hover:bg-red-500/10',
                 )}
               >
-                <ThumbsDown size={12} />
+                <ThumbsDown size={11} />
                 {vote.down > 0 && <span className="tabular-nums">{vote.down}</span>}
               </button>
               <button
                 onClick={onOpenComments}
                 title="Comentarios del grupo"
-                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold text-ink-faint hover:text-brand-400 hover:bg-brand-50 dark:hover:bg-brand-400/10 transition-colors"
+                className="inline-flex items-center gap-0.5 px-1.5 py-1 rounded-lg text-[10.5px] font-semibold text-ink-faint hover:text-brand-400 hover:bg-brand-50 dark:hover:bg-brand-400/10 transition-colors"
               >
-                <MessageCircle size={12} />
+                <MessageCircle size={11} />
                 {commentCount > 0 && <span className="tabular-nums">{commentCount}</span>}
               </button>
             </div>
@@ -283,12 +320,12 @@ function WishCard({ place, itinerary, onAssign, onDelete, vote, commentCount, on
               transition={{ duration: 0.15 }}
               className="overflow-hidden"
             >
-              <div className="flex flex-wrap gap-1.5 mt-2 pb-0.5">
+              <div className="flex flex-wrap gap-1 pt-1.5">
                 {itinerary.map(day => (
                   <button
                     key={day.id}
                     onClick={() => handleAssign(day.id)}
-                    className="text-xs px-2.5 py-1 rounded-xl bg-surface-subtle hover:bg-brand-50 text-ink-muted hover:text-brand-500 border border-ink/[0.06] hover:border-brand-400/30 transition-colors"
+                    className="text-[10.5px] px-2 py-1 rounded-lg bg-surface-subtle hover:bg-brand-50 text-ink-muted hover:text-brand-500 border border-ink/[0.06] hover:border-brand-400/30 transition-colors"
                   >
                     {day.date
                       ? new Date(day.date + 'T00:00:00').toLocaleDateString('es-ES', { day: 'numeric', month: 'short' })
