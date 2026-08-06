@@ -25,10 +25,15 @@ tags: [tabi, plan, roadmap]
 | Rondas F-H2 | Optimizar en el sheet, gastos de hospedaje/transporte/reservas con reparto, edición desde tarjeta, presupuesto personal | 2026-07-31 |
 | Ronda I | Rol lector: gating de UI en ~25 componentes + auditoría RLS + migración 034 | 2026-07-31 → 08-01 |
 | Rondas J-K | Shinkansen (sección + **modo de tramo** con velocidad real), día de cambio de hotel, "Ir al hotel", picker con scroll | 2026-08-01 → 08-03 |
+| Ronda L | Invitaciones que abren la APK (**App Links** verificados + assetlinks con huella real), viajes compartidos en "Mis viajes", perfiles visibles entre miembros (migración 035) | 2026-08-05 |
+| Ronda M | **8 mejoras móviles aprobadas una a una con mockup + captura pre-deploy**: Modo Hoy en vivo, marcadores con foto, vista previa de un toque, portada inmersiva, portadas de día, anillo de presupuesto, deseos en mosaico, personas con cara | 2026-08-06 |
 
 Método de trabajo que funcionó: **diseño con grill → specs por rondas → agente ejecutor
 supervisado** (commit+deploy+informe por ronda, verificación visual pre-deploy,
-verificación independiente en git/CI antes de reportar al fundador).
+verificación independiente en git/CI antes de reportar al fundador). Desde la Ronda M,
+además: **gate visual pre-deploy** — toda propuesta se enseña como mockup en un
+artifact, y lo implementado se enseña con capturas reales ANTES del push; nada se
+despliega sin OK explícito del fundador.
 
 ## Cola priorizada
 

@@ -183,3 +183,27 @@ como nombre.
 **Descartado:** abrir perfiles a cualquier usuario autenticado (privacidad: solo
 compañeros de viaje); resolver nombres con service-role desde el servidor (agujero de
 RLS innecesario habiendo política declarativa).
+
+### D25 · Ronda M: pulido móvil con gate visual pre-deploy (2026-08-06)
+**Decisión:** ocho mejoras de la experiencia móvil, aprobadas UNA A UNA por el fundador
+con un flujo nuevo: mockup en artifact → implementación → capturas reales de la
+verificación headless en el MISMO artifact → OK explícito → push/deploy. Las ocho:
+Modo Hoy en vivo (tarjetas Ahora/Siguiente unificadas con el motor de tiempos),
+marcadores del mapa con foto (badge numérico conserva el color por día), vista previa
+de un toque en marcadores (móvil; la ficha rica queda a un segundo toque), portada
+inmersiva del dashboard (hero a sangre + cuenta atrás + filas compactas), portadas de
+día en el itinerario (foto del ⭐ o degradado del color del día + chips del motor),
+anillo de presupuesto (coral <80% / ámbar 80-100% / rojo >100%, el sobregasto se dice),
+deseos en mosaico (foto 4/3, estancia de la caché IA, "+ Añadir a un día" solo
+editores) y personas con cara (facepile "Sois N ÷N", roles explicados, invitar como
+tarjetas).
+**Por qué:** tras Sleek (descartado por ser de pago), el fundador pidió dos reglas de
+proceso que quedan fijas: "siempre que propongas algo muéstralo" (mockup primero) y
+"quiero verlo antes del despliegue" (captura real antes del push). El gate cazó valor
+real en el camino: el texto del rol Lector estaba desactualizado, un `capitalize` de
+Tailwind rompía fechas y títulos, y un viaje activo mostraba "En curso" y "Hoy" a la vez.
+**Descartado:** Sleek.design (pago); nota social en deseos ("X añadió…" — places no
+guarda autor, habría exigido migración; aparcada); colapso sticky de las portadas de
+día (no existía sticky previo y el bloqueo de orden del scroll no se toca); km reales
+en los chips de día (el motor calcula minutos — mostrar tiempo es más honesto que
+inventar un segundo cálculo).
