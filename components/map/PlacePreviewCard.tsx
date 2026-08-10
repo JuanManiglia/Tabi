@@ -1,6 +1,6 @@
 'use client'
 import { motion, AnimatePresence } from 'framer-motion'
-import { Star, Timer, AlertTriangle } from 'lucide-react'
+import { Star, Timer, AlertTriangle, Clock, CheckCircle2 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { CATEGORY_CONFIG } from '@/components/itinerary/categoryConfig'
 import { type SelectedPlace } from './MapPanel'
@@ -28,11 +28,15 @@ interface Props {
   /** Cerrado permanentemente (permanentlyClosedIds en MapPanel) — prioridad
    *  sobre `closed` si ambos aplicaran. */
   permanentlyClosed?: boolean
+  /** Ronda N (N2) — ya marcada como visitada (localStorage `tabi:visited:*`,
+   *  resuelto por MapPanel). Solo lectura aquí: marcar/desmarcar sigue en la
+   *  ficha rica y en la tarjeta del itinerario. */
+  visited?: boolean
   onOpenFicha: () => void
   onDismiss: () => void
 }
 
-export function PlacePreviewCard({ place, dwellMin, closed, permanentlyClosed, onOpenFicha, onDismiss }: Props) {
+export function PlacePreviewCard({ place, dwellMin, closed, permanentlyClosed, visited, onOpenFicha, onDismiss }: Props) {
   const cfg = place ? CATEGORY_CONFIG[place.category] : null
   const Icon = cfg?.icon
   return (
@@ -80,6 +84,15 @@ export function PlacePreviewCard({ place, dwellMin, closed, permanentlyClosed, o
               <Timer size={11} className="flex-shrink-0" />
               Estancia ~{fmtDur(dwellMin)}
             </p>
+            {/* Horario de HOY (Ronda N, N2) — mismo dato que la ficha rica
+                (fetchPlaceEnrichment → todayHours), aquí con prefijo "Hoy" para
+                que se entienda sin abrir la ficha completa. */}
+            {place.todayHours && (
+              <p className="flex items-center gap-1 text-[11px] text-ink-muted mt-0.5">
+                <Clock size={11} className="flex-shrink-0" />
+                <span className="truncate">Hoy {place.todayHours}</span>
+              </p>
+            )}
             {permanentlyClosed ? (
               <span className="inline-flex w-fit items-center gap-1 mt-1 text-[10.5px] font-semibold px-1.5 py-0.5 rounded-full bg-red-50 dark:bg-red-500/10 text-red-600 dark:text-red-400">
                 <AlertTriangle size={10} strokeWidth={2.5} /> Cerrado permanentemente
@@ -89,6 +102,13 @@ export function PlacePreviewCard({ place, dwellMin, closed, permanentlyClosed, o
                 <AlertTriangle size={10} strokeWidth={2.5} /> Suele cerrar este día
               </span>
             ) : null}
+            {/* "Visitado" de solo lectura (Ronda N, N2) — marcar/desmarcar sigue
+                viviendo en la ficha rica y en la tarjeta del itinerario. */}
+            {visited && (
+              <span className="inline-flex w-fit items-center gap-1 mt-1 text-[10.5px] font-semibold px-1.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-300">
+                <CheckCircle2 size={10} strokeWidth={2.5} /> Visitado
+              </span>
+            )}
           </div>
 
           {/* Ficha */}

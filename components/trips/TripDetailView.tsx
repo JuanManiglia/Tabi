@@ -1028,6 +1028,10 @@ function MobileMapSection({ trip, itinerary, items, wishlistPlaces, onWishlistAd
   // Y también mientras el overlay de búsqueda está abierto — menos chrome
   // flotante que relayoutear durante el resize del teclado nativo.
   const [searchOpen, setSearchOpen] = useState(false)
+  // Ronda N (N2) — la previa (PlacePreviewCard, un toque en un marcador) no
+  // desmonta el sheet como la ficha rica, solo lo colapsa (forceCollapsed) para
+  // que no choquen visualmente; el usuario puede volver a abrirlo a mano.
+  const [previewOpen, setPreviewOpen] = useState(false)
 
   return (
     <div className="md:hidden fixed inset-0 z-10 top-0">
@@ -1043,6 +1047,7 @@ function MobileMapSection({ trip, itinerary, items, wishlistPlaces, onWishlistAd
         wishlistPlaces={wishlistPlaces}
         onWishlistAdd={onWishlistAdd}
         onPlacePanelOpenChange={setPlaceCardOpen}
+        onPreviewOpenChange={setPreviewOpen}
         onSearchOpenChange={setSearchOpen}
         closedPlaceIds={closedPlaceIds}
         permanentlyClosedIds={permanentlyClosedIds}
@@ -1065,6 +1070,7 @@ function MobileMapSection({ trip, itinerary, items, wishlistPlaces, onWishlistAd
           onUndoOptimize={onUndoOptimize}
           undoByDay={undoByDay}
           canEdit={canEdit}
+          forceCollapsed={previewOpen}
         />
       )}
     </div>

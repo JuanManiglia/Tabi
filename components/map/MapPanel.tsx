@@ -28,7 +28,7 @@ import { PhotoSpotCard } from './PhotoSpotCard'
 import { AddPhotoSpotModal } from './AddPhotoSpotModal'
 import { NearbyFoodSheet } from './NearbyFoodSheet'
 import { SearchOverlay, DesktopSearchBar } from './SearchOverlay'
-import { PEEK_RATIO } from './MobileMapDaySheet'
+import { MEDIO_RATIO } from './MobileMapDaySheet'
 import { type PhotoSpot } from '@/app/actions/photoSpots'
 
 const API_KEY = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY!
@@ -108,6 +108,10 @@ interface Props {
   /** Notifies when the rich place panel opens/closes, so the mobile day sheet
    *  can hide and not cover the card's actions. */
   onPlacePanelOpenChange?: (open: boolean) => void
+  /** Ronda N — notifica cuando la vista previa (PlacePreviewCard) abre/cierra,
+   *  para que el sheet del día móvil se colapse y no choque visualmente con
+   *  ella (mismo patrón que onPlacePanelOpenChange, para la ficha completa). */
+  onPreviewOpenChange?: (open: boolean) => void
   /** Notifies when el overlay de búsqueda (móvil) abre/cierra, para que el
    *  padre también oculte el day sheet — chrome flotante de menos durante el
    *  resize del teclado nativo (mitigación congelado, ver W1). */
@@ -243,7 +247,7 @@ async function fetchPlaceEnrichment(
   }
 }
 
-function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focusRequest, segmentModes, onDurationsComputed, onTransitStepsComputed, wishlistPlaces, onWishlistAdd, onPlacePanelOpenChange, onSearchOpenChange, onItinerarySelect, closedPlaceIds, permanentlyClosedIds, onPlacePatched, canEdit = true }: Props) {
+function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focusRequest, segmentModes, onDurationsComputed, onTransitStepsComputed, wishlistPlaces, onWishlistAdd, onPlacePanelOpenChange, onPreviewOpenChange, onSearchOpenChange, onItinerarySelect, closedPlaceIds, permanentlyClosedIds, onPlacePatched, canEdit = true }: Props) {
   const [selected, setSelected]           = useState<SelectedPlace | null>(null)
   // Fuente de verdad para estancia/⭐ de una parada GUARDADA: SIEMPRE los datos
   // vivos de `places` (mismo `items` que alimenta el resto del itinerario) en
@@ -268,6 +272,16 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
   const previewDwellMin = previewPlace
     ? effectiveDwellMin({ title: previewPlace.name, category: previewPlace.category, duration_min: previewDurationMin })
     : 0
+  // "Visitado" de solo lectura en la previa (Ronda N, N2) — misma clave
+  // localStorage que el resto de la app (PlaceItem/DayColumn/TodaySection/
+  // MobileMapDaySheet). Se lee al abrir cada previa, igual que `visited` hace
+  // para la ficha rica (`selected`) más abajo — PlacePreviewCard sigue sin
+  // estado/efectos propios, solo recibe el booleano ya resuelto.
+  const [previewVisited, setPreviewVisited] = useState(false)
+  useEffect(() => {
+    const id = previewPlace?.savedPlaceId
+    setPreviewVisited(!!id && typeof window !== 'undefined' && window.localStorage.getItem(`tabi:visited:${id}`) === '1')
+  }, [previewPlace?.savedPlaceId])
 
   const [galleryIdx, setGalleryIdx]       = useState(0)
   // Auto-reparar la foto de portada si está rota (photo name de Google
@@ -457,6 +471,7 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
       .finally(() => setReviewsLoading(false))
   }, [detailTab, reviews, selected?.googlePlaceId])
   useEffect(() => { onPlacePanelOpenChange?.(!!selected) }, [selected, onPlacePanelOpenChange])
+  useEffect(() => { onPreviewOpenChange?.(!!previewPlace) }, [previewPlace, onPreviewOpenChange])
   useEffect(() => { onSearchOpenChange?.(searchOpen) }, [searchOpen, onSearchOpenChange])
   const map            = useMap()
   const placesLib      = useMapsLibrary('places')
@@ -586,11 +601,11 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
     }
     const bounds = new google.maps.LatLngBounds()
     withCoords.forEach(p => bounds.extend({ lat: p.lat!, lng: p.lng! }))
-    // Móvil: el day sheet en modo peek cubre ~PEEK_RATIO de la pantalla —
+    // Móvil: el day sheet en modo medio cubre ~MEDIO_RATIO de la pantalla —
     // padding inferior extra para que el fitBounds inicial no deje pines
     // tapados detrás del sheet.
     if (isMobileViewport()) {
-      const bottom = 60 + Math.round(window.innerHeight * PEEK_RATIO)
+      const bottom = 60 + Math.round(window.innerHeight * MEDIO_RATIO)
       map.fitBounds(bounds, { top: 60, right: 60, bottom, left: 60 })
     } else {
       map.fitBounds(bounds, 60)
@@ -1001,6 +1016,7 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
         dwellMin={previewDwellMin}
         closed={!!(previewPlace?.savedPlaceId && closedPlaceIds?.has(previewPlace.savedPlaceId))}
         permanentlyClosed={!!(previewPlace?.savedPlaceId && permanentlyClosedIds?.has(previewPlace.savedPlaceId))}
+        visited={previewVisited}
         onDismiss={closePlacePreview}
         onOpenFicha={() => {
           const raw = previewPlace?.savedPlaceId ? places.find(p => p.id === previewPlace.savedPlaceId) : undefined

@@ -1,7 +1,7 @@
 'use client'
 import { Fragment, useState, useMemo, useEffect } from 'react'
 import { motion } from 'framer-motion'
-import { ChevronUp, ChevronDown, Clock, MapPin, StickyNote, Plane, TrainFront, TrainFrontTunnel, Bus, ArrowRight, Star, Footprints, Timer, Route, Undo2 } from 'lucide-react'
+import { Clock, MapPin, StickyNote, Plane, TrainFront, TrainFrontTunnel, Bus, ArrowRight, Star, Footprints, Timer, Route, Undo2 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { type DayWithPlaces, type Place } from '@/lib/trips/places'
 import { type Flight, type TransportType, getTransportForDay } from '@/lib/trips/flights'
@@ -48,13 +48,16 @@ interface Props {
   undoByDay?: Record<string, Place[]>
   /** Ronda I — false para un colaborador 'viewer': sin "Optimizar ruta"/"Deshacer". */
   canEdit?: boolean
+  /** Ronda N — true mientras la previa (PlacePreviewCard) o la ficha rica del
+   *  mapa están abiertas: fuerza el sheet a COLAPSADO para que no choquen
+   *  visualmente. No impide que el usuario lo vuelva a abrir después. */
+  forceCollapsed?: boolean
 }
 
 // Exportado: MapPanel usa la misma cifra para dar margen extra al fitBounds
-// inicial en móvil, así los pines no quedan detrás del sheet en modo peek.
-export const PEEK_RATIO = 0.46
-const EXPANDED_RATIO = 0.86
-const EASE_OUT       = [0.23, 1, 0.32, 1] as const
+// inicial en móvil, así los pines no quedan detrás del sheet en modo medio.
+export const MEDIO_RATIO = 0.55
+const EASE_OUT = [0.23, 1, 0.32, 1] as const
 
 const TRANSPORT: Record<TransportType, { label: string; icon: React.ElementType; tile: string; color: string }> = {
   flight:     { label: 'Vuelo',      icon: Plane,            tile: 'bg-sky-100 dark:bg-sky-500/15',     color: 'text-sky-600 dark:text-sky-300' },
@@ -65,12 +68,16 @@ const TRANSPORT: Record<TransportType, { label: string; icon: React.ElementType;
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 
-export function MobileMapDaySheet({ tripId, days, flights = [], onPlaceFocus, bottomOffset = 80, segmentDurations = {}, segmentModes = {}, tripDayEndMin = 1320, tripDayStartMin = 540, initialActiveId, onActiveChange, onOptimizeDay, onUndoOptimize, undoByDay = {}, canEdit = true }: Props) {
+export function MobileMapDaySheet({ tripId, days, flights = [], onPlaceFocus, bottomOffset = 80, segmentDurations = {}, segmentModes = {}, tripDayEndMin = 1320, tripDayStartMin = 540, initialActiveId, onActiveChange, onOptimizeDay, onUndoOptimize, undoByDay = {}, canEdit = true, forceCollapsed = false }: Props) {
   const firstId = useMemo(() => days.find(d => d.places.length > 0)?.id ?? days[0]?.id ?? '', [days])
   const [activeId, setActiveId] = useState(() =>
     initialActiveId && days.some(d => d.id === initialActiveId) ? initialActiveId : firstId,
   )
-  const [mode, setMode] = useState<'collapsed' | 'peek' | 'expanded'>('peek')
+  // DOS alturas con snap por arrastre (Ronda N) — antes había un tercer estado
+  // "expanded" (86%); "medio" (~55%) ya deja ver la lista entera con scroll,
+  // así que ese tercer nivel sobraba y solo añadía un botón más que pulsar.
+  const [mode, setMode] = useState<'collapsed' | 'medio'>('medio')
+  useEffect(() => { if (forceCollapsed) setMode('collapsed') }, [forceCollapsed])
 
   const active        = days.find(d => d.id === activeId) ?? days[0]
   // Memoizado: sin esto, cada render crea un array `[]` nuevo cuando el día
@@ -157,12 +164,16 @@ export function MobileMapDaySheet({ tripId, days, flights = [], onPlaceFocus, bo
   const dayColor      = DAY_COLORS[dayIndex % DAY_COLORS.length]
   const transportToday = getTransportForDay(flights, active?.date ?? null)
 
-  // Resumen honesto del día: trayectos + visitas + hora de fin (computeDaySummary,
-  // reutilizando `arrivals` de arriba).
+  // Resumen honesto del día (N2: vive en la barra colapsada — trayectos+visitas
+  // ya no ocupan una fila propia en "medio", la fecha/nº de paradas/fin sí).
   const daySummary = useMemo(
     () => computeDaySummary(places, effectiveSegmentDurations, arrivals),
     [places, effectiveSegmentDurations, arrivals],
   )
+
+  const activeDt = active?.date ? new Date(active.date + 'T00:00:00') : null
+  const activeWd = activeDt ? cap(activeDt.toLocaleDateString('es-ES', { weekday: 'short' }).replace('.', '')) : 'Día'
+  const activeMd = activeDt ? `${activeDt.getDate()}/${activeDt.getMonth() + 1}` : String(active?.day_number ?? '')
 
   // "Optimizar ruta" — mismo criterio que el itinerario (DayColumn): al
   // menos 3 paradas con ubicación. onOptimizeDay/onUndoOptimize ya son
@@ -171,201 +182,193 @@ export function MobileMapDaySheet({ tripId, days, flights = [], onPlaceFocus, bo
   const optimizable = places.filter(p => p.lat != null && p.lng != null).length >= 3
   const canUndoOptimize = !!(active && undoByDay[active.id])
 
-  const peekHeight      = typeof window !== 'undefined' ? Math.round(window.innerHeight * PEEK_RATIO) : 360
-  const expandedHeight  = typeof window !== 'undefined' ? Math.round(window.innerHeight * EXPANDED_RATIO) : 560
-  const collapsedHeight = 96
-  const sheetHeight     = mode === 'expanded' ? expandedHeight : mode === 'collapsed' ? collapsedHeight : peekHeight
+  const medioHeight     = typeof window !== 'undefined' ? Math.round(window.innerHeight * MEDIO_RATIO) : 420
+  const collapsedHeight = 76
+  const sheetHeight     = mode === 'medio' ? medioHeight : collapsedHeight
 
   if (days.length === 0) return null
 
   return (
-    <motion.div
-      drag="y"
-      dragConstraints={{ top: 0, bottom: 0 }}
-      dragElastic={0.12}
-      onDragEnd={(_, info) => {
-        const up   = info.offset.y < -40 || info.velocity.y < -300
-        const down = info.offset.y >  40 || info.velocity.y >  300
-        if (up)        setMode(m => (m === 'collapsed' ? 'peek' : 'expanded'))
-        else if (down) setMode(m => (m === 'expanded' ? 'peek' : 'collapsed'))
-      }}
-      initial={false}
-      animate={{ height: sheetHeight }}
-      transition={{ duration: 0.36, ease: EASE_OUT }}
-      style={{ bottom: `calc(${bottomOffset}px + var(--tabi-safe-bottom))` }}
-      className="fixed inset-x-0 z-20 bg-surface border-t border-ink/[0.08] rounded-t-3xl overflow-hidden flex flex-col shadow-[0_-8px_32px_rgba(26,23,20,0.14)]"
-    >
-      {/* Drag handle + collapse toggle (shrink to see more map) */}
-      <div className="relative flex-shrink-0 flex items-center justify-center pt-2 pb-1">
-        <button
-          onClick={() => setMode(m => (m === 'expanded' ? 'peek' : 'expanded'))}
-          className="flex items-center justify-center px-10 py-1 touch-none"
-          aria-label={mode === 'expanded' ? 'Contraer' : 'Expandir'}
-        >
-          <div className="w-10 h-1 rounded-full bg-ink/[0.20]" />
-        </button>
-        <button
-          onClick={() => setMode(m => (m === 'collapsed' ? 'peek' : 'collapsed'))}
-          className="absolute right-3 top-1.5 w-7 h-7 flex items-center justify-center rounded-full text-ink-faint hover:text-ink active:bg-ink/[0.05] transition-colors"
-          aria-label={mode === 'collapsed' ? 'Mostrar lista' : 'Ocultar lista para ver el mapa'}
-        >
-          {mode === 'collapsed' ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
-        </button>
-      </div>
-
-      {/* Date chips */}
-      <div className="flex-shrink-0 overflow-x-auto scrollbar-hide px-3 pt-1 pb-2.5 touch-pan-x">
-        <div className="flex items-center gap-1.5">
-          {days.map((d, i) => {
-            const color    = DAY_COLORS[i % DAY_COLORS.length]
-            const isActive = d.id === activeId
-            const dt       = d.date ? new Date(d.date + 'T00:00:00') : null
-            const wd       = dt ? cap(dt.toLocaleDateString('es-ES', { weekday: 'short' }).replace('.', '')) : 'Día'
-            const md       = dt ? `${dt.getDate()}/${dt.getMonth() + 1}` : String(d.day_number)
-            return (
+    <>
+      <motion.div
+        drag="y"
+        dragConstraints={{ top: 0, bottom: 0 }}
+        dragElastic={0.12}
+        onDragEnd={(_, info) => {
+          const up   = info.offset.y < -40 || info.velocity.y < -300
+          const down = info.offset.y >  40 || info.velocity.y >  300
+          if (up)        setMode('medio')
+          else if (down) setMode('collapsed')
+        }}
+        initial={false}
+        animate={{ height: sheetHeight }}
+        transition={{ duration: 0.36, ease: EASE_OUT }}
+        style={{ bottom: `calc(${bottomOffset}px + var(--tabi-safe-bottom))` }}
+        className="fixed inset-x-0 z-20 bg-surface border-t border-ink/[0.08] rounded-t-3xl overflow-hidden flex flex-col shadow-[0_-8px_32px_rgba(26,23,20,0.14)]"
+      >
+        {mode === 'collapsed' ? (
+          // Barra fina — resumen honesto del día (N2), tap o arrastre arriba → medio.
+          <button
+            onClick={() => setMode('medio')}
+            className="w-full h-full flex flex-col items-center justify-center gap-2 px-4 touch-none"
+            aria-label="Mostrar la lista del día"
+          >
+            <div className="w-10 h-1 rounded-full bg-ink/[0.20]" />
+            <p className="flex items-center gap-1.5 text-[13px] font-semibold text-ink">
+              <span className="w-1.5 h-1.5 rounded-full flex-shrink-0" style={{ background: dayColor }} />
+              {activeWd} {activeMd}
+              <span className="text-ink-faint/40">·</span>
+              <span className="tabular-nums">{places.length} {places.length === 1 ? 'lugar' : 'lugares'}</span>
+              {daySummary.endMin != null && (
+                <>
+                  <span className="text-ink-faint/40">·</span>
+                  <span className="inline-flex items-center gap-1 text-ink-faint font-medium">
+                    <Clock size={11} className="flex-shrink-0" />
+                    <span className="tabular-nums">Fin {daySummary.endIsEstimate ? '~' : ''}{fmtHM(daySummary.endMin)}</span>
+                  </span>
+                </>
+              )}
+            </p>
+          </button>
+        ) : (
+          <>
+            {/* Drag handle — tap o arrastre abajo → colapsado */}
+            <div className="relative flex-shrink-0 flex items-center justify-center pt-2 pb-1">
               <button
-                key={d.id}
-                onClick={() => { setActiveId(d.id); onActiveChange?.(d.id) }}
-                className={cn(
-                  'flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[12px] font-semibold whitespace-nowrap transition-colors flex-shrink-0 border',
-                  isActive
-                    ? 'bg-brand-50 border-brand-400/40 text-brand-500'
-                    : 'bg-surface border-ink/[0.06] text-ink-muted hover:text-ink',
-                )}
+                onClick={() => setMode('collapsed')}
+                className="flex items-center justify-center px-10 py-1 touch-none"
+                aria-label="Contraer"
               >
-                <span className="w-1.5 h-1.5 rounded-full" style={{ background: color }} />
-                {wd} {md}
+                <div className="w-10 h-1 rounded-full bg-ink/[0.20]" />
               </button>
-            )
-          })}
-        </div>
-      </div>
+            </div>
 
-      {/* Resumen honesto del día: trayectos + visitas + hora de fin */}
-      {places.length > 0 && (
-        <div className="flex-shrink-0 flex items-center flex-wrap gap-x-1.5 gap-y-1 px-4 pb-2 text-[11.5px] text-ink-faint">
-          {places.length >= 2 && (
-            <>
-              <span className="inline-flex items-center gap-1">
-                <Footprints size={12} className="flex-shrink-0" />
-                <span className="tabular-nums">{daySummary.trekIsEstimate ? '~' : ''}{fmtDur(daySummary.totalTrekMin)} trayectos</span>
-              </span>
-              <span className="text-ink-faint/30">·</span>
-            </>
-          )}
-          <span className="inline-flex items-center gap-1">
-            <Clock size={12} className="flex-shrink-0" />
-            <span className="tabular-nums">{daySummary.dwellIsEstimate ? '~' : ''}{fmtDur(daySummary.totalDwellMin)} visitas</span>
-          </span>
-          {daySummary.endMin != null && (
-            <>
-              <span className="text-ink-faint/30">·</span>
-              <span className="tabular-nums">termina {daySummary.endIsEstimate ? '~' : ''}{fmtHM(daySummary.endMin)}</span>
-            </>
-          )}
+            {/* Date chips */}
+            <div className="flex-shrink-0 overflow-x-auto scrollbar-hide px-3 pb-2.5 touch-pan-x">
+              <div className="flex items-center gap-1.5">
+                {days.map((d, i) => {
+                  const color    = DAY_COLORS[i % DAY_COLORS.length]
+                  const isActive = d.id === activeId
+                  const dt       = d.date ? new Date(d.date + 'T00:00:00') : null
+                  const wd       = dt ? cap(dt.toLocaleDateString('es-ES', { weekday: 'short' }).replace('.', '')) : 'Día'
+                  const md       = dt ? `${dt.getDate()}/${dt.getMonth() + 1}` : String(d.day_number)
+                  return (
+                    <button
+                      key={d.id}
+                      onClick={() => { setActiveId(d.id); onActiveChange?.(d.id) }}
+                      className={cn(
+                        'flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[12px] font-semibold whitespace-nowrap transition-colors flex-shrink-0 border',
+                        isActive
+                          ? 'bg-brand-50 border-brand-400/40 text-brand-500'
+                          : 'bg-surface border-ink/[0.06] text-ink-muted hover:text-ink',
+                      )}
+                    >
+                      <span className="w-1.5 h-1.5 rounded-full" style={{ background: color }} />
+                      {wd} {md}
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+
+            {/* Itinerary list for the selected day */}
+            <div className="flex-1 overflow-y-auto px-4 pb-6">
+              {transportToday.map(t => (
+                <div key={t.id} className="border-b border-ink/[0.05]"><TransportRow flight={t} /></div>
+              ))}
+
+              {places.length === 0 && transportToday.length === 0 ? (
+                <EmptyDay />
+              ) : (
+                places.map((p, i) => {
+                  const next = places[i + 1]
+                  const segKey = next ? `${p.id}-${next.id}` : null
+                  const realSegMin = segKey ? segmentDurations[segKey] : null
+                  const effectiveSegMin = segKey ? effectiveSegmentDurations[segKey] : null
+                  const segMode = segKey ? segmentModes[segKey] : undefined
+                  const ModeIcon = (segMode && TRAVEL_MODE_CONFIG.find(c => c.id === segMode)?.icon) || Footprints
+                  return (
+                    <Fragment key={p.id}>
+                      <div className="border-b border-ink/[0.05] last:border-0">
+                        <PlaceRow
+                          place={p}
+                          tripId={tripId}
+                          index={i + 1}
+                          dayColor={dayColor}
+                          onFocus={() => onPlaceFocus(p)}
+                          estimatedArrival={!overflowIds.has(p.id) && arrivals[p.id] != null ? fmtHM(arrivals[p.id]) : undefined}
+                          overflow={overflowIds.has(p.id)}
+                          liveGpsMin={gps.enabled && anchorPlace?.id === p.id ? firstLeg.min : undefined}
+                        />
+                        {p.segment_note && <NoteRow text={p.segment_note} />}
+                      </div>
+                      {/* Conector de trayecto — sutil, sin borde propio, alineado al
+                          contenido de la fila (mismo indent que NoteRow). Icono según
+                          el modo persistido (next_mode); a pie si no hay ninguno. */}
+                      {next && (
+                        <div className="flex items-center gap-1.5 pl-10 py-1.5 text-[11px] text-ink-faint">
+                          <ModeIcon size={11} className="flex-shrink-0" />
+                          <span className="tabular-nums">
+                            {realSegMin == null && '~'}{fmtDur(effectiveSegMin ?? DEFAULT_TRAVEL_MIN)}
+                          </span>
+                        </div>
+                      )}
+                    </Fragment>
+                  )
+                })
+              )}
+            </div>
+          </>
+        )}
+      </motion.div>
+
+      {/* Pills flotantes (Optimizar/Deshacer + GPS en vivo) — Ronda N: antes
+          vivían dentro de la fila de resumen del sheet, así que desaparecían
+          en colapsado. Ahora son HERMANOS del sheet (no hijos del motion.div
+          que anima su altura) para no depender de su tamaño/overflow, fijos
+          bajo la barra de búsqueda, visibles en los dos estados. Rol lector:
+          Optimizar sigue gateado con canEdit; GPS en vivo es de solo lectura,
+          nunca lo estuvo. */}
+      {(canEdit && active && (canUndoOptimize || optimizable)) || isToday ? (
+        <div
+          className="md:hidden fixed right-3 z-30 flex flex-col items-end gap-2"
+          style={{ top: 'calc(var(--tabi-safe-top, 0px) + 4.25rem)' }}
+        >
           {canEdit && active && canUndoOptimize && onUndoOptimize ? (
-            <>
-              <span className="text-ink-faint/30">·</span>
-              <button
-                onClick={() => onUndoOptimize(active.id)}
-                className="inline-flex items-center gap-1 text-[11px] font-semibold px-1.5 py-0.5 rounded-full text-ink-faint hover:text-ink-muted hover:bg-ink/[0.05] transition-colors"
-                title="Restaurar el orden anterior"
-              >
-                <Undo2 size={10} />
-                Deshacer
-              </button>
-            </>
+            <button
+              onClick={() => onUndoOptimize(active.id)}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-full text-[12.5px] font-semibold shadow-card border bg-surface text-ink-muted border-ink/[0.10] hover:text-ink transition-colors"
+              title="Restaurar el orden anterior"
+            >
+              <Undo2 size={13} />
+              Deshacer
+            </button>
           ) : canEdit && active && optimizable && onOptimizeDay ? (
-            <>
-              <span className="text-ink-faint/30">·</span>
-              <button
-                onClick={() => onOptimizeDay(active.id)}
-                className="inline-flex items-center gap-1 text-[11px] font-semibold px-1.5 py-0.5 rounded-full text-ink-faint hover:text-ink-muted hover:bg-ink/[0.05] transition-colors"
-                title="Reordenar las paradas por cercanía"
-              >
-                <Route size={10} />
-                Optimizar ruta
-              </button>
-            </>
+            <button
+              onClick={() => onOptimizeDay(active.id)}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-full text-[12.5px] font-semibold shadow-card border bg-surface text-ink-muted border-ink/[0.10] hover:text-ink transition-colors"
+              title="Reordenar las paradas por cercanía"
+            >
+              <Route size={13} />
+              Optimizar ruta
+            </button>
           ) : null}
           {isToday && (
-            <>
-              <span className="text-ink-faint/30">·</span>
-              <button
-                onClick={toggleLiveGps}
-                className={cn(
-                  'inline-flex items-center gap-1 text-[11px] font-semibold px-1.5 py-0.5 rounded-full transition-colors',
-                  gps.enabled ? 'bg-brand-400 text-white' : 'text-ink-faint hover:text-ink-muted hover:bg-ink/[0.05]',
-                )}
-                title={gps.enabled ? 'GPS en vivo activado — toca para apagar' : 'Activar GPS en vivo: ancla la hora en tu posición real'}
-              >
-                <MapPin size={10} />
-                En vivo
-              </button>
-            </>
+            <button
+              onClick={toggleLiveGps}
+              className={cn(
+                'inline-flex items-center gap-1.5 px-3 py-2 rounded-full text-[12.5px] font-semibold shadow-card border transition-colors',
+                gps.enabled ? 'bg-brand-400 text-white border-transparent' : 'bg-surface text-ink-muted border-ink/[0.10] hover:text-ink',
+              )}
+              title={gps.enabled ? 'GPS en vivo activado — toca para apagar' : 'Activar GPS en vivo: ancla la hora en tu posición real'}
+            >
+              <MapPin size={13} />
+              En vivo
+            </button>
           )}
         </div>
-      )}
-
-      {/* Itinerary list for the selected day */}
-      <div className="flex-1 overflow-y-auto px-4 pb-6">
-        {transportToday.map(t => (
-          <div key={t.id} className="border-b border-ink/[0.05]"><TransportRow flight={t} /></div>
-        ))}
-
-        {places.length === 0 && transportToday.length === 0 ? (
-          <EmptyDay />
-        ) : (
-          places.map((p, i) => {
-            const next = places[i + 1]
-            const segKey = next ? `${p.id}-${next.id}` : null
-            const realSegMin = segKey ? segmentDurations[segKey] : null
-            const effectiveSegMin = segKey ? effectiveSegmentDurations[segKey] : null
-            const segMode = segKey ? segmentModes[segKey] : undefined
-            const ModeIcon = (segMode && TRAVEL_MODE_CONFIG.find(c => c.id === segMode)?.icon) || Footprints
-            return (
-              <Fragment key={p.id}>
-                <div className="border-b border-ink/[0.05] last:border-0">
-                  <PlaceRow
-                    place={p}
-                    tripId={tripId}
-                    index={i + 1}
-                    dayColor={dayColor}
-                    onFocus={() => onPlaceFocus(p)}
-                    estimatedArrival={!overflowIds.has(p.id) && arrivals[p.id] != null ? fmtHM(arrivals[p.id]) : undefined}
-                    overflow={overflowIds.has(p.id)}
-                    liveGpsMin={gps.enabled && anchorPlace?.id === p.id ? firstLeg.min : undefined}
-                  />
-                  {p.segment_note && <NoteRow text={p.segment_note} />}
-                </div>
-                {/* Conector de trayecto — sutil, sin borde propio, alineado al
-                    contenido de la fila (mismo indent que NoteRow). Icono según
-                    el modo persistido (next_mode); a pie si no hay ninguno. */}
-                {next && (
-                  <div className="flex items-center gap-1.5 pl-10 py-1.5 text-[11px] text-ink-faint">
-                    <ModeIcon size={11} className="flex-shrink-0" />
-                    <span className="tabular-nums">
-                      {realSegMin == null && '~'}{fmtDur(effectiveSegMin ?? DEFAULT_TRAVEL_MIN)}
-                    </span>
-                  </div>
-                )}
-              </Fragment>
-            )
-          })
-        )}
-      </div>
-
-      {/* Expand affordance — hidden when collapsed */}
-      {mode !== 'collapsed' && (
-        <button
-          onClick={() => setMode(m => (m === 'expanded' ? 'peek' : 'expanded'))}
-          className="flex-shrink-0 flex items-center justify-center gap-1 py-1.5 text-[11px] font-medium text-ink-faint border-t border-ink/[0.05]"
-        >
-          {mode === 'expanded' ? 'Contraer' : 'Ver todo el día'}
-          <ChevronUp size={12} className={cn('transition-transform duration-300', mode !== 'expanded' && 'rotate-180')} />
-        </button>
-      )}
-    </motion.div>
+      ) : null}
+    </>
   )
 }
 
@@ -429,7 +432,7 @@ function PlaceRow({ place, tripId, index, dayColor, onFocus, estimatedArrival, o
             <>
               {time
                 ? <span className="flex-shrink-0 text-[10.5px] font-bold text-ink-muted tabular-nums">{time}</span>
-                : estimatedArrival && <span className="flex-shrink-0 text-[10.5px] font-semibold text-ink-faint tabular-nums" title="Hora aproximada de llegada">~{estimatedArrival}</span>}
+                : estimatedArrival && <span className="flex-shrink-0 text-[10.5px] font-semibold text-ink-faint tabular-nums" title="Hora aproximada de llegada">Llegada ~{estimatedArrival}</span>}
               <span
                 className={cn('flex-shrink-0 inline-flex items-center gap-0.5 text-[10.5px] tabular-nums', isManualDwell ? 'font-bold text-ink-muted' : 'font-semibold text-ink-faint')}
                 title="Duración de la visita"
@@ -448,12 +451,11 @@ function PlaceRow({ place, tripId, index, dayColor, onFocus, estimatedArrival, o
           </p>
         )}
       </div>
-      {photoUrl ? (
-        <img src={photoUrl} alt={place.title} className="flex-shrink-0 w-[58px] h-[58px] rounded-2xl object-cover ring-1 ring-ink/[0.06]" loading="lazy" onError={onPhotoError} />
-      ) : (
-        <div className="flex-shrink-0 w-[58px] h-[58px] rounded-2xl flex items-center justify-center" style={{ background: `${config.dot}14` }}>
-          <Icon size={20} style={{ color: config.dot }} />
-        </div>
+      {/* Foto 44px — sin placeholder cuando falta (Ronda N): antes siempre
+          reservaba una caja 58x58 (foto real o icono de categoría); ahora si
+          no hay photo_url simplemente no ocupa hueco y el texto usa todo el ancho. */}
+      {photoUrl && (
+        <img src={photoUrl} alt={place.title} className="flex-shrink-0 w-11 h-11 rounded-2xl object-cover ring-1 ring-ink/[0.06]" loading="lazy" onError={onPhotoError} />
       )}
     </button>
   )
