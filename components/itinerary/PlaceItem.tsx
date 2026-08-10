@@ -14,6 +14,7 @@ import { ExpenseSheet } from './ExpenseSheet'
 import { DurationEditor } from './DurationEditor'
 import { tapLight } from '@/lib/haptics'
 import { usePhotoRetry } from '@/hooks/usePhotoRetry'
+import { type BudgetMember } from '@/lib/trips/budget'
 
 interface PlaceItemProps {
   place: Place
@@ -23,7 +24,7 @@ interface PlaceItemProps {
   dayColor?: string
   onFocus?: (place: Place) => void
   onDelete?: (placeId: string) => void
-  onExpenseChange?: (placeId: string, cost: number | null, isShared: boolean, splitCount: number) => void
+  onExpenseChange?: (placeId: string, cost: number | null, isShared: boolean, splitCount: number, paidBy: string | null) => void
   /** Edición manual de estancia — patchea `items` en el padre (ItineraryBoard). */
   onDurationChange?: (placeId: string, minutes: number | null, source: string | null) => void
   /** true cuando el sitio suele estar cerrado el día en que está planificado */
@@ -46,6 +47,11 @@ interface PlaceItemProps {
    *  estrella, editores desactivados. "Marcar visitado" queda SIEMPRE activo
    *  (localStorage por dispositivo, no muta datos compartidos). */
   canEdit?: boolean
+  /** Ronda O — dueño del viaje (fallback de paid_by), miembros seleccionables
+   *  en "Es un gasto de…" (ExpenseSheet) y quién mira (default al crear). */
+  ownerId?: string
+  members?: BudgetMember[]
+  viewerId?: string | null
 }
 
 const fmtCost = (n: number) =>
@@ -59,7 +65,7 @@ const fmtDuration = (min: number) =>
 export function PlaceItem({
   place, tripId, overlay, orderNumber, dayColor,
   onFocus, onDelete, onExpenseChange, onDurationChange, closedWarning, permanentlyClosed, estimatedArrival, closingInfo, overflow, highlighted, liveGpsMin,
-  canEdit = true,
+  canEdit = true, ownerId, members = [], viewerId,
 }: PlaceItemProps) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: place.id })
 
@@ -163,16 +169,16 @@ export function PlaceItem({
     finally { setSavingNotes(false) }
   }
 
-  const handleSheetSave = async (cost: number | null, shared: boolean, count: number) => {
+  const handleSheetSave = async (cost: number | null, shared: boolean, count: number, paidBy: string | null) => {
     setSavingExpense(true)
-    const prev = { cost: costValue, shared: isShared, count: splitCount }
+    const prev = { cost: costValue, shared: isShared, count: splitCount, paidBy: place.paid_by }
     setCostValue(cost); setIsShared(shared); setSplitCount(count)
-    onExpenseChange?.(place.id, cost, shared, count)
-    try { await updatePlaceExpense(place.id, cost, shared, count, tripId); setSheetOpen(false) }
+    onExpenseChange?.(place.id, cost, shared, count, paidBy)
+    try { await updatePlaceExpense(place.id, cost, shared, count, tripId, paidBy); setSheetOpen(false) }
     catch {
       toast.error('Error al guardar gasto')
       setCostValue(prev.cost); setIsShared(prev.shared); setSplitCount(prev.count)
-      onExpenseChange?.(place.id, prev.cost, prev.shared, prev.count)
+      onExpenseChange?.(place.id, prev.cost, prev.shared, prev.count, prev.paidBy)
     } finally { setSavingExpense(false) }
   }
 
@@ -529,6 +535,10 @@ export function PlaceItem({
           saving={savingExpense}
           onClose={() => setSheetOpen(false)}
           onSave={handleSheetSave}
+          paidBy={place.paid_by}
+          ownerId={ownerId}
+          members={members}
+          viewerId={viewerId}
         />
       )}
     </div>

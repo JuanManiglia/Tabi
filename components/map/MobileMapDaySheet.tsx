@@ -8,6 +8,7 @@ import { type Flight, type TransportType, getTransportForDay } from '@/lib/trips
 import { type TripWithStatus } from '@/lib/trips/queries'
 import { type Accommodation } from '@/lib/trips/accommodations'
 import { type PlaceMap } from '@/components/itinerary/ItineraryBoard'
+import { type BudgetMember } from '@/lib/trips/budget'
 import { DAY_COLORS, TRAVEL_MODE_CONFIG, type TravelMode } from '@/lib/trips/routes'
 import { CATEGORY_CONFIG } from '@/components/itinerary/categoryConfig'
 import { estimateArrivals, computeDaySummary, buildApproxDurations, mergeSegmentDurations, effectiveDwellMin, firstLiveAnchorPlace, fmtHM, haversineKm, DEFAULT_TRAVEL_MIN } from '@/lib/trips/schedule'
@@ -93,6 +94,11 @@ interface Props {
   initialWishlist?: Place[]
   onAssignedToDay?: (place: Place, dayId: string) => void
   onCurrencyChange?: (currency: string) => void
+  /** Ronda O — dueño del viaje, miembros y viewer, para el BudgetTab
+   *  embebido en la pestaña Gastos. */
+  ownerId?: string
+  members?: BudgetMember[]
+  viewerId?: string | null
 }
 
 // Exportado: MapPanel usa la misma cifra para dar margen extra al fitBounds
@@ -109,7 +115,7 @@ const TRANSPORT: Record<TransportType, { label: string; icon: React.ElementType;
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 
-export function MobileMapDaySheet({ tripId, days, flights = [], onPlaceFocus, bottomOffset = 80, segmentDurations = {}, segmentModes = {}, tripDayEndMin = 1320, tripDayStartMin = 540, initialActiveId, onActiveChange, onOptimizeDay, onUndoOptimize, undoByDay = {}, canEdit = true, forceCollapsed = false, onOpenDirections, trip, items = {}, stays = [], initialWishlist = [], onAssignedToDay, onCurrencyChange }: Props) {
+export function MobileMapDaySheet({ tripId, days, flights = [], onPlaceFocus, bottomOffset = 80, segmentDurations = {}, segmentModes = {}, tripDayEndMin = 1320, tripDayStartMin = 540, initialActiveId, onActiveChange, onOptimizeDay, onUndoOptimize, undoByDay = {}, canEdit = true, forceCollapsed = false, onOpenDirections, trip, items = {}, stays = [], initialWishlist = [], onAssignedToDay, onCurrencyChange, ownerId, members = [], viewerId = null }: Props) {
   const [sheetTab, setSheetTab] = useState<SheetTab>('itinerary')
   const firstId = useMemo(() => days.find(d => d.places.length > 0)?.id ?? days[0]?.id ?? '', [days])
   const [activeId, setActiveId] = useState(() =>
@@ -441,6 +447,9 @@ export function MobileMapDaySheet({ tripId, days, flights = [], onPlaceFocus, bo
                   flights={flights}
                   onCurrencyChange={onCurrencyChange ?? NOOP_CURRENCY_CHANGE}
                   canEdit={canEdit}
+                  ownerId={ownerId ?? trip.owner_id}
+                  members={members}
+                  viewerId={viewerId}
                 />
               </div>
             )}

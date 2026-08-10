@@ -87,6 +87,24 @@ export async function updateTripBudget(tripId: string, budget: number | null, cu
   revalidatePath(`/trips/${tripId}`)
 }
 
+/** Ronda O — la moneda del viaje sigue siendo de nivel-viaje (una sola,
+ *  compartida por todos los presupuestos personales), pero el IMPORTE ya no
+ *  vive en trips.budget (ver app/actions/memberBudgets.ts, upsertMyBudget).
+ *  BudgetTab llama a esta función solo para la moneda; mismo gateo
+ *  owner-only que updateTripBudget tenía (comportamiento sin cambios). */
+export async function updateTripCurrency(tripId: string, currency: string): Promise<void> {
+  const supabase = await createClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) throw new Error('Not authenticated')
+  const { error } = await supabase
+    .from('trips')
+    .update({ currency })
+    .eq('id', tripId)
+    .eq('owner_id', user.id)
+  if (error) throw new Error(error.message)
+  revalidatePath(`/trips/${tripId}`)
+}
+
 export async function createTripAction(payload: CreateTripPayload): Promise<{ id: string }> {
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()

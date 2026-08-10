@@ -23,6 +23,9 @@ export type TripBooking = {
    *  significado que en `places` (ExpenseSheet). */
   is_shared: boolean
   split_count: number
+  /** De quién es este gasto NO compartido (Ronda O, migración 036) — null =
+   *  del dueño del viaje. Mismo significado que en `places`. */
+  paid_by: string | null
 }
 
 export async function getTripBookings(tripId: string): Promise<{ available: boolean; bookings: TripBooking[] }> {
@@ -77,12 +80,15 @@ export async function createTripBooking(input: {
 export async function updateTripBooking(
   bookingId: string,
   tripId: string,
-  input: { cost: number | null; isShared: boolean; splitCount: number },
+  input: { cost: number | null; isShared: boolean; splitCount: number; paidBy?: string | null },
 ): Promise<void> {
   const supabase = await createClient()
   const { error } = await (supabase as any)
     .from('trip_bookings')
-    .update({ cost: input.cost, is_shared: input.isShared, split_count: input.splitCount })
+    .update({
+      cost: input.cost, is_shared: input.isShared, split_count: input.splitCount,
+      ...(input.paidBy !== undefined && { paid_by: input.paidBy }),
+    })
     .eq('id', bookingId)
     .eq('trip_id', tripId)
   // Error PLANO con solo el mensaje (lección Bug D / updatePlaceDuration) —

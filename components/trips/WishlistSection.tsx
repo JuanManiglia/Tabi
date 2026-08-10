@@ -391,6 +391,7 @@ function AddWishSheet({ open, tripId, onClose, onCreated }: {
         cost:            null,
         is_shared:       false,
         split_count:     1,
+        paid_by:         null,
         segment_note:    null,
         starred:         false,
         next_mode:       null,

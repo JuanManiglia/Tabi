@@ -9,6 +9,8 @@ import { useCurrency, currencySymbol, CURRENCIES } from '@/lib/context/CurrencyC
 import { getRate, convertAmount } from '@/lib/currency/rates'
 import { scanReceipt } from '@/app/actions/ai'
 import { toast } from 'sonner'
+import { type BudgetMember } from '@/lib/trips/budget'
+import { PaidBySelector } from '@/components/trips/PaidBySelector'
 
 interface Props {
   open: boolean
@@ -18,7 +20,13 @@ interface Props {
   initialSplitCount: number
   saving?: boolean
   onClose: () => void
-  onSave: (cost: number | null, isShared: boolean, splitCount: number) => void
+  onSave: (cost: number | null, isShared: boolean, splitCount: number, paidBy: string | null) => void
+  /** Ronda O — de quién es el gasto ahora mismo (raw, puede ser null = del dueño). */
+  paidBy?: string | null
+  /** Dueño del viaje (fallback) + miembros seleccionables (mismo criterio que CostEditor). */
+  ownerId?: string
+  members?: BudgetMember[]
+  viewerId?: string | null
 }
 
 async function resizeToBase64(file: File, maxPx = 1200): Promise<string> {
@@ -41,7 +49,7 @@ async function resizeToBase64(file: File, maxPx = 1200): Promise<string> {
 
 export function ExpenseSheet({
   open, placeTitle, initialCost, initialIsShared, initialSplitCount,
-  saving, onClose, onSave,
+  saving, onClose, onSave, paidBy, ownerId, members = [], viewerId,
 }: Props) {
   const currency = useCurrency()
   const symbol   = currencySymbol(currency)
@@ -49,6 +57,7 @@ export function ExpenseSheet({
   const [amount,    setAmount]    = useState('')
   const [isShared,  setIsShared]  = useState(false)
   const [split,     setSplit]     = useState(2)
+  const [paidByState, setPaidByState] = useState<string | null>(null)
   const [scanning,  setScanning]  = useState(false)
   const [mounted,   setMounted]   = useState(false)
   // Expense can be typed in another currency (a ramen in ¥ on a EUR trip);
@@ -68,6 +77,10 @@ export function ExpenseSheet({
     setIsShared(initialIsShared)
     setSplit(Math.max(2, initialSplitCount))
     setExpCurrency(currency)
+    // Ronda O — gasto YA existente: respeta a quién estaba atribuido (o el
+    // dueño, si nunca se guardó ninguno). Gasto NUEVO (sin coste todavía):
+    // por defecto, quien lo está creando ahora mismo.
+    setPaidByState(initialCost != null ? (paidBy ?? ownerId ?? null) : (viewerId ?? ownerId ?? null))
     setTimeout(() => inputRef.current?.focus(), 120)
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open])
@@ -212,6 +225,14 @@ export function ExpenseSheet({
               ))}
             </div>
 
+            {/* "Es un gasto de…" — Ronda O: solo si NO es compartido (compartido
+                sigue repartiéndose ÷split entre todos, el picker no aplica). */}
+            {!isShared && (
+              <div className="mb-3">
+                <PaidBySelector members={members} value={paidByState} onChange={setPaidByState} />
+              </div>
+            )}
+
             {/* Split count */}
             {isShared && (
               <div className="flex items-center justify-between bg-surface-subtle rounded-2xl px-5 py-3.5 mb-3">
@@ -251,14 +272,14 @@ export function ExpenseSheet({
             </button>
 
             {/* Save */}
-            <Button variant="primary" size="lg" fullWidth loading={saving} onClick={() => onSave(cost, isShared, isShared ? split : 1)}>
+            <Button variant="primary" size="lg" fullWidth loading={saving} onClick={() => onSave(cost, isShared, isShared ? split : 1, paidByState)}>
               Guardar gasto
             </Button>
 
             {/* Delete — only when there's an existing expense */}
             {initialCost != null && (
               <button
-                onClick={() => onSave(null, false, 1)}
+                onClick={() => onSave(null, false, 1, paidByState)}
                 disabled={saving}
                 className="w-full py-3 text-sm text-red-400 hover:text-red-500 transition-colors disabled:opacity-50"
               >

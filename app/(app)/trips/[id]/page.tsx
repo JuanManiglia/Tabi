@@ -60,6 +60,7 @@ export default async function TripDetailPage({ params }: { params: { id: string 
       ownerProfile={ownerProfile ?? null}
       placesLimit={placesLimit}
       myRole={myRole}
+      viewerId={user?.id ?? null}
     />
   )
 }

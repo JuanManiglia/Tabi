@@ -10,6 +10,7 @@ import { track } from '@/lib/analytics'
 import { AttachmentList } from './AttachmentList'
 import { SharedCostField } from './SharedCostField'
 import { CostEditor } from './CostEditor'
+import { type BudgetMember } from '@/lib/trips/budget'
 
 // Reservas del viaje sobre la tabla trip_bookings, repartidas en dos sitios:
 // el coche de alquiler vive bajo Transporte (mode="car") y el resto (tour,
@@ -27,7 +28,17 @@ const KINDS: Record<BookingKind, { label: string; icon: React.ElementType; tile:
 const fmtDate = (d: string | null) =>
   d ? new Date(d + 'T00:00:00').toLocaleDateString('es-ES', { weekday: 'short', day: 'numeric', month: 'short' }) : null
 
-export function BookingsSection({ tripId, mode = 'general', tripPeopleCount, canEdit }: { tripId: string; mode?: 'car' | 'general'; tripPeopleCount: number; canEdit: boolean }) {
+export function BookingsSection({ tripId, mode = 'general', tripPeopleCount, canEdit, ownerId, members, viewerId }: {
+  tripId: string
+  mode?: 'car' | 'general'
+  tripPeopleCount: number
+  canEdit: boolean
+  /** Ronda O — dueño del viaje (fallback de paid_by), miembros seleccionables
+   *  en "Es un gasto de…" y quién mira (default al crear un gasto nuevo). */
+  ownerId: string
+  members: BudgetMember[]
+  viewerId: string | null
+}) {
   const currency = useCurrency()
   const carMode  = mode === 'car'
   const visibleKinds: BookingKind[] = carMode ? ['car'] : ['tour', 'ticket', 'restaurant', 'other']
@@ -93,11 +104,11 @@ export function BookingsSection({ tripId, mode = 'general', tripPeopleCount, can
 
   // Edición de coste/reparto desde la tarjeta (Ronda H) — optimista con
   // revert si falla; el mensaje de error ya viene legible (Bug D).
-  const handleCostChange = async (bookingId: string, cost: number | null, isShared: boolean, splitCount: number) => {
+  const handleCostChange = async (bookingId: string, cost: number | null, isShared: boolean, splitCount: number, paidBy: string | null) => {
     const prev = bookings.find(b => b.id === bookingId) ?? null
-    setBookings(list => list.map(b => b.id === bookingId ? { ...b, cost, is_shared: isShared, split_count: splitCount } : b))
+    setBookings(list => list.map(b => b.id === bookingId ? { ...b, cost, is_shared: isShared, split_count: splitCount, paid_by: paidBy } : b))
     try {
-      await updateTripBooking(bookingId, tripId, { cost, isShared, splitCount })
+      await updateTripBooking(bookingId, tripId, { cost, isShared, splitCount, paidBy })
     } catch (err) {
       if (prev) setBookings(list => list.map(b => b.id === bookingId ? prev : b))
       toast.error(err instanceof Error ? err.message : 'No se pudo guardar')
@@ -156,8 +167,11 @@ export function BookingsSection({ tripId, mode = 'general', tripPeopleCount, can
               booking={b}
               tripPeopleCount={tripPeopleCount}
               onDelete={() => remove(b)}
-              onCostChange={(cost, isShared, splitCount) => handleCostChange(b.id, cost, isShared, splitCount)}
+              onCostChange={(cost, isShared, splitCount, paidBy) => handleCostChange(b.id, cost, isShared, splitCount, paidBy)}
               canEdit={canEdit}
+              ownerId={ownerId}
+              members={members}
+              viewerId={viewerId}
             />
           ))}
 
@@ -275,19 +289,22 @@ export function BookingsSection({ tripId, mode = 'general', tripPeopleCount, can
 
 // ─── Booking card ─────────────────────────────────────────────────────────────
 
-function BookingCard({ booking, tripPeopleCount, onDelete, onCostChange, canEdit }: {
+function BookingCard({ booking, tripPeopleCount, onDelete, onCostChange, canEdit, ownerId, members, viewerId }: {
   booking: TripBooking
   tripPeopleCount: number
   onDelete: () => void
-  onCostChange: (cost: number | null, isShared: boolean, splitCount: number) => Promise<void>
+  onCostChange: (cost: number | null, isShared: boolean, splitCount: number, paidBy: string | null) => Promise<void>
   canEdit: boolean
+  ownerId: string
+  members: BudgetMember[]
+  viewerId: string | null
 }) {
   const cfg  = KINDS[booking.kind] ?? KINDS.other
   const Icon = cfg.icon
   const [savingCost, setSavingCost] = useState(false)
-  const handleCost = async (cost: number | null, isShared: boolean, splitCount: number) => {
+  const handleCost = async (cost: number | null, isShared: boolean, splitCount: number, paidBy: string | null) => {
     setSavingCost(true)
-    await onCostChange(cost, isShared, splitCount)
+    await onCostChange(cost, isShared, splitCount, paidBy)
     setSavingCost(false)
   }
   return (
@@ -327,6 +344,10 @@ function BookingCard({ booking, tripPeopleCount, onDelete, onCostChange, canEdit
                 onSave={handleCost}
                 className="text-xs font-semibold text-ink"
                 readOnly={!canEdit}
+                paidBy={booking.paid_by}
+                ownerId={ownerId}
+                members={members}
+                viewerId={viewerId}
               />
             </div>
             <AttachmentList tripId={booking.trip_id} parentType="booking" parentId={booking.id} />

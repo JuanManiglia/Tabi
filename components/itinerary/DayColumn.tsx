@@ -26,6 +26,7 @@ import { NearbyFoodSheet } from '@/components/map/NearbyFoodSheet'
 import { TabiLoader } from '@/components/brand/TabiLoader'
 import { useCurrency, currencySymbol } from '@/lib/context/CurrencyContext'
 import { track } from '@/lib/analytics'
+import { type BudgetMember } from '@/lib/trips/budget'
 
 interface Props {
   day: DayWithPlaces
@@ -44,7 +45,12 @@ interface Props {
   onUndoOptimize?: (dayId: string) => void
   canUndoOptimize?: boolean
   onPlaceFocus?: (place: Place) => void
-  onExpenseChange?: (placeId: string, cost: number | null, isShared: boolean, splitCount: number) => void
+  onExpenseChange?: (placeId: string, cost: number | null, isShared: boolean, splitCount: number, paidBy: string | null) => void
+  /** Ronda O — dueño del viaje (fallback de paid_by), miembros seleccionables
+   *  en "Es un gasto de…" (ExpenseSheet, vía PlaceItem) y quién mira. */
+  ownerId?: string
+  members?: BudgetMember[]
+  viewerId?: string | null
   /** "Ajustar duraciones con IA" acaba de escribir duration_min en estas paradas — patchea el estado local. */
   onDurationsAdjusted?: (updated: AdjustedDuration[]) => void
   /** Edición MANUAL de estancia desde la tarjeta — patchea items en ItineraryBoard (mismo patrón que onExpenseChange). */
@@ -73,7 +79,7 @@ interface Props {
 export function DayColumn({
   day, dayIndex, places, tripId, tripTitle, destination,
   segmentModes, segmentDurations, segmentTransit,
-  onPlaceAdded, onPlaceDeleted, onSegmentModeChange, onOptimizeDay, onUndoOptimize, canUndoOptimize, onPlaceFocus, onExpenseChange, onDurationsAdjusted, onDurationChange,
+  onPlaceAdded, onPlaceDeleted, onSegmentModeChange, onOptimizeDay, onUndoOptimize, canUndoOptimize, onPlaceFocus, onExpenseChange, ownerId, members, viewerId, onDurationsAdjusted, onDurationChange,
   accommodations, wishlistPlaces, flights, allTripPlaces, closedPlaceIds, permanentlyClosedIds, closingByPlaceId, highlightedPlaceId, tripDayEndMin, tripDayStartMin,
   allDays, allItems, canEdit,
 }: Props) {
@@ -519,7 +525,7 @@ export function DayColumn({
                     category: 'hotel',
                     notes: null, address: (checkOutDay ?? stayForDay)!.address,
                     start_time: null, end_time: null, duration_min: null, duration_source: null,
-                    cost: null, is_shared: false, split_count: 1,
+                    cost: null, is_shared: false, split_count: 1, paid_by: null,
                     segment_note: null, starred: false, next_mode: null,
                     lat: loc.lat, lng: loc.lng, google_place_id: null, photo_url: null,
                     sort_order: 0,
@@ -567,7 +573,7 @@ export function DayColumn({
                               id: p.id, trip_id: tripId, trip_day_id: day.id,
                               title: p.title, category: p.category as PlaceCategory,
                               notes: null, address: p.address ?? null, start_time: null, end_time: null,
-                              duration_min: null, duration_source: null, cost: null, is_shared: false, split_count: 1,
+                              duration_min: null, duration_source: null, cost: null, is_shared: false, split_count: 1, paid_by: null,
                               segment_note: null, starred: false, next_mode: null,
                               lat: p.lat ?? null, lng: p.lng ?? null,
                               google_place_id: p.googlePlaceId ?? null,
@@ -592,6 +598,9 @@ export function DayColumn({
                       onFocus={onPlaceFocus}
                       onDelete={placeId => onPlaceDeleted(day.id, placeId)}
                       onExpenseChange={onExpenseChange}
+                      ownerId={ownerId}
+                      members={members}
+                      viewerId={viewerId}
                       onDurationChange={onDurationChange}
                       closedWarning={closedPlaceIds?.has(place.id)}
                       permanentlyClosed={permanentlyClosedIds?.has(place.id)}
@@ -668,7 +677,7 @@ export function DayColumn({
                   id: place.id, trip_id: tripId, trip_day_id: day.id,
                   title: place.title, category: place.category as PlaceCategory,
                   notes: null, address: place.address ?? null, start_time: null, end_time: null,
-                  duration_min: null, duration_source: null, cost: null, is_shared: false, split_count: 1,
+                  duration_min: null, duration_source: null, cost: null, is_shared: false, split_count: 1, paid_by: null,
                   segment_note: null, starred: false, next_mode: null,
                   lat: place.lat ?? null, lng: place.lng ?? null,
                   google_place_id: place.googlePlaceId ?? null,
@@ -805,6 +814,7 @@ function ReturnToHotelButton({
         cost:           null,
         is_shared:      false,
         split_count:    1,
+        paid_by:        null,
         segment_note:   null,
         starred:        false,
         next_mode:      null,

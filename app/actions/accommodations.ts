@@ -18,6 +18,8 @@ export type AccommodationInput = {
   notes?: string | null
   isShared?: boolean
   splitCount?: number
+  /** Ronda O — de quién es el gasto (null = del dueño del viaje). */
+  paidBy?: string | null
 }
 
 export async function createAccommodation(input: AccommodationInput): Promise<Accommodation> {
@@ -65,6 +67,7 @@ export async function updateAccommodation(id: string, tripId: string, input: Par
       ...(input.notes          !== undefined && { notes: input.notes }),
       ...(input.isShared       !== undefined && { is_shared: input.isShared }),
       ...(input.splitCount     !== undefined && { split_count: input.splitCount }),
+      ...(input.paidBy         !== undefined && { paid_by: input.paidBy }),
     })
     .eq('id', id)
     .eq('trip_id', tripId)

@@ -191,6 +191,7 @@ export function SuggestPlacesButton({ tripId, dayId, dayNumber, tripTitle, desti
         cost:            null,
         is_shared:       false,
         split_count:     1,
+        paid_by:         null,
         segment_note:    null,
         starred:         false,
         next_mode:       null,

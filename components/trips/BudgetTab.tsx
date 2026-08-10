@@ -1,5 +1,5 @@
 'use client'
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import { PencilLine, Check, Wallet, BadgePercent } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
@@ -9,9 +9,10 @@ import { type Accommodation } from '@/lib/trips/accommodations'
 import { type Flight } from '@/lib/trips/flights'
 import { type PlaceMap } from '@/components/itinerary/ItineraryBoard'
 import { CATEGORY_CONFIG } from '@/components/itinerary/categoryConfig'
-import { updateTripBudget } from '@/app/actions/trips'
+import { updateTripCurrency } from '@/app/actions/trips'
 import { getTripBookings, type TripBooking } from '@/app/actions/bookings'
-import { computeBudgetTotals } from '@/lib/trips/budget'
+import { getTripMemberBudgets, upsertMyBudget, type MemberBudget } from '@/app/actions/memberBudgets'
+import { computeBudgetTotals, type BudgetMember } from '@/lib/trips/budget'
 import { useCurrency, currencySymbol, CURRENCIES } from '@/lib/context/CurrencyContext'
 import { LedgerSection } from './LedgerSection'
 
@@ -24,6 +25,11 @@ interface Props {
   onCurrencyChange: (currency: string) => void
   /** Ronda I — false para un colaborador 'viewer': sin editar presupuesto ni tocar el ledger. */
   canEdit: boolean
+  /** Ronda O — dueño del viaje (fallback de paid_by), miembros del viaje
+   *  (dueño + colaboradores aceptados) y quién mira (mi anillo/mi fila). */
+  ownerId: string
+  members: BudgetMember[]
+  viewerId: string | null
 }
 
 const fmt = (n: number) =>
@@ -79,13 +85,32 @@ const TAX_FREE_RATES: Record<string, { rate: number; name: string }> = {
   'Dinamarca':        { rate: 0.25, name: 'Dinamarca' },
 }
 
-export function BudgetTab({ trip, itinerary, items, stays, flights, onCurrencyChange, canEdit }: Props) {
+export function BudgetTab({ trip, itinerary, items, stays, flights, onCurrencyChange, canEdit, ownerId, members, viewerId }: Props) {
   const currency  = useCurrency()
   const symbol    = currencySymbol(currency)
 
-  const [budget,        setBudget]        = useState<number | null>(trip.budget)
+  // Ronda O — el presupuesto ya NO vive en trips.budget (columna heredada,
+  // el código deja de leerla/escribirla): cada miembro lleva el suyo en
+  // trip_member_budgets. Se carga su propia copia por cliente, igual que
+  // bookings (no vive en TripDetailView todavía).
+  const [memberBudgets, setMemberBudgets] = useState<MemberBudget[]>([])
+  const reloadMemberBudgets = useCallback(() => {
+    getTripMemberBudgets(trip.id).then(setMemberBudgets).catch(() => {})
+  }, [trip.id])
+  useEffect(() => { reloadMemberBudgets() }, [reloadMemberBudgets])
+  const myBudget = memberBudgets.find(b => b.user_id === viewerId)?.budget ?? null
+  // "Viaje entero" solo mide contra la SUMA si TODOS los miembros definieron
+  // el suyo — si falta alguno, la suma mentiría (contaría 0 para quien no
+  // definió, no "sin dato"). members.length<2 (viaje en solitario) también
+  // cuenta como "completo": la suma es, sencillamente, mi propio presupuesto.
+  const definedCount   = members.filter(m => memberBudgets.some(b => b.user_id === m.id)).length
+  const allHaveBudget  = definedCount === members.length && members.length > 0
+  const groupBudgetSum = allHaveBudget
+    ? members.reduce((s, m) => s + (memberBudgets.find(b => b.user_id === m.id)?.budget ?? 0), 0)
+    : null
+
   const [editingBudget, setEditingBudget] = useState(false)
-  const [budgetInput,   setBudgetInput]   = useState(String(trip.budget ?? ''))
+  const [budgetInput,   setBudgetInput]   = useState(String(myBudget ?? ''))
   const [currencyInput, setCurrencyInput] = useState(currency)
 
   // Reservas (coche, tour, entrada, restaurante…) — igual que BookingsSection,
@@ -97,32 +122,35 @@ export function BudgetTab({ trip, itinerary, items, stays, flights, onCurrencyCh
   }, [trip.id])
 
   // Live totals from shared items state — funde places + hospedaje +
-  // transporte + reservas, cada uno con su propio reparto (Ronda G).
+  // transporte + reservas, cada uno con su propio reparto (Ronda G), ahora
+  // atribuidos por persona (paid_by, Ronda O).
   const allPlaces = itinerary.flatMap(d => items[d.id] ?? [])
   const {
-    personalTotal, groupTotal, myGroupShare, totalSpent, myTotal,
+    personalTotal, groupTotal, myGroupShare, totalSpent, myTotal, porPersona,
     byCategory, byCategoryMine, byDay: byDayTotals, byDayMine: byDayMineTotals,
-  } = computeBudgetTotals(itinerary, items, stays, flights, bookings)
+  } = computeBudgetTotals(itinerary, items, stays, flights, bookings, ownerId, members, viewerId)
 
-  // trips.budget es PERSONAL (cada uno lleva el suyo) — por defecto la
-  // cabecera, el desglose por categoría y el por-día se miden contra MI
-  // gasto (myTotal), nunca el gasto íntegro del grupo (Ronda H2: un hotel de
-  // 200€ ÷2 antes comía 200 del presupuesto en vez de 100). El toggle deja
-  // ver "Viaje entero" para el panorama completo, pero el número que cuenta
-  // contra el presupuesto sigue siendo el que corresponde a la vista activa.
+  // Mi presupuesto es PERSONAL (cada uno lleva el suyo, Ronda O) — por
+  // defecto la cabecera, el desglose por categoría y el por-día se miden
+  // contra MI gasto (myTotal), nunca el gasto íntegro del grupo (Ronda H2: un
+  // hotel de 200€ ÷2 antes comía 200 del presupuesto en vez de 100). El
+  // toggle deja ver "Viaje entero" para el panorama completo, pero el
+  // presupuesto contra el que se mide también cambia con la vista: mi fila,
+  // o la suma de todas (si están todas definidas).
   const [view, setView] = useState<'mine' | 'trip'>('mine')
   const spent          = view === 'mine' ? myTotal : totalSpent
   const spentSecondary = view === 'mine' ? totalSpent : myTotal
   const secondaryLabel = view === 'mine' ? 'Coste total del viaje' : 'Tu parte'
+  const activeBudget   = view === 'mine' ? myBudget : groupBudgetSum
 
-  const hasBudget  = budget != null && budget > 0
-  const remaining  = hasBudget ? budget - spent : null
-  const isOver     = hasBudget && spent > budget
+  const hasBudget  = activeBudget != null && activeBudget > 0
+  const remaining  = hasBudget ? activeBudget - spent : null
+  const isOver     = hasBudget && spent > activeBudget
 
   // Anillo (Feature C) — % real sin capar (isOver puede pasar de 100, el
   // relleno visual sí se capa a 360° pero el número del centro no miente).
   // Coral hasta el 80%; 80-100% ámbar de aviso; superado el 100%, rojo.
-  const pctRaw     = hasBudget ? (spent / budget) * 100 : 0
+  const pctRaw     = hasBudget ? (spent / activeBudget!) * 100 : 0
   const pctDisplay = Math.round(pctRaw)
   const ringFillPct = Math.min(pctRaw, 100)
   const ringColor  = pctRaw > 100 ? '#ef4444' : pctRaw >= 80 ? '#f59e0b' : '#ff6b6b'
@@ -165,24 +193,32 @@ export function BudgetTab({ trip, itinerary, items, stays, flights, onCurrencyCh
   const byDay = itinerary.map((d, i) => ({ day: d, total: activeByDayTotals[i]?.total ?? 0 }))
 
   const openEdit = () => {
-    setBudgetInput(budget != null ? String(budget) : '')
+    setBudgetInput(myBudget != null ? String(myBudget) : '')
     setCurrencyInput(currency)
     setEditingBudget(true)
   }
 
+  // Ronda O — el importe (mi fila en trip_member_budgets) y la moneda (sigue
+  // siendo de nivel-viaje) ya son DOS acciones distintas bajo el mismo
+  // formulario/botón — mismo UX que antes, dos escrituras. Optimista con
+  // recarga (en vez de revert manual — es más simple con una lista que con
+  // un único número) si falla.
   const saveBudget = async () => {
     const newBudget   = budgetInput ? parseFloat(budgetInput) : null
     const newCurrency = currencyInput
-    const prevBudget  = budget
-    // Optimistic: apply + close immediately so it feels instant, then persist.
-    setBudget(newBudget)
+    setMemberBudgets(prev => {
+      const rest = prev.filter(b => b.user_id !== viewerId)
+      return newBudget != null && viewerId ? [...rest, { user_id: viewerId, budget: newBudget }] : rest
+    })
     if (newCurrency !== currency) onCurrencyChange(newCurrency)
     setEditingBudget(false)
     try {
-      await updateTripBudget(trip.id, newBudget, newCurrency)
+      if (viewerId) await upsertMyBudget(trip.id, newBudget)
+      if (newCurrency !== currency) await updateTripCurrency(trip.id, newCurrency)
       toast.success('Presupuesto guardado')
     } catch {
-      setBudget(prevBudget)
+      reloadMemberBudgets()
+      if (newCurrency !== currency) onCurrencyChange(currency)
       toast.error('No se pudo guardar')
     }
   }
@@ -211,15 +247,20 @@ export function BudgetTab({ trip, itinerary, items, stays, flights, onCurrencyCh
       {/* ── Budget summary card ─────────────────────────────────────────── */}
       <div className="bg-surface rounded-2xl border border-ink/[0.06] shadow-card p-5 space-y-4">
         <div className="flex items-center justify-between">
-          <p className="text-sm font-semibold text-ink">Presupuesto total</p>
+          <p className="text-sm font-semibold text-ink">
+            {view === 'mine' ? 'Mi presupuesto' : 'Presupuesto del viaje'}
+          </p>
+          {/* Ronda O — el lápiz SIEMPRE edita MI fila (trip_member_budgets),
+              pase lo que pase con la vista activa: no hay forma de editar el
+              presupuesto de otro desde aquí. */}
           {canEdit && !editingBudget && (
-            hasBudget ? (
+            myBudget != null ? (
               <button
                 onClick={openEdit}
                 className="flex items-center gap-1.5 text-xs text-ink-muted hover:text-brand-400 transition-colors"
               >
                 <PencilLine size={12} />
-                {symbol} {fmt(budget)}
+                {symbol} {fmt(myBudget)}
               </button>
             ) : (
               <button
@@ -227,7 +268,7 @@ export function BudgetTab({ trip, itinerary, items, stays, flights, onCurrencyCh
                 className="flex items-center gap-1.5 px-3 py-1.5 bg-brand-400 text-white text-xs font-semibold rounded-lg hover:bg-brand-500 transition-colors"
               >
                 <PencilLine size={12} />
-                Establecer presupuesto
+                Definir mi presupuesto
               </button>
             )
           )}
@@ -291,7 +332,7 @@ export function BudgetTab({ trip, itinerary, items, stays, flights, onCurrencyCh
                 <p className="text-xs text-ink-faint">Llevo gastado</p>
                 <p className="text-xl font-bold text-ink font-display tabular-nums leading-tight">
                   {symbol} {fmt(spent)}{' '}
-                  <span className="text-sm font-normal text-ink-muted">de {symbol} {fmt(budget)}</span>
+                  <span className="text-sm font-normal text-ink-muted">de {symbol} {fmt(activeBudget!)}</span>
                 </p>
                 <p className="text-xs mt-0.5 tabular-nums">
                   {isOver ? (
@@ -317,8 +358,10 @@ export function BudgetTab({ trip, itinerary, items, stays, flights, onCurrencyCh
           </>
         ) : (
           <>
-            {/* Sin presupuesto definido — nada de anillo (no hay contra qué
-                medir el %), mismo estado que ya existía. */}
+            {/* Sin presupuesto (contra el que medir el %) para la vista
+                activa. En "mine": no definí el mío. En "trip": falta al
+                menos un miembro por definir el suyo — la suma mentiría si
+                sumara solo los que sí tienen (Ronda O). */}
             <div className="flex items-end justify-between">
               <div>
                 <p className="text-2xl font-bold text-ink font-display">
@@ -330,6 +373,11 @@ export function BudgetTab({ trip, itinerary, items, stays, flights, onCurrencyCh
             {groupTotal > 0 && (
               <p className="text-[11px] text-ink-faint">
                 {secondaryLabel}: {symbol} {fmt(spentSecondary)}
+              </p>
+            )}
+            {view === 'trip' && members.length > 1 && (
+              <p className="text-[11px] text-ink-faint">
+                {definedCount} de {members.length} con presupuesto definido
               </p>
             )}
           </>
@@ -347,6 +395,50 @@ export function BudgetTab({ trip, itinerary, items, stays, flights, onCurrencyCh
             highlight
             hint={groupTotal > 0 ? 'del grupo' : 'sin gastos compartidos'}
           />
+        </div>
+      )}
+
+      {/* ── Por persona (Ronda O) — quién ha gastado qué. "compartidos" es el
+          mismo valor para todos los miembros (mismo criterio que "Mi parte"
+          arriba): el esquema no guarda quién participa en cada reparto, solo
+          cuántos (split_count). */}
+      {totalSpent > 0 && porPersona.length > 1 && (
+        <div className="bg-surface rounded-2xl border border-ink/[0.06] shadow-card p-5 space-y-4">
+          <p className="text-xs font-semibold text-ink-faint uppercase tracking-widest">Por persona</p>
+          <div className="space-y-3">
+            {(() => {
+              const maxTotal = Math.max(...porPersona.map(p => p.total), 1)
+              return porPersona.map(p => {
+                const member = members.find(m => m.id === p.memberId)
+                if (!member) return null
+                const barPct = (p.total / maxTotal) * 100
+                return (
+                  <div key={p.memberId} className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <PersonAvatar member={member} />
+                        <div className="min-w-0">
+                          <p className="text-xs font-medium text-ink truncate">
+                            {member.id === viewerId ? 'Tú' : member.name}
+                          </p>
+                          <p className="text-[10.5px] text-ink-faint truncate">
+                            personal {symbol} {fmt(p.personal)} · compartidos {symbol} {fmt(p.compartidos)}
+                          </p>
+                        </div>
+                      </div>
+                      <span className="text-xs font-semibold text-ink tabular-nums flex-shrink-0">{symbol} {fmt(p.total)}</span>
+                    </div>
+                    <div className="h-1.5 bg-surface-subtle rounded-full overflow-hidden">
+                      <div
+                        className="h-full bg-brand-400/60 rounded-full transition-all duration-500"
+                        style={{ width: `${barPct}%` }}
+                      />
+                    </div>
+                  </div>
+                )
+              })
+            })()}
+          </div>
         </div>
       )}
 
@@ -442,6 +534,18 @@ export function BudgetTab({ trip, itinerary, items, stays, flights, onCurrencyCh
           </p>
         </div>
       )}
+    </div>
+  )
+}
+
+function PersonAvatar({ member }: { member: BudgetMember }) {
+  if (member.avatarUrl) {
+    // eslint-disable-next-line @next/next/no-img-element
+    return <img src={member.avatarUrl} alt="" referrerPolicy="no-referrer" className="w-7 h-7 rounded-full object-cover flex-shrink-0" />
+  }
+  return (
+    <div className="w-7 h-7 rounded-full bg-brand-400/15 text-brand-500 flex items-center justify-center text-[11px] font-bold flex-shrink-0">
+      {member.name.slice(0, 1).toUpperCase()}
     </div>
   )
 }

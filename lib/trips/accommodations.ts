@@ -18,6 +18,9 @@ export interface Accommodation {
    *  significado que en `places` (ExpenseSheet). */
   is_shared: boolean
   split_count: number
+  /** De quién es este gasto NO compartido (Ronda O, migración 036) — null =
+   *  del dueño del viaje. Mismo significado que en `places`. */
+  paid_by: string | null
 }
 
 /** Returns the accommodation where the user slept on the night before `dayDate`. */

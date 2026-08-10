@@ -32,6 +32,10 @@ export interface Place {
   starred: boolean
   /** Modo de trayecto elegido para el tramo que SALE de esta parada (persistente). */
   next_mode: string | null
+  /** De quién es este gasto NO compartido (Ronda O, migración 036) — null =
+   *  del dueño del viaje (fallback en código, gastos antiguos sin backfill).
+   *  Un gasto compartido (is_shared) se reparte igual, independientemente de esto. */
+  paid_by: string | null
 }
 
 export interface DayWithPlaces {
@@ -62,7 +66,7 @@ export async function getTripItinerary(tripId: string): Promise<DayWithPlaces[]>
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const { data: places, error: placesError } = await (supabase
     .from('places')
-    .select('id, trip_id, trip_day_id, title, category, notes, address, lat, lng, google_place_id, photo_url, start_time, end_time, duration_min, duration_source, cost, is_shared, split_count, segment_note, sort_order, starred, next_mode')
+    .select('id, trip_id, trip_day_id, title, category, notes, address, lat, lng, google_place_id, photo_url, start_time, end_time, duration_min, duration_source, cost, is_shared, split_count, segment_note, sort_order, starred, next_mode, paid_by')
     .eq('trip_id', tripId)
     .order('sort_order') as any) as { data: Place[] | null; error: { message: string } | null }
 

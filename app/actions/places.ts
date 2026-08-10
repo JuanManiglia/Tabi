@@ -76,15 +76,21 @@ export async function updatePlaceExpense(
   isShared: boolean,
   splitCount: number,
   tripId: string,
+  /** Ronda O — de quién es el gasto (null = del dueño del viaje). Solo tiene
+   *  sentido cuando no es compartido; se guarda igual aunque isShared sea
+   *  true (el reparto ÷splitCount manda para el cálculo, no se pierde el dato). */
+  paidBy?: string | null,
 ): Promise<void> {
   const supabase = await createClient()
   const { error } = await supabase
     .from('places')
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    .update({ cost, is_shared: isShared, split_count: splitCount } as any)
+    .update({ cost, is_shared: isShared, split_count: splitCount, ...(paidBy !== undefined && { paid_by: paidBy }) } as any)
     .eq('id', placeId)
     .eq('trip_id', tripId)
-  if (error) throw error
+  // Error PLANO con solo el mensaje (lección Bug D / updatePlaceDuration) —
+  // el PostgrestError crudo no sobrevive limpio el límite de la server action.
+  if (error) throw new Error(error.message)
 }
 
 export async function updateSegmentNote(placeId: string, note: string, tripId: string): Promise<void> {

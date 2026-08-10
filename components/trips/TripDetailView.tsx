@@ -33,6 +33,7 @@ import { haversineKm } from '@/lib/trips/schedule'
 import { useIsDesktop } from '@/lib/hooks/useIsDesktop'
 import { CurrencyContext } from '@/lib/context/CurrencyContext'
 import { CollaboratorsSection } from './CollaboratorsSection'
+import { type BudgetMember } from '@/lib/trips/budget'
 import { cn } from '@/lib/utils'
 
 interface Props {
@@ -50,6 +51,10 @@ interface Props {
   /** Mi rol en el viaje (Ronda I), computado en la page server-side desde
    *  trip.owner_id + colaboradores. 'viewer' apaga todas las mutaciones. */
   myRole: 'owner' | CollaboratorRole
+  /** Ronda O — quién mira, desde auth.getUser() en la page (server). null sin
+   *  sesión. Fuente de "mi presupuesto"/"mi gasto" y default de "Es un gasto
+   *  de…" al crear un gasto nuevo. */
+  viewerId: string | null
 }
 
 const sectionFade = {
@@ -147,7 +152,7 @@ function useDayOptimizer(tripId: string, items: PlaceMap, setItems: React.Dispat
   return { optimizeDay, undoOptimize, undoByDay, invalidateUndo }
 }
 
-export function TripDetailView({ trip, itinerary, initialStays, initialWishlist, initialFlights, initialDiary, initialCollaborators, ownerProfile, placesLimit, myRole }: Props) {
+export function TripDetailView({ trip, itinerary, initialStays, initialWishlist, initialFlights, initialDiary, initialCollaborators, ownerProfile, placesLimit, myRole, viewerId }: Props) {
   // Ronda I — un colaborador 'viewer' ve todo pero no muta el plan: nada de
   // drag, papeleras, editores, altas ni IA de escritura. SÍ conserva: añadir a
   // la lista de deseos (petición explícita) y votar/comentar (opinión, ya
@@ -264,6 +269,17 @@ export function TripDetailView({ trip, itinerary, initialStays, initialWishlist,
   // "quién cuenta como persona del viaje". Prefill del reparto de gasto en
   // hospedaje/transporte/reservas (Ronda G): "Sois N en este viaje".
   const tripPeopleCount = 1 + initialCollaborators.filter(c => c.status === 'accepted').length
+  // Ronda O — dueño + colaboradores aceptados como BudgetMember (id/nombre/
+  // avatar) para el picker "Es un gasto de…" y el desglose "Por persona" de
+  // BudgetTab. Mismo criterio de "quién cuenta" que tripPeopleCount arriba.
+  // useMemo: identidad estable mientras ownerProfile/initialCollaborators no
+  // cambien — porPersona/PaidBySelector lo reciben como prop en cascada.
+  const members = useMemo<BudgetMember[]>(() => [
+    { id: trip.owner_id, name: ownerProfile?.name || ownerProfile?.email || 'Propietario', avatarUrl: ownerProfile?.avatar_url ?? null },
+    ...initialCollaborators
+      .filter((c): c is typeof c & { user_id: string } => c.status === 'accepted' && !!c.user_id)
+      .map(c => ({ id: c.user_id, name: c.display_name || c.email || 'Colaborador', avatarUrl: c.avatar_url })),
+  ], [trip.owner_id, ownerProfile, initialCollaborators])
   const [tripCurrency, setTripCurrency]   = useState(trip.currency ?? 'EUR')
   const [sessionWishlist, setSessionWishlist] = useState<Place[]>([])
   const focusKeyRef                       = useRef(0)
@@ -401,13 +417,13 @@ export function TripDetailView({ trip, itinerary, initialStays, initialWishlist,
     setSessionWishlist(prev => [...prev, place])
   }, [])
 
-  const handleExpenseChange = useCallback((placeId: string, cost: number | null, isShared: boolean, splitCount: number) => {
+  const handleExpenseChange = useCallback((placeId: string, cost: number | null, isShared: boolean, splitCount: number, paidBy: string | null) => {
     setItems(prev => {
       for (const dayId of Object.keys(prev)) {
         const idx = prev[dayId].findIndex(p => p.id === placeId)
         if (idx !== -1) {
           const dayPlaces = [...prev[dayId]]
-          dayPlaces[idx]  = { ...dayPlaces[idx], cost, is_shared: isShared, split_count: splitCount }
+          dayPlaces[idx]  = { ...dayPlaces[idx], cost, is_shared: isShared, split_count: splitCount, paid_by: paidBy }
           return { ...prev, [dayId]: dayPlaces }
         }
       }
@@ -499,6 +515,9 @@ export function TripDetailView({ trip, itinerary, initialStays, initialWishlist,
               initialWishlist={initialWishlist}
               onAssignedToDay={handleAssignedToDay}
               onCurrencyChange={setTripCurrency}
+              ownerId={trip.owner_id}
+              members={members}
+              viewerId={viewerId}
             />
           </div>
         )}
@@ -515,6 +534,9 @@ export function TripDetailView({ trip, itinerary, initialStays, initialWishlist,
               items={items}
               setItems={setItems}
               onExpenseChange={handleExpenseChange}
+              ownerId={trip.owner_id}
+              members={members}
+              viewerId={viewerId}
               onPlacePatched={handlePlacePatched}
               accommodations={stays}
               wishlistPlaces={effectiveWishlist}
@@ -596,16 +618,16 @@ export function TripDetailView({ trip, itinerary, initialStays, initialWishlist,
               />
             )}
             {activeSection === 'stays' && (
-              <StaysSection tripId={trip.id} stays={stays} setStays={setStays} tripPeopleCount={tripPeopleCount} canEdit={canEdit} />
+              <StaysSection tripId={trip.id} stays={stays} setStays={setStays} tripPeopleCount={tripPeopleCount} canEdit={canEdit} ownerId={trip.owner_id} members={members} viewerId={viewerId} />
             )}
             {activeSection === 'flights' && (
               <div>
-                <FlightsSection tripId={trip.id} flights={flights} setFlights={setFlights} tripPeopleCount={tripPeopleCount} canEdit={canEdit} />
-                <BookingsSection tripId={trip.id} mode="car" tripPeopleCount={tripPeopleCount} canEdit={canEdit} />
+                <FlightsSection tripId={trip.id} flights={flights} setFlights={setFlights} tripPeopleCount={tripPeopleCount} canEdit={canEdit} ownerId={trip.owner_id} members={members} viewerId={viewerId} />
+                <BookingsSection tripId={trip.id} mode="car" tripPeopleCount={tripPeopleCount} canEdit={canEdit} ownerId={trip.owner_id} members={members} viewerId={viewerId} />
               </div>
             )}
             {activeSection === 'bookings' && (
-              <BookingsSection tripId={trip.id} mode="general" tripPeopleCount={tripPeopleCount} canEdit={canEdit} />
+              <BookingsSection tripId={trip.id} mode="general" tripPeopleCount={tripPeopleCount} canEdit={canEdit} ownerId={trip.owner_id} members={members} viewerId={viewerId} />
             )}
             {activeSection === 'wishlist' && (
               <WishlistSection
@@ -625,6 +647,9 @@ export function TripDetailView({ trip, itinerary, initialStays, initialWishlist,
                 flights={flights}
                 onCurrencyChange={setTripCurrency}
                 canEdit={canEdit}
+                ownerId={trip.owner_id}
+                members={members}
+                viewerId={viewerId}
               />
             )}
             {activeSection === 'people' && (
@@ -766,7 +791,12 @@ interface ItineraryTabProps {
   itinerary: DayWithPlaces[]
   items: PlaceMap
   setItems: React.Dispatch<React.SetStateAction<PlaceMap>>
-  onExpenseChange: (placeId: string, cost: number | null, isShared: boolean, splitCount: number) => void
+  onExpenseChange: (placeId: string, cost: number | null, isShared: boolean, splitCount: number, paidBy: string | null) => void
+  /** Ronda O — dueño del viaje (fallback de paid_by), miembros seleccionables
+   *  en "Es un gasto de…" (ExpenseSheet) y quién mira. */
+  ownerId: string
+  members: BudgetMember[]
+  viewerId: string | null
   /** Edición de estancia/⭐ hecha desde la FICHA del mapa (escritorio, MapPanel al lado del itinerario) — patchea items. */
   onPlacePatched: (placeId: string, patch: Partial<Place>) => void
   accommodations: Accommodation[]
@@ -853,7 +883,7 @@ function useClosedPlaces(tripId: string, itinerary: DayWithPlaces[], items: Plac
   return { closedPlaceIds, permanentlyClosedIds, closingByPlaceId }
 }
 
-function ItineraryTab({ trip, itinerary, items, setItems, onExpenseChange, onPlacePatched, accommodations, wishlistPlaces, onWishlistAdd, isLive, focusRequest, onPlaceFocus, flights, placesLimit, onNavigate, activeDayId, onActiveDayChange, segmentModes, onSegmentModeChange, segmentDurations, onDurationsComputed, onOptimizeDay, onUndoOptimize, undoByDay, onManualReorder, canEdit }: ItineraryTabProps) {
+function ItineraryTab({ trip, itinerary, items, setItems, onExpenseChange, ownerId, members, viewerId, onPlacePatched, accommodations, wishlistPlaces, onWishlistAdd, isLive, focusRequest, onPlaceFocus, flights, placesLimit, onNavigate, activeDayId, onActiveDayChange, segmentModes, onSegmentModeChange, segmentDurations, onDurationsComputed, onOptimizeDay, onUndoOptimize, undoByDay, onManualReorder, canEdit }: ItineraryTabProps) {
   const isDesktop = useIsDesktop()
   const [segmentTransit,   setSegmentTransit]   = useState<Record<string, DirectionStep[]>>({})
   // Sincronización mapa → itinerario: al clicar un pin, se resalta su parada
@@ -937,6 +967,9 @@ function ItineraryTab({ trip, itinerary, items, setItems, onExpenseChange, onPla
           onSegmentModeChange={onSegmentModeChange}
           onPlaceFocus={onPlaceFocus}
           onExpenseChange={onExpenseChange}
+          ownerId={ownerId}
+          members={members}
+          viewerId={viewerId}
           accommodations={accommodations}
           wishlistPlaces={wishlistPlaces}
           flights={flights}
@@ -1033,9 +1066,14 @@ interface MobileMapProps {
   initialWishlist: Place[]
   onAssignedToDay: (place: Place, dayId: string) => void
   onCurrencyChange: (currency: string) => void
+  /** Ronda O — dueño del viaje, miembros y viewer, para el BudgetTab
+   *  embebido en la pestaña Gastos del sheet (V2c). */
+  ownerId: string
+  members: BudgetMember[]
+  viewerId: string | null
 }
 
-function MobileMapSection({ trip, itinerary, items, wishlistPlaces, onWishlistAdd, onPlaceAdded, onPlacePatched, focusRequest, onPlaceFocus, flights, closedPlaceIds, permanentlyClosedIds, activeDayId, onActiveDayChange, segmentModes, segmentDurations, onDurationsComputed, onOptimizeDay, onUndoOptimize, undoByDay, canEdit, directionsRequest, onOpenDirections, stays, initialWishlist, onAssignedToDay, onCurrencyChange }: MobileMapProps & { focusRequest: { place: Place; key: number } | null; onPlaceFocus: (place: Place) => void }) {
+function MobileMapSection({ trip, itinerary, items, wishlistPlaces, onWishlistAdd, onPlaceAdded, onPlacePatched, focusRequest, onPlaceFocus, flights, closedPlaceIds, permanentlyClosedIds, activeDayId, onActiveDayChange, segmentModes, segmentDurations, onDurationsComputed, onOptimizeDay, onUndoOptimize, undoByDay, canEdit, directionsRequest, onOpenDirections, stays, initialWishlist, onAssignedToDay, onCurrencyChange, ownerId, members, viewerId }: MobileMapProps & { focusRequest: { place: Place; key: number } | null; onPlaceFocus: (place: Place) => void }) {
   const daysForMap = useMemo(
     () => itinerary.map(d => ({ ...d, places: items[d.id] ?? [] })),
     [itinerary, items],
@@ -1102,6 +1140,9 @@ function MobileMapSection({ trip, itinerary, items, wishlistPlaces, onWishlistAd
           initialWishlist={initialWishlist}
           onAssignedToDay={onAssignedToDay}
           onCurrencyChange={onCurrencyChange}
+          ownerId={ownerId}
+          members={members}
+          viewerId={viewerId}
         />
       )}
     </div>

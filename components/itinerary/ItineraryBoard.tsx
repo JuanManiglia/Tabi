@@ -19,6 +19,7 @@ import { type DayWithPlaces, type Place } from '@/lib/trips/places'
 import { type Accommodation } from '@/lib/trips/accommodations'
 import { type Flight } from '@/lib/trips/flights'
 import { type TravelMode } from '@/lib/trips/routes'
+import { type BudgetMember } from '@/lib/trips/budget'
 import { reorderPlaces, type AdjustedDuration } from '@/app/actions/places'
 import { DayColumn } from './DayColumn'
 import { DaySuggestions } from './DaySuggestions'
@@ -47,7 +48,12 @@ interface Props {
   segmentTransit?: Record<string, import('@/app/actions/routes').DirectionStep[]>
   onSegmentModeChange: (fromId: string, toId: string, mode: TravelMode) => void
   onPlaceFocus?: (place: Place) => void
-  onExpenseChange?: (placeId: string, cost: number | null, isShared: boolean, splitCount: number) => void
+  onExpenseChange?: (placeId: string, cost: number | null, isShared: boolean, splitCount: number, paidBy: string | null) => void
+  /** Ronda O — dueño del viaje (fallback de paid_by), miembros seleccionables
+   *  en "Es un gasto de…" (ExpenseSheet) y quién mira. */
+  ownerId?: string
+  members?: BudgetMember[]
+  viewerId?: string | null
   accommodations?: Accommodation[]
   wishlistPlaces?: Place[]
   flights?: Flight[]
@@ -101,7 +107,7 @@ const applyDurationChange = (items: PlaceMap, placeId: string, minutes: number |
   return next
 }
 
-export function ItineraryBoard({ days, tripId, tripTitle, destination, items, setItems, segmentModes, segmentDurations, segmentTransit, onSegmentModeChange, onPlaceFocus, onExpenseChange, accommodations, wishlistPlaces, flights, closedPlaceIds, permanentlyClosedIds, closingByPlaceId, suggestionsByDay, onNavigateSection, highlightedPlaceId, tripDayEndMin, tripDayStartMin, onOptimizeDay, onUndoOptimize, undoByDay, onManualReorder, canEdit }: Props) {
+export function ItineraryBoard({ days, tripId, tripTitle, destination, items, setItems, segmentModes, segmentDurations, segmentTransit, onSegmentModeChange, onPlaceFocus, onExpenseChange, ownerId, members, viewerId, accommodations, wishlistPlaces, flights, closedPlaceIds, permanentlyClosedIds, closingByPlaceId, suggestionsByDay, onNavigateSection, highlightedPlaceId, tripDayEndMin, tripDayStartMin, onOptimizeDay, onUndoOptimize, undoByDay, onManualReorder, canEdit }: Props) {
   const handlePlaceDeleted = useCallback((dayId: string, placeId: string) => {
     setItems(prev => ({ ...prev, [dayId]: (prev[dayId] ?? []).filter(p => p.id !== placeId) }))
   }, [setItems])
@@ -255,6 +261,9 @@ export function ItineraryBoard({ days, tripId, tripTitle, destination, items, se
             onSegmentModeChange={onSegmentModeChange}
             onPlaceFocus={onPlaceFocus}
             onExpenseChange={onExpenseChange}
+            ownerId={ownerId}
+            members={members}
+            viewerId={viewerId}
             onDurationsAdjusted={handleDurationsAdjusted}
             onDurationChange={handleDurationChange}
             accommodations={accommodations}

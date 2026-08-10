@@ -850,7 +850,7 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
         google_place_id: selected.googlePlaceId,
         photo_url:       selected.photoUrl,
         start_time: null, end_time: null, duration_min: null, duration_source: null,
-        cost: null, is_shared: false, split_count: 1, segment_note: null,
+        cost: null, is_shared: false, split_count: 1, paid_by: null, segment_note: null,
         starred: false, next_mode: null,
         sort_order,
       })
@@ -894,7 +894,7 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
         google_place_id: p.googlePlaceId,
         photo_url:       p.photoUrl,
         start_time: null, end_time: null, duration_min: null, duration_source: null,
-        cost: null, is_shared: false, split_count: 1, segment_note: null,
+        cost: null, is_shared: false, split_count: 1, paid_by: null, segment_note: null,
         starred: false, next_mode: null,
         sort_order,
       })
@@ -937,7 +937,7 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
         photo_url:       selected.photoUrl,
         notes: null, start_time: null, end_time: null,
         duration_min: null, duration_source: null, cost: null,
-        is_shared: false, split_count: 1, segment_note: null,
+        is_shared: false, split_count: 1, paid_by: null, segment_note: null,
         starred: false, next_mode: null,
         sort_order: maxSort + 1,
       })

@@ -7,6 +7,8 @@ import { cn } from '@/lib/utils'
 import { useIsDesktop } from '@/lib/hooks/useIsDesktop'
 import { useCurrency, currencySymbol } from '@/lib/context/CurrencyContext'
 import { SharedCostField } from './SharedCostField'
+import { PaidBySelector } from './PaidBySelector'
+import { type BudgetMember } from '@/lib/trips/budget'
 
 interface Props {
   cost: number | null
@@ -15,7 +17,7 @@ interface Props {
   /** 1 + colaboradores aceptados — prefill del reparto al marcar "Gasto compartido". */
   tripPeopleCount: number
   saving?: boolean
-  onSave: (cost: number | null, isShared: boolean, splitCount: number) => void
+  onSave: (cost: number | null, isShared: boolean, splitCount: number, paidBy: string | null) => void
   /** Clase del trigger cuando SÍ hay coste — cada tarjeta mantiene su propio tamaño. */
   className?: string
   label?: string
@@ -23,6 +25,15 @@ interface Props {
    *  no puede tocarlo: el trigger deja de ser un <button> y no hay "+ coste"
    *  cuando no hay ninguno todavía (nada que ofrecer para crear). */
   readOnly?: boolean
+  /** Ronda O — de quién es el gasto ahora mismo (raw, puede ser null = del dueño). */
+  paidBy?: string | null
+  /** Dueño del viaje — fallback de paidBy. Miembros seleccionables (dueño +
+   *  colaboradores aceptados); con menos de 2 no se muestra el picker (nada
+   *  que elegir). Sin viewerId no hay forma de "por defecto, el usuario
+   *  actual" al crear un gasto nuevo — cae al dueño en ese caso. */
+  ownerId?: string
+  members?: BudgetMember[]
+  viewerId?: string | null
 }
 
 const fmt = (n: number) => n.toLocaleString('es-ES', { maximumFractionDigits: 2 })
@@ -36,13 +47,14 @@ const fmt = (n: number) => n.toLocaleString('es-ES', { maximumFractionDigits: 2 
  * pantallas estrechas — por eso el sheet móvil escapa del todo con un portal
  * en vez de intentar reposicionarse dentro de la tarjeta.
  */
-export function CostEditor({ cost, isShared, splitCount, tripPeopleCount, saving, onSave, className, label = 'Coste total', readOnly }: Props) {
+export function CostEditor({ cost, isShared, splitCount, tripPeopleCount, saving, onSave, className, label = 'Coste total', readOnly, paidBy, ownerId, members = [], viewerId }: Props) {
   const currency = useCurrency()
   const symbol   = currencySymbol(currency)
   const [open,    setOpen]    = useState(false)
   const [amount,  setAmount]  = useState('')
   const [shared,  setShared]  = useState(false)
   const [split,   setSplit]   = useState(2)
+  const [paidByState, setPaidByState] = useState<string | null>(null)
   const [mounted, setMounted] = useState(false)
   const wrapRef  = useRef<HTMLDivElement>(null)
   const isDesktop = useIsDesktop()
@@ -54,7 +66,11 @@ export function CostEditor({ cost, isShared, splitCount, tripPeopleCount, saving
     setAmount(cost != null ? String(cost) : '')
     setShared(isShared)
     setSplit(Math.max(1, splitCount))
-  }, [open, cost, isShared, splitCount])
+    // Ronda O — gasto YA existente: respeta a quién estaba atribuido (o el
+    // dueño, si nunca se guardó ninguno). Gasto NUEVO (sin coste todavía):
+    // por defecto, quien lo está creando ahora mismo.
+    setPaidByState(cost != null ? (paidBy ?? ownerId ?? null) : (viewerId ?? ownerId ?? null))
+  }, [open, cost, isShared, splitCount, paidBy, ownerId, viewerId])
 
   // Click-outside solo aplica al popover anclado — el sheet móvil se cierra con su propio overlay.
   useEffect(() => {
@@ -66,7 +82,7 @@ export function CostEditor({ cost, isShared, splitCount, tripPeopleCount, saving
 
   const save = () => {
     const value = amount.trim() ? parseFloat(amount) : null
-    onSave(value, value != null && shared, shared ? split : 1)
+    onSave(value, value != null && shared, shared ? split : 1, paidByState)
     setOpen(false)
   }
 
@@ -96,6 +112,11 @@ export function CostEditor({ cost, isShared, splitCount, tripPeopleCount, saving
         tripPeopleCount={tripPeopleCount}
         onChange={(s, c) => { setShared(s); setSplit(c) }}
       />
+      {/* "Es un gasto de…" — Ronda O: TODO igual que hoy si es compartido
+          (÷splitCount), el picker se oculta (no aplica). */}
+      {!shared && members.length >= 2 && (
+        <PaidBySelector members={members} value={paidByState} onChange={setPaidByState} />
+      )}
     </div>
   )
 

@@ -23,6 +23,9 @@ export interface Flight {
    *  significado que en `places` (ExpenseSheet). */
   is_shared: boolean
   split_count: number
+  /** De quién es este gasto NO compartido (Ronda O, migración 036) — null =
+   *  del dueño del viaje. Mismo significado que en `places`. */
+  paid_by: string | null
 }
 
 /** Transports departing on `dayDate` — surfaced inline in that day's itinerary. */

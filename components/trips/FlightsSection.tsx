@@ -19,6 +19,7 @@ import { parseFlightEmail, type ParsedFlight, searchCitySuggestions, type CitySu
 import { AttachmentList } from './AttachmentList'
 import { SharedCostField } from './SharedCostField'
 import { CostEditor } from './CostEditor'
+import { type BudgetMember } from '@/lib/trips/budget'
 
 interface Props {
   tripId: string
@@ -28,6 +29,11 @@ interface Props {
   tripPeopleCount: number
   /** Ronda I — false para un colaborador 'viewer': sin alta, sin borrado, coste de solo lectura. */
   canEdit: boolean
+  /** Ronda O — dueño del viaje (fallback de paid_by), miembros seleccionables
+   *  en "Es un gasto de…" y quién mira (default al crear un gasto nuevo). */
+  ownerId: string
+  members: BudgetMember[]
+  viewerId: string | null
 }
 
 const fmtDate = (d: string | null) =>
@@ -35,7 +41,7 @@ const fmtDate = (d: string | null) =>
 
 const fmtTime = (t: string | null) => t?.slice(0, 5) ?? null
 
-export function FlightsSection({ tripId, flights, setFlights, tripPeopleCount, canEdit }: Props) {
+export function FlightsSection({ tripId, flights, setFlights, tripPeopleCount, canEdit, ownerId, members, viewerId }: Props) {
   const [sheetOpen, setSheet] = useState(false)
 
   const handleCreated = (flight: Flight) => {
@@ -63,11 +69,11 @@ export function FlightsSection({ tripId, flights, setFlights, tripPeopleCount, c
 
   // Edición de coste/reparto desde la tarjeta (Ronda H) — optimista con
   // revert si falla; el mensaje de error ya viene legible (Bug D).
-  const handleCostChange = async (flightId: string, cost: number | null, isShared: boolean, splitCount: number) => {
+  const handleCostChange = async (flightId: string, cost: number | null, isShared: boolean, splitCount: number, paidBy: string | null) => {
     const prev = flights.find(f => f.id === flightId) ?? null
-    setFlights(list => list.map(f => f.id === flightId ? { ...f, cost, is_shared: isShared, split_count: splitCount } : f))
+    setFlights(list => list.map(f => f.id === flightId ? { ...f, cost, is_shared: isShared, split_count: splitCount, paid_by: paidBy } : f))
     try {
-      await updateFlight(flightId, tripId, { cost, isShared, splitCount })
+      await updateFlight(flightId, tripId, { cost, isShared, splitCount, paidBy })
     } catch (err) {
       if (prev) setFlights(list => list.map(f => f.id === flightId ? prev : f))
       toast.error(err instanceof Error ? err.message : 'No se pudo guardar')
@@ -93,8 +99,11 @@ export function FlightsSection({ tripId, flights, setFlights, tripPeopleCount, c
             flight={flight}
             tripPeopleCount={tripPeopleCount}
             onDelete={() => handleDelete(flight.id)}
-            onCostChange={(cost, isShared, splitCount) => handleCostChange(flight.id, cost, isShared, splitCount)}
+            onCostChange={(cost, isShared, splitCount, paidBy) => handleCostChange(flight.id, cost, isShared, splitCount, paidBy)}
             canEdit={canEdit}
+            ownerId={ownerId}
+            members={members}
+            viewerId={viewerId}
           />
         ))
       )}
@@ -124,17 +133,20 @@ export function FlightsSection({ tripId, flights, setFlights, tripPeopleCount, c
 
 // ─── Flight card ──────────────────────────────────────────────────────────────
 
-function FlightCard({ flight, tripPeopleCount, onDelete, onCostChange, canEdit }: {
+function FlightCard({ flight, tripPeopleCount, onDelete, onCostChange, canEdit, ownerId, members, viewerId }: {
   flight: Flight
   tripPeopleCount: number
   onDelete: () => void
-  onCostChange: (cost: number | null, isShared: boolean, splitCount: number) => Promise<void>
+  onCostChange: (cost: number | null, isShared: boolean, splitCount: number, paidBy: string | null) => Promise<void>
   canEdit: boolean
+  ownerId: string
+  members: BudgetMember[]
+  viewerId: string | null
 }) {
   const [savingCost, setSavingCost] = useState(false)
-  const handleCost = async (cost: number | null, isShared: boolean, splitCount: number) => {
+  const handleCost = async (cost: number | null, isShared: boolean, splitCount: number, paidBy: string | null) => {
     setSavingCost(true)
-    await onCostChange(cost, isShared, splitCount)
+    await onCostChange(cost, isShared, splitCount, paidBy)
     setSavingCost(false)
   }
   const depDate  = fmtDate(flight.departure_date)
@@ -209,6 +221,10 @@ function FlightCard({ flight, tripPeopleCount, onDelete, onCostChange, canEdit }
                 onSave={handleCost}
                 className="text-xs font-semibold text-ink"
                 readOnly={!canEdit}
+                paidBy={flight.paid_by}
+                ownerId={ownerId}
+                members={members}
+                viewerId={viewerId}
               />
             </div>
 
