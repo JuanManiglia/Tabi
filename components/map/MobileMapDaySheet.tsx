@@ -5,6 +5,9 @@ import { Clock, MapPin, StickyNote, Wallet, Navigation, Check, Plane, TrainFront
 import { cn } from '@/lib/utils'
 import { type DayWithPlaces, type Place } from '@/lib/trips/places'
 import { type Flight, type TransportType, getTransportForDay } from '@/lib/trips/flights'
+import { type TripWithStatus } from '@/lib/trips/queries'
+import { type Accommodation } from '@/lib/trips/accommodations'
+import { type PlaceMap } from '@/components/itinerary/ItineraryBoard'
 import { DAY_COLORS, TRAVEL_MODE_CONFIG, type TravelMode } from '@/lib/trips/routes'
 import { CATEGORY_CONFIG } from '@/components/itinerary/categoryConfig'
 import { estimateArrivals, computeDaySummary, buildApproxDurations, mergeSegmentDurations, effectiveDwellMin, firstLiveAnchorPlace, fmtHM, haversineKm, DEFAULT_TRAVEL_MIN } from '@/lib/trips/schedule'
@@ -14,6 +17,27 @@ import { useLiveFirstLeg } from '@/hooks/useLiveFirstLeg'
 import { useCurrency, currencySymbol } from '@/lib/context/CurrencyContext'
 import { tapLight } from '@/lib/haptics'
 import { toast } from 'sonner'
+import { TodaySection } from '@/components/trips/TodaySection'
+import { WishlistSection } from '@/components/trips/WishlistSection'
+import { BudgetTab } from '@/components/trips/BudgetTab'
+
+// Pestañas del sheet (Ronda N, V2c, "prototipo real v1") — Itinerario es la
+// lista de siempre; Hoy/Deseos/Gastos reutilizan TAL CUAL los componentes de
+// página completa (mismos props que ya usa TripDetailView), con el mapa
+// siempre detrás. Constante de módulo: identidad estable para el .map() de abajo.
+const SHEET_TABS = [
+  { id: 'itinerary', label: 'Itinerario' },
+  { id: 'today',     label: 'Hoy' },
+  { id: 'wishlist',  label: 'Deseos' },
+  { id: 'budget',    label: 'Gastos' },
+] as const
+type SheetTab = typeof SHEET_TABS[number]['id']
+
+// Fallbacks estables (constantes de módulo, no lambdas nuevas por render) para
+// cuando el llamador no pasa onAssignedToDay/onCurrencyChange — en producción
+// TripDetailView siempre los pasa; esto es solo red de seguridad de tipos.
+const NOOP_ASSIGN_TO_DAY = () => {}
+const NOOP_CURRENCY_CHANGE = () => {}
 
 /** Mismo estilo que fmtDur en DayColumn/SegmentConnector/DirectionsPanel (Xh Ymin). */
 const fmtDur = (min: number) =>
@@ -61,6 +85,14 @@ interface Props {
    *  (vía un `directionsRequest` con key incremental, mismo patrón que
    *  focusRequest) que abra el DirectionsPanel hacia esa parada. */
   onOpenDirections?: (placeId: string) => void
+  /** Ronda N (V2c) — pestañas Hoy/Deseos/Gastos dentro del sheet: mismos props
+   *  que ya usa TripDetailView para sus instancias de página completa. */
+  trip?: TripWithStatus
+  items?: PlaceMap
+  stays?: Accommodation[]
+  initialWishlist?: Place[]
+  onAssignedToDay?: (place: Place, dayId: string) => void
+  onCurrencyChange?: (currency: string) => void
 }
 
 // Exportado: MapPanel usa la misma cifra para dar margen extra al fitBounds
@@ -77,7 +109,8 @@ const TRANSPORT: Record<TransportType, { label: string; icon: React.ElementType;
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 
-export function MobileMapDaySheet({ tripId, days, flights = [], onPlaceFocus, bottomOffset = 80, segmentDurations = {}, segmentModes = {}, tripDayEndMin = 1320, tripDayStartMin = 540, initialActiveId, onActiveChange, onOptimizeDay, onUndoOptimize, undoByDay = {}, canEdit = true, forceCollapsed = false, onOpenDirections }: Props) {
+export function MobileMapDaySheet({ tripId, days, flights = [], onPlaceFocus, bottomOffset = 80, segmentDurations = {}, segmentModes = {}, tripDayEndMin = 1320, tripDayStartMin = 540, initialActiveId, onActiveChange, onOptimizeDay, onUndoOptimize, undoByDay = {}, canEdit = true, forceCollapsed = false, onOpenDirections, trip, items = {}, stays = [], initialWishlist = [], onAssignedToDay, onCurrencyChange }: Props) {
+  const [sheetTab, setSheetTab] = useState<SheetTab>('itinerary')
   const firstId = useMemo(() => days.find(d => d.places.length > 0)?.id ?? days[0]?.id ?? '', [days])
   const [activeId, setActiveId] = useState(() =>
     initialActiveId && days.some(d => d.id === initialActiveId) ? initialActiveId : firstId,
@@ -252,8 +285,29 @@ export function MobileMapDaySheet({ tripId, days, flights = [], onPlaceFocus, bo
               </button>
             </div>
 
+            {/* Pestañas (Ronda N, V2c) — Itinerario | Hoy | Deseos | Gastos.
+                Prototipo real v1: reutiliza los componentes de página completa
+                tal cual, con el mapa siempre detrás. El nav inferior global
+                sigue existiendo (se decide al aprobar si convive o no). */}
+            <div className="flex-shrink-0 flex items-center gap-4 px-4 pb-2 border-b border-ink/[0.06]">
+              {SHEET_TABS.map(t => (
+                <button
+                  key={t.id}
+                  onClick={() => setSheetTab(t.id)}
+                  className={cn(
+                    'pb-2 -mb-px text-[13px] font-semibold border-b-2 transition-colors',
+                    sheetTab === t.id ? 'border-brand-400 text-brand-500' : 'border-transparent text-ink-faint hover:text-ink-muted',
+                  )}
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
+
+            {sheetTab === 'itinerary' && (
+            <>
             {/* Date chips */}
-            <div className="flex-shrink-0 overflow-x-auto scrollbar-hide px-3 pb-2.5 touch-pan-x">
+            <div className="flex-shrink-0 overflow-x-auto scrollbar-hide px-3 pt-2.5 pb-2.5 touch-pan-x">
               <div className="flex items-center gap-1.5">
                 {days.map((d, i) => {
                   const color    = DAY_COLORS[i % DAY_COLORS.length]
@@ -345,6 +399,51 @@ export function MobileMapDaySheet({ tripId, days, flights = [], onPlaceFocus, bo
                 })
               )}
             </div>
+            </>
+            )}
+
+            {/* Hoy/Deseos/Gastos (Ronda N, V2c) — mismos componentes y props que
+                TripDetailView usa en sus pestañas de página completa. Si alguno
+                asume ancho/padding de página se le da el wrapper mínimo (px-4);
+                ninguno se modifica por dentro. */}
+            {sheetTab === 'today' && trip && (
+              <div className="flex-1 overflow-y-auto px-4 pb-6 pt-3">
+                <TodaySection
+                  trip={trip}
+                  itinerary={days}
+                  items={items}
+                  accommodations={stays}
+                  flights={flights}
+                  segmentModes={segmentModes}
+                  segmentDurations={segmentDurations}
+                  onPlaceFocus={onPlaceFocus}
+                />
+              </div>
+            )}
+            {sheetTab === 'wishlist' && (
+              <div className="flex-1 overflow-y-auto px-4 pb-6 pt-3">
+                <WishlistSection
+                  tripId={tripId}
+                  initialWishlist={initialWishlist}
+                  itinerary={days}
+                  onAssignedToDay={onAssignedToDay ?? NOOP_ASSIGN_TO_DAY}
+                  canEdit={canEdit}
+                />
+              </div>
+            )}
+            {sheetTab === 'budget' && trip && (
+              <div className="flex-1 overflow-y-auto px-4 pb-6 pt-3">
+                <BudgetTab
+                  trip={trip}
+                  itinerary={days}
+                  items={items}
+                  stays={stays}
+                  flights={flights}
+                  onCurrencyChange={onCurrencyChange ?? NOOP_CURRENCY_CHANGE}
+                  canEdit={canEdit}
+                />
+              </div>
+            )}
           </>
         )}
       </motion.div>
@@ -356,7 +455,9 @@ export function MobileMapDaySheet({ tripId, days, flights = [], onPlaceFocus, bo
           bajo la barra de búsqueda, visibles en los dos estados. Rol lector:
           Optimizar sigue gateado con canEdit; GPS en vivo es de solo lectura,
           nunca lo estuvo. */}
-      {(canEdit && active && (canUndoOptimize || optimizable)) || isToday ? (
+      {/* Ronda N (V2c) — solo tienen sentido con la lista de un día a la vista;
+          en Hoy/Deseos/Gastos no hay "este día" que optimizar. */}
+      {sheetTab === 'itinerary' && ((canEdit && active && (canUndoOptimize || optimizable)) || isToday) ? (
         <div
           className="md:hidden fixed right-3 z-30 flex flex-col items-end gap-2"
           style={{ top: 'calc(var(--tabi-safe-top, 0px) + 4.25rem)' }}

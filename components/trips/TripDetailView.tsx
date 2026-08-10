@@ -495,6 +495,10 @@ export function TripDetailView({ trip, itinerary, initialStays, initialWishlist,
               canEdit={canEdit}
               directionsRequest={directionsRequest}
               onOpenDirections={handleOpenDirections}
+              stays={stays}
+              initialWishlist={initialWishlist}
+              onAssignedToDay={handleAssignedToDay}
+              onCurrencyChange={setTripCurrency}
             />
           </div>
         )}
@@ -1023,9 +1027,15 @@ interface MobileMapProps {
   /** Ronda N (V2a) — "Ver ruta" del conector del sheet: misma forma que focusRequest. */
   directionsRequest?: { placeId: string; key: number } | null
   onOpenDirections?: (placeId: string) => void
+  /** Ronda N (V2c) — pestañas Hoy/Deseos/Gastos dentro del sheet, mismos props
+   *  que TripDetailView ya usa en sus instancias de página completa. */
+  stays: Accommodation[]
+  initialWishlist: Place[]
+  onAssignedToDay: (place: Place, dayId: string) => void
+  onCurrencyChange: (currency: string) => void
 }
 
-function MobileMapSection({ trip, itinerary, items, wishlistPlaces, onWishlistAdd, onPlaceAdded, onPlacePatched, focusRequest, onPlaceFocus, flights, closedPlaceIds, permanentlyClosedIds, activeDayId, onActiveDayChange, segmentModes, segmentDurations, onDurationsComputed, onOptimizeDay, onUndoOptimize, undoByDay, canEdit, directionsRequest, onOpenDirections }: MobileMapProps & { focusRequest: { place: Place; key: number } | null; onPlaceFocus: (place: Place) => void }) {
+function MobileMapSection({ trip, itinerary, items, wishlistPlaces, onWishlistAdd, onPlaceAdded, onPlacePatched, focusRequest, onPlaceFocus, flights, closedPlaceIds, permanentlyClosedIds, activeDayId, onActiveDayChange, segmentModes, segmentDurations, onDurationsComputed, onOptimizeDay, onUndoOptimize, undoByDay, canEdit, directionsRequest, onOpenDirections, stays, initialWishlist, onAssignedToDay, onCurrencyChange }: MobileMapProps & { focusRequest: { place: Place; key: number } | null; onPlaceFocus: (place: Place) => void }) {
   const daysForMap = useMemo(
     () => itinerary.map(d => ({ ...d, places: items[d.id] ?? [] })),
     [itinerary, items],
@@ -1086,6 +1096,12 @@ function MobileMapSection({ trip, itinerary, items, wishlistPlaces, onWishlistAd
           canEdit={canEdit}
           forceCollapsed={previewOpen}
           onOpenDirections={onOpenDirections}
+          trip={trip}
+          items={items}
+          stays={stays}
+          initialWishlist={initialWishlist}
+          onAssignedToDay={onAssignedToDay}
+          onCurrencyChange={onCurrencyChange}
         />
       )}
     </div>
