@@ -161,6 +161,36 @@ export function TripDetailView({ trip, itinerary, initialStays, initialWishlist,
   const [activeSection, setActiveSection] = useState<TripSection>(() =>
     trip.status === 'active' ? 'today' : 'itinerary',
   )
+  // Itinerario y Mapa quedan MONTADOS de por vida en cuanto se visitan una vez
+  // (ver el render de abajo, que los alterna con visibilidad en vez de
+  // key={activeSection}) — hace falta saber si YA se visitaron para no
+  // montarlos antes de tiempo (Ronda N: antes ambos se desmontaban al salir,
+  // perdiendo scroll del itinerario y cámara/día activo del mapa).
+  const [visitedItinerary, setVisitedItinerary] = useState(activeSection === 'itinerary')
+  const [visitedMap, setVisitedMap]             = useState(activeSection === 'map')
+  // Scroll de la VENTANA al salir de Itinerario hacia Mapa — el itinerario
+  // scrollea con la página (no tiene su propio contenedor), así que ocultarlo
+  // colapsa el documento y el navegador ya recalculó window.scrollY antes de
+  // que un efecto normal pudiera leerlo. Se captura SÍNCRONO dentro del
+  // updater de setActiveSection (antes de que el render que oculta el
+  // itinerario llegue al DOM) y se restaura tras volver a mostrarlo. REF, no
+  // estado — no debe disparar un re-render propio.
+  const scrollYRef = useRef<number | null>(null)
+  const handleSectionChange = useCallback((section: TripSection) => {
+    if (section === 'itinerary') setVisitedItinerary(true)
+    else if (section === 'map') setVisitedMap(true)
+    setActiveSection(prev => {
+      if (prev === 'itinerary' && section === 'map') scrollYRef.current = window.scrollY
+      return section
+    })
+  }, [])
+  useEffect(() => {
+    if (activeSection !== 'itinerary' || scrollYRef.current == null) return
+    const y = scrollYRef.current
+    scrollYRef.current = null // consumido — no restaurar de nuevo en visitas futuras sin pasar por el mapa
+    const raf = requestAnimationFrame(() => window.scrollTo(0, y))
+    return () => cancelAnimationFrame(raf)
+  }, [activeSection])
   const [notesTab, setNotesTab]           = useState<'notes' | 'diary'>('diary')
   // Día activo compartido entre la lista del itinerario (móvil) y el sheet del
   // mapa (móvil) — al cambiar de pestaña, cada uno abre en el día que se
@@ -244,8 +274,8 @@ export function TripDetailView({ trip, itinerary, initialStays, initialWishlist,
   useEffect(() => {
     if (typeof window === 'undefined') return
     const h = window.location.hash.replace('#', '')
-    if (h && TRIP_SECTIONS.some(s => s.id === h)) setActiveSection(h as TripSection)
-  }, [])
+    if (h && TRIP_SECTIONS.some(s => s.id === h)) handleSectionChange(h as TripSection)
+  }, [handleSectionChange])
 
   // Self-heal: places saved while geocoding was down have no coords (no pins,
   // no routes, no weather). Retry once per trip every 2h — short enough that
@@ -348,9 +378,9 @@ export function TripDetailView({ trip, itinerary, initialStays, initialWishlist,
     setFocusRequest({ place, key: ++focusKeyRef.current })
     // On mobile, switch to Map tab so the user actually sees the pan
     if (typeof window !== 'undefined' && window.matchMedia('(max-width: 767px)').matches) {
-      setActiveSection('map')
+      handleSectionChange('map')
     }
-  }, [])
+  }, [handleSectionChange])
 
   const { isLive } = useRealtimeItinerary(trip.id, setItems)
 
@@ -418,75 +448,91 @@ export function TripDetailView({ trip, itinerary, initialStays, initialWishlist,
   return (
     <CurrencyContext.Provider value={tripCurrency}>
       {/* Desktop sidebar */}
-      <TripSidebar trip={trip} activeSection={activeSection} onSectionChange={setActiveSection} itinerary={itinerary} />
+      <TripSidebar trip={trip} activeSection={activeSection} onSectionChange={handleSectionChange} itinerary={itinerary} />
 
       {/* Content — offset by sidebar on desktop */}
       <div className="md:pl-[240px] min-h-screen bg-surface-muted">
         <TripDetailHeader trip={trip} canEdit={canEdit} />
 
-        {/* Mobile full-screen map — bypasses the padded content wrapper */}
-        {activeSection === 'map' && (
-          <MobileMapSection
-            trip={trip}
-            itinerary={itinerary}
-            items={items}
-            wishlistPlaces={effectiveWishlist}
-            onWishlistAdd={handleWishlistAdd}
-            onPlaceAdded={handleMobilePlaceAdded}
-            onPlacePatched={handlePlacePatched}
-            focusRequest={focusRequest}
-            onPlaceFocus={handlePlaceFocus}
-            flights={flights}
-            closedPlaceIds={mobileClosedIds}
-            permanentlyClosedIds={mobilePermClosedIds}
-            activeDayId={activeDayId}
-            onActiveDayChange={setActiveDayId}
-            segmentModes={segmentModes}
-            segmentDurations={segmentDurations}
-            onDurationsComputed={handleDurationsComputed}
-            onOptimizeDay={optimizeDay}
-            onUndoOptimize={undoOptimize}
-            undoByDay={undoByDay}
-            canEdit={canEdit}
-          />
+        {/* Mobile full-screen map — bypasses the padded content wrapper. Se
+            monta UNA VEZ (al visitar la pestaña por primera vez) y queda viva
+            en el árbol de ahí en adelante — se alterna solo su visibilidad
+            (hidden), nunca se desmonta al salir a otra pestaña. Antes vivía
+            tras `activeSection === 'map' &&`: volver de Itinerario desmontaba
+            y remontaba el mapa entero, perdiendo cámara/zoom y el día activo
+            del sheet en cada ida y vuelta (Ronda N). */}
+        {visitedMap && (
+          <div className={cn(activeSection !== 'map' && 'hidden')}>
+            <MobileMapSection
+              trip={trip}
+              itinerary={itinerary}
+              items={items}
+              wishlistPlaces={effectiveWishlist}
+              onWishlistAdd={handleWishlistAdd}
+              onPlaceAdded={handleMobilePlaceAdded}
+              onPlacePatched={handlePlacePatched}
+              focusRequest={focusRequest}
+              onPlaceFocus={handlePlaceFocus}
+              flights={flights}
+              closedPlaceIds={mobileClosedIds}
+              permanentlyClosedIds={mobilePermClosedIds}
+              activeDayId={activeDayId}
+              onActiveDayChange={setActiveDayId}
+              segmentModes={segmentModes}
+              segmentDurations={segmentDurations}
+              onDurationsComputed={handleDurationsComputed}
+              onOptimizeDay={optimizeDay}
+              onUndoOptimize={undoOptimize}
+              undoByDay={undoByDay}
+              canEdit={canEdit}
+            />
+          </div>
+        )}
+
+        {/* Itinerario — mismo motivo que el mapa: montado UNA VEZ y mantenido
+            vivo (visibility toggle, sin key={activeSection}) para que el
+            scroll de la lista y el estado local de tarjetas/editores
+            sobrevivan un viaje de ida y vuelta a la pestaña Mapa. */}
+        {visitedItinerary && (
+          <div className={cn('px-4 py-6 md:px-6 md:py-8 pb-24 md:pb-8', activeSection !== 'itinerary' && 'hidden')}>
+            <ItineraryTab
+              trip={trip}
+              itinerary={itinerary}
+              items={items}
+              setItems={setItems}
+              onExpenseChange={handleExpenseChange}
+              onPlacePatched={handlePlacePatched}
+              accommodations={stays}
+              wishlistPlaces={effectiveWishlist}
+              onWishlistAdd={handleWishlistAdd}
+              isLive={isLive}
+              focusRequest={focusRequest}
+              onPlaceFocus={handlePlaceFocus}
+              flights={flights}
+              placesLimit={placesLimit}
+              onNavigate={handleSectionChange}
+              activeDayId={activeDayId}
+              onActiveDayChange={setActiveDayId}
+              segmentModes={segmentModes}
+              onSegmentModeChange={handleSegmentModeChange}
+              segmentDurations={segmentDurations}
+              onDurationsComputed={handleDurationsComputed}
+              onOptimizeDay={optimizeDay}
+              onUndoOptimize={undoOptimize}
+              undoByDay={undoByDay}
+              onManualReorder={invalidateUndo}
+              canEdit={canEdit}
+            />
+          </div>
         )}
 
         <AnimatePresence mode="wait">
+          {activeSection !== 'itinerary' && activeSection !== 'map' && (
           <motion.div
             key={activeSection}
             {...sectionFade}
-            className={cn('px-4 py-6 md:px-6 md:py-8 pb-24 md:pb-8', activeSection === 'map' && 'hidden')}
+            className="px-4 py-6 md:px-6 md:py-8 pb-24 md:pb-8"
           >
-            {activeSection === 'itinerary' && (
-              <ItineraryTab
-                trip={trip}
-                itinerary={itinerary}
-                items={items}
-                setItems={setItems}
-                onExpenseChange={handleExpenseChange}
-                onPlacePatched={handlePlacePatched}
-                accommodations={stays}
-                wishlistPlaces={effectiveWishlist}
-                onWishlistAdd={handleWishlistAdd}
-                isLive={isLive}
-                focusRequest={focusRequest}
-                onPlaceFocus={handlePlaceFocus}
-                flights={flights}
-                placesLimit={placesLimit}
-                onNavigate={setActiveSection}
-                activeDayId={activeDayId}
-                onActiveDayChange={setActiveDayId}
-                segmentModes={segmentModes}
-                onSegmentModeChange={handleSegmentModeChange}
-                segmentDurations={segmentDurations}
-                onDurationsComputed={handleDurationsComputed}
-                onOptimizeDay={optimizeDay}
-                onUndoOptimize={undoOptimize}
-                undoByDay={undoByDay}
-                onManualReorder={invalidateUndo}
-                canEdit={canEdit}
-              />
-            )}
             {activeSection === 'before' && (
               <BeforeYouGoSection trip={trip} canEdit={canEdit} />
             )}
@@ -576,11 +622,12 @@ export function TripDetailView({ trip, itinerary, initialStays, initialWishlist,
               />
             )}
           </motion.div>
+          )}
         </AnimatePresence>
       </div>
 
       {/* Mobile bottom nav */}
-      <TripBottomNav activeSection={activeSection} onSectionChange={setActiveSection} showToday={trip.status === 'active'} />
+      <TripBottomNav activeSection={activeSection} onSectionChange={handleSectionChange} showToday={trip.status === 'active'} />
     </CurrencyContext.Provider>
   )
 }
