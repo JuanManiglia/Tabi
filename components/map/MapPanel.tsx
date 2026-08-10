@@ -100,6 +100,10 @@ interface Props {
   defaultCenter?: { lat: number; lng: number }
   onPlaceAdded: (dayId: string, place: Place) => void
   focusRequest?: { place: Place; key: number } | null
+  /** Ronda N (V2a) — "Ver ruta" del conector del sheet móvil: misma forma que
+   *  focusRequest (key incremental para que pedir la MISMA parada dos veces
+   *  seguidas también dispare), abre el DirectionsPanel hacia esa parada. */
+  directionsRequest?: { placeId: string; key: number } | null
   segmentModes: Record<string, TravelMode>
   onDurationsComputed: (durations: Record<string, number>) => void
   onTransitStepsComputed?: (steps: Record<string, DirectionStep[]>) => void
@@ -247,7 +251,7 @@ async function fetchPlaceEnrichment(
   }
 }
 
-function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focusRequest, segmentModes, onDurationsComputed, onTransitStepsComputed, wishlistPlaces, onWishlistAdd, onPlacePanelOpenChange, onPreviewOpenChange, onSearchOpenChange, onItinerarySelect, closedPlaceIds, permanentlyClosedIds, onPlacePatched, canEdit = true }: Props) {
+function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focusRequest, directionsRequest, segmentModes, onDurationsComputed, onTransitStepsComputed, wishlistPlaces, onWishlistAdd, onPlacePanelOpenChange, onPreviewOpenChange, onSearchOpenChange, onItinerarySelect, closedPlaceIds, permanentlyClosedIds, onPlacePatched, canEdit = true }: Props) {
   const [selected, setSelected]           = useState<SelectedPlace | null>(null)
   // Fuente de verdad para estancia/⭐ de una parada GUARDADA: SIEMPRE los datos
   // vivos de `places` (mismo `items` que alimenta el resto del itinerario) en
@@ -282,6 +286,21 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
     const id = previewPlace?.savedPlaceId
     setPreviewVisited(!!id && typeof window !== 'undefined' && window.localStorage.getItem(`tabi:visited:${id}`) === '1')
   }, [previewPlace?.savedPlaceId])
+  // Ronda N (V2b) — "Visitado" pasa de solo-lectura a ACCIONABLE en la previa
+  // (mismo dato/evento que el toggle de la ficha rica y el de las tarjetas del
+  // sheet — misma clave localStorage, mismo 'tabi:visited-change').
+  const togglePreviewVisited = useCallback(() => {
+    const id = previewPlaceRef.current?.savedPlaceId
+    if (!id) return
+    setPreviewVisited(v => {
+      const next = !v
+      try {
+        window.localStorage.setItem(`tabi:visited:${id}`, next ? '1' : '0')
+        window.dispatchEvent(new Event('tabi:visited-change'))
+      } catch { /* ignore */ }
+      return next
+    })
+  }, [])
 
   const [galleryIdx, setGalleryIdx]       = useState(0)
   // Auto-reparar la foto de portada si está rota (photo name de Google
@@ -456,6 +475,15 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
   const wished = selected
     ? (wishedIds.has(selected.googlePlaceId) || (wishlistPlaces?.some(w => w.google_place_id === selected.googlePlaceId) ?? false))
     : false
+  // Ronda N (V2b) — mismo cálculo que `wished`, para el botón "Guardar" de la
+  // previa. Hoy previewPlace siempre es una parada YA guardada (openPlacePreview
+  // solo se llama desde marcadores del itinerario), así que este botón no se ve
+  // en la práctica — implementado igualmente para cuando la previa se abra
+  // también desde un POI/wishlist sin guardar.
+  const previewWished = previewPlace
+    ? (wishedIds.has(previewPlace.googlePlaceId) || (wishlistPlaces?.some(w => w.google_place_id === previewPlace.googlePlaceId) ?? false))
+    : false
+  const [previewWishing, setPreviewWishing] = useState(false)
 
   useEffect(() => { setWishing(false) }, [selected])
   useEffect(() => { setGalleryIdx(0); setGuide(''); setGuideLoading(false); setDetailTab('about'); setReviews(null) }, [selected?.googlePlaceId])
@@ -564,6 +592,11 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
       rating:      enrich.rating ?? prev.rating,
       ratingCount: enrich.ratingCount ?? prev.ratingCount,
       todayHours:  enrich.todayHours,
+      // Ronda N (V2b) — "Acerca de" 2 líneas en la previa: mismo enriquecimiento
+      // que la ficha rica (editorialSummary de Google), sin petición nueva.
+      // Cae a la nota de la parada (prev.description, ya la traía
+      // buildInstantSelectedPlace) si Google no tiene descripción.
+      description: enrich.description ?? prev.description,
     } : prev)
   }, [map, placesLib, onItinerarySelect])
 
@@ -618,6 +651,13 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
     map.setZoom(16)
     void openSavedPlace(focusRequest.place)
   }, [map, focusRequest, openSavedPlace])
+
+  // "Ver ruta" del conector del sheet móvil (Ronda N, V2a) — misma forma que
+  // focusRequest (key incremental), abre el DirectionsPanel de siempre.
+  useEffect(() => {
+    if (!directionsRequest) return
+    setDirectionsDestId(directionsRequest.placeId)
+  }, [directionsRequest])
 
   useEffect(() => {
     if (selected && map) {
@@ -822,6 +862,50 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
     }
   }
 
+  // Ronda N (V2b) — mismo flujo que handleWishlist, para el botón "Guardar" de
+  // la previa (oculto hoy en la práctica, ver comentario de previewWished).
+  const handlePreviewWishlist = async () => {
+    const p = previewPlace
+    if (!p || previewWished || previewWishing) return
+    setPreviewWishing(true)
+    try {
+      const { id, sort_order } = await addToWishlist({
+        tripId,
+        title:        p.name,
+        category:     p.category,
+        notes:        p.description,
+        address:      p.address,
+        lat:          p.lat,
+        lng:          p.lng,
+        googlePlaceId: p.googlePlaceId,
+        photoUrl:     p.photoUrl,
+      })
+      setWishedIds(prev => new Set(prev).add(p.googlePlaceId))
+      onWishlistAdd?.({
+        id,
+        trip_id:         tripId,
+        trip_day_id:     null,
+        title:           p.name,
+        category:        p.category,
+        notes:           p.description,
+        address:         p.address,
+        lat:             p.lat,
+        lng:             p.lng,
+        google_place_id: p.googlePlaceId,
+        photo_url:       p.photoUrl,
+        start_time: null, end_time: null, duration_min: null, duration_source: null,
+        cost: null, is_shared: false, split_count: 1, segment_note: null,
+        starred: false, next_mode: null,
+        sort_order,
+      })
+      toast.success(`"${p.name}" guardado en lista de deseos`)
+    } catch {
+      toast.error('No se pudo guardar en lista de deseos')
+    } finally {
+      setPreviewWishing(false)
+    }
+  }
+
   const handleAdd = async () => {
     if (!selected || !selectedDayId) return
     setAdding(true)
@@ -1017,6 +1101,11 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
         closed={!!(previewPlace?.savedPlaceId && closedPlaceIds?.has(previewPlace.savedPlaceId))}
         permanentlyClosed={!!(previewPlace?.savedPlaceId && permanentlyClosedIds?.has(previewPlace.savedPlaceId))}
         visited={previewVisited}
+        onToggleVisited={togglePreviewVisited}
+        wished={previewWished}
+        onSave={handlePreviewWishlist}
+        saving={previewWishing}
+        canEdit={canEdit}
         onDismiss={closePlacePreview}
         onOpenFicha={() => {
           const raw = previewPlace?.savedPlaceId ? places.find(p => p.id === previewPlace.savedPlaceId) : undefined

@@ -1,16 +1,18 @@
 'use client'
 import { Fragment, useState, useMemo, useEffect } from 'react'
 import { motion } from 'framer-motion'
-import { Clock, MapPin, StickyNote, Plane, TrainFront, TrainFrontTunnel, Bus, ArrowRight, Star, Footprints, Timer, Route, Undo2 } from 'lucide-react'
+import { Clock, MapPin, StickyNote, Wallet, Navigation, Check, Plane, TrainFront, TrainFrontTunnel, Bus, ArrowRight, Star, Footprints, Route, Undo2 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { type DayWithPlaces, type Place } from '@/lib/trips/places'
 import { type Flight, type TransportType, getTransportForDay } from '@/lib/trips/flights'
 import { DAY_COLORS, TRAVEL_MODE_CONFIG, type TravelMode } from '@/lib/trips/routes'
 import { CATEGORY_CONFIG } from '@/components/itinerary/categoryConfig'
-import { estimateArrivals, computeDaySummary, buildApproxDurations, mergeSegmentDurations, effectiveDwellMin, firstLiveAnchorPlace, fmtHM, DEFAULT_TRAVEL_MIN } from '@/lib/trips/schedule'
+import { estimateArrivals, computeDaySummary, buildApproxDurations, mergeSegmentDurations, effectiveDwellMin, firstLiveAnchorPlace, fmtHM, haversineKm, DEFAULT_TRAVEL_MIN } from '@/lib/trips/schedule'
 import { usePhotoRetry } from '@/hooks/usePhotoRetry'
 import { useLiveGps } from '@/hooks/useLiveGps'
 import { useLiveFirstLeg } from '@/hooks/useLiveFirstLeg'
+import { useCurrency, currencySymbol } from '@/lib/context/CurrencyContext'
+import { tapLight } from '@/lib/haptics'
 import { toast } from 'sonner'
 
 /** Mismo estilo que fmtDur en DayColumn/SegmentConnector/DirectionsPanel (Xh Ymin). */
@@ -18,6 +20,9 @@ const fmtDur = (min: number) =>
   min >= 60
     ? `${Math.floor(min / 60)}h${min % 60 > 0 ? ` ${min % 60}min` : ''}`
     : `${min} min`
+
+/** Mismo criterio que SegmentConnector/DirectionsPanel: metros bajo 1km, un decimal en km. */
+const fmtKm = (km: number) => (km < 1 ? `${Math.round(km * 1000)} m` : `${km.toFixed(1)} km`)
 
 interface Props {
   tripId: string
@@ -52,6 +57,10 @@ interface Props {
    *  mapa están abiertas: fuerza el sheet a COLAPSADO para que no choquen
    *  visualmente. No impide que el usuario lo vuelva a abrir después. */
   forceCollapsed?: boolean
+  /** Ronda N (V2a) — "Ver ruta" del conector entre dos paradas: pide a MapPanel
+   *  (vía un `directionsRequest` con key incremental, mismo patrón que
+   *  focusRequest) que abra el DirectionsPanel hacia esa parada. */
+  onOpenDirections?: (placeId: string) => void
 }
 
 // Exportado: MapPanel usa la misma cifra para dar margen extra al fitBounds
@@ -68,7 +77,7 @@ const TRANSPORT: Record<TransportType, { label: string; icon: React.ElementType;
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 
-export function MobileMapDaySheet({ tripId, days, flights = [], onPlaceFocus, bottomOffset = 80, segmentDurations = {}, segmentModes = {}, tripDayEndMin = 1320, tripDayStartMin = 540, initialActiveId, onActiveChange, onOptimizeDay, onUndoOptimize, undoByDay = {}, canEdit = true, forceCollapsed = false }: Props) {
+export function MobileMapDaySheet({ tripId, days, flights = [], onPlaceFocus, bottomOffset = 80, segmentDurations = {}, segmentModes = {}, tripDayEndMin = 1320, tripDayStartMin = 540, initialActiveId, onActiveChange, onOptimizeDay, onUndoOptimize, undoByDay = {}, canEdit = true, forceCollapsed = false, onOpenDirections }: Props) {
   const firstId = useMemo(() => days.find(d => d.places.length > 0)?.id ?? days[0]?.id ?? '', [days])
   const [activeId, setActiveId] = useState(() =>
     initialActiveId && days.some(d => d.id === initialActiveId) ? initialActiveId : firstId,
@@ -299,18 +308,36 @@ export function MobileMapDaySheet({ tripId, days, flights = [], onPlaceFocus, bo
                           estimatedArrival={!overflowIds.has(p.id) && arrivals[p.id] != null ? fmtHM(arrivals[p.id]) : undefined}
                           overflow={overflowIds.has(p.id)}
                           liveGpsMin={gps.enabled && anchorPlace?.id === p.id ? firstLeg.min : undefined}
+                          canEdit={canEdit}
                         />
                         {p.segment_note && <NoteRow text={p.segment_note} />}
                       </div>
                       {/* Conector de trayecto — sutil, sin borde propio, alineado al
                           contenido de la fila (mismo indent que NoteRow). Icono según
-                          el modo persistido (next_mode); a pie si no hay ninguno. */}
+                          el modo persistido (next_mode); a pie si no hay ninguno. Km en
+                          línea recta (haversine, sin llamar a Google) + "Ver ruta"
+                          (Ronda N, V2a) que pide a MapPanel abrir el DirectionsPanel real. */}
                       {next && (
                         <div className="flex items-center gap-1.5 pl-10 py-1.5 text-[11px] text-ink-faint">
                           <ModeIcon size={11} className="flex-shrink-0" />
                           <span className="tabular-nums">
                             {realSegMin == null && '~'}{fmtDur(effectiveSegMin ?? DEFAULT_TRAVEL_MIN)}
                           </span>
+                          {p.lat != null && p.lng != null && next.lat != null && next.lng != null && (
+                            <>
+                              <span className="text-ink-faint/40">·</span>
+                              <span className="tabular-nums">{fmtKm(haversineKm({ lat: p.lat, lng: p.lng }, { lat: next.lat, lng: next.lng }))}</span>
+                            </>
+                          )}
+                          {onOpenDirections && (
+                            <button
+                              onClick={(e) => { e.stopPropagation(); onOpenDirections(next.id) }}
+                              className="ml-auto inline-flex items-center gap-1 text-[11px] font-semibold text-brand-500 hover:text-brand-600 transition-colors"
+                            >
+                              <Navigation size={10} />
+                              Ver ruta
+                            </button>
+                          )}
                         </div>
                       )}
                     </Fragment>
@@ -399,65 +426,136 @@ function TransportRow({ flight }: { flight: Flight }) {
   )
 }
 
-function PlaceRow({ place, tripId, index, dayColor, onFocus, estimatedArrival, overflow, liveGpsMin }: { place: Place; tripId: string; index: number; dayColor: string; onFocus: () => void; estimatedArrival?: string; overflow?: boolean; liveGpsMin?: number | null }) {
+function PlaceRow({ place, tripId, index, dayColor, onFocus, estimatedArrival, overflow, liveGpsMin, canEdit }: { place: Place; tripId: string; index: number; dayColor: string; onFocus: () => void; estimatedArrival?: string; overflow?: boolean; liveGpsMin?: number | null; canEdit?: boolean }) {
   const config = CATEGORY_CONFIG[place.category]
   const Icon   = config.icon
   const time   = place.start_time ? place.start_time.slice(0, 5) : null
   // Estancia efectiva — mismo cálculo que la tarjeta del itinerario, siempre
-  // visible (manual = firme, ai/default = ~). Sin editor aquí (fila dentro de
-  // un <button>, ver PlaceItem.tsx para el tap-to-edit).
+  // visible (manual = firme, ai/default = ~).
   const dwellMin      = effectiveDwellMin({ title: place.title, category: place.category, duration_min: place.duration_min })
   const isManualDwell = place.duration_source === 'manual'
   // Auto-reparar foto rota — un intento por sesión, cae al icono de categoría.
   const { url: photoUrl, onError: onPhotoError } = usePhotoRetry(place.id, tripId, place.photo_url)
+  const currency = useCurrency()
+  const symbol   = currencySymbol(currency)
+
+  // "Visitado" REAL aquí (Ronda N, V2a) — misma clave localStorage y mismo
+  // evento que PlaceItem/TodaySection, para que el resto de la app (incluido
+  // el propio resumen del día de este sheet) se entere sin recargar. Lector:
+  // ve el estado pero no puede togglearlo (ni siquiera el botón se renderiza).
+  const visitedKey = `tabi:visited:${place.id}`
+  const [visited, setVisited] = useState(false)
+  useEffect(() => {
+    if (typeof window !== 'undefined') setVisited(window.localStorage.getItem(visitedKey) === '1')
+  }, [visitedKey])
+  const toggleVisited = (e: React.MouseEvent) => {
+    e.stopPropagation()
+    tapLight()
+    setVisited(prev => {
+      const next = !prev
+      try {
+        window.localStorage.setItem(visitedKey, next ? '1' : '0')
+        window.dispatchEvent(new Event('tabi:visited-change'))
+      } catch { /* ignore */ }
+      return next
+    })
+  }
+
+  // Tarjeta ya NO es un <button> raíz (la fila de acciones de abajo tiene sus
+  // propios botones — anidar <button> dentro de <button> es HTML inválido).
   return (
-    <button onClick={onFocus} className="w-full flex items-center gap-3 py-2.5 text-left transition-colors active:bg-ink/[0.03]">
-      <div className="flex-shrink-0 w-7 h-7 rounded-full flex items-center justify-center ring-2 ring-surface" style={{ background: dayColor }}>
-        <span className="text-[11px] font-bold text-white leading-none tabular-nums">{index}</span>
-      </div>
-      <div className="flex-1 min-w-0">
-        <p className="flex items-center gap-1 text-[14px] font-semibold text-ink leading-tight truncate">
-          {place.starred && <Star size={11} className="flex-shrink-0 text-amber-500 fill-amber-500" />}
-          <span className="truncate">{place.title}</span>
-        </p>
-        <div className="flex items-center gap-1.5 mt-1 min-w-0">
-          <span className={cn('inline-flex flex-shrink-0 items-center gap-1 text-[9.5px] font-semibold px-1.5 py-0.5 rounded-full', config.bg, config.text)}>
-            <Icon size={8} strokeWidth={2.5} />{config.label}
-          </span>
-          {overflow ? (
-            <span className="flex-shrink-0 text-[10.5px] font-semibold text-ink-faint bg-ink/[0.06] px-1.5 py-0.5 rounded-full" title="No hay tiempo suficiente para llegar dentro del horario del día">
-              No cabe hoy
-            </span>
-          ) : (
-            <>
-              {time
-                ? <span className="flex-shrink-0 text-[10.5px] font-bold text-ink-muted tabular-nums">{time}</span>
-                : estimatedArrival && <span className="flex-shrink-0 text-[10.5px] font-semibold text-ink-faint tabular-nums" title="Hora aproximada de llegada">Llegada ~{estimatedArrival}</span>}
-              <span
-                className={cn('flex-shrink-0 inline-flex items-center gap-0.5 text-[10.5px] tabular-nums', isManualDwell ? 'font-bold text-ink-muted' : 'font-semibold text-ink-faint')}
-                title="Duración de la visita"
-              >
-                <Timer size={9} className="flex-shrink-0" />
-                {isManualDwell ? fmtDur(dwellMin) : `~${fmtDur(dwellMin)}`}
-              </span>
-            </>
-          )}
-          {place.address && <span className="text-[11px] text-ink-faint truncate">· {place.address.split(',')[0]}</span>}
+    <div
+      role="button"
+      tabIndex={0}
+      onClick={onFocus}
+      onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') onFocus() }}
+      className="w-full flex flex-col gap-2 py-3 text-left cursor-pointer transition-colors active:bg-ink/[0.03]"
+    >
+      <div className="flex items-start gap-3">
+        <div className="flex-shrink-0 w-7 h-7 rounded-full flex items-center justify-center ring-2 ring-surface mt-0.5" style={{ background: dayColor }}>
+          <span className="text-[11px] font-bold text-white leading-none tabular-nums">{index}</span>
         </div>
-        {liveGpsMin != null && (
-          <p className="flex items-center gap-1 text-[10px] text-ink-faint/80 italic leading-tight mt-0.5">
-            <MapPin size={9} className="flex-shrink-0" />
-            ~{liveGpsMin} min desde tu posición
+        <div className="flex-1 min-w-0">
+          <p className="flex items-start gap-1 text-[15.5px] font-bold text-ink leading-snug line-clamp-2">
+            {place.starred && <Star size={12} className="flex-shrink-0 mt-1 text-amber-500 fill-amber-500" />}
+            <span>{place.title}</span>
           </p>
+          <div className="flex items-center gap-1.5 mt-1 flex-wrap">
+            <span className={cn('inline-flex flex-shrink-0 items-center gap-1 text-[9.5px] font-semibold px-1.5 py-0.5 rounded-full', config.bg, config.text)}>
+              <Icon size={8} strokeWidth={2.5} />{config.label}
+            </span>
+            {overflow ? (
+              <span className="text-[10.5px] font-semibold text-ink-faint bg-ink/[0.06] px-1.5 py-0.5 rounded-full" title="No hay tiempo suficiente para llegar dentro del horario del día">
+                No cabe hoy
+              </span>
+            ) : (
+              <span className="text-[11px] font-semibold text-ink-faint tabular-nums" title="Hora de llegada y duración de la visita">
+                {time ? `Llegada ${time}` : estimatedArrival ? `Llegada ~${estimatedArrival}` : null}
+                {(time || estimatedArrival) ? ' · ' : ''}
+                {isManualDwell ? `Estancia ${fmtDur(dwellMin)}` : `Estancia ~${fmtDur(dwellMin)}`}
+              </span>
+            )}
+          </div>
+          {place.address && <p className="text-[11px] text-ink-faint truncate mt-0.5">{place.address.split(',')[0]}</p>}
+          {liveGpsMin != null && (
+            <p className="flex items-center gap-1 text-[10px] text-ink-faint/80 italic leading-tight mt-0.5">
+              <MapPin size={9} className="flex-shrink-0" />
+              ~{liveGpsMin} min desde tu posición
+            </p>
+          )}
+        </div>
+        {/* Foto 72px — sin placeholder cuando falta (Ronda N, V2a: antes 44px sin
+            placeholder ya desde N1). Si no hay photo_url no ocupa hueco. */}
+        {photoUrl && (
+          <img src={photoUrl} alt={place.title} className="flex-shrink-0 w-[72px] h-[72px] rounded-2xl object-cover ring-1 ring-ink/[0.06]" loading="lazy" onError={onPhotoError} />
         )}
       </div>
-      {/* Foto 44px — sin placeholder cuando falta (Ronda N): antes siempre
-          reservaba una caja 58x58 (foto real o icono de categoría); ahora si
-          no hay photo_url simplemente no ocupa hueco y el texto usa todo el ancho. */}
-      {photoUrl && (
-        <img src={photoUrl} alt={place.title} className="flex-shrink-0 w-11 h-11 rounded-2xl object-cover ring-1 ring-ink/[0.06]" loading="lazy" onError={onPhotoError} />
-      )}
-    </button>
+
+      {/* Fila de acciones (Ronda N, V2a). Visitado togglea aquí mismo (mismo
+          dato que TodaySection/PlaceItem). Nota/Coste abren la ficha rica —
+          ahí ya viven sus editores; duplicar ese estado en la tarjeta habría
+          arriesgado que la tarjeta y la ficha mostraran valores distintos
+          para la misma parada, el mismo bug que motivó unificar segmentModes. */}
+      <div className="flex items-center gap-1.5 pl-10 flex-wrap">
+        {canEdit ? (
+          <button
+            onClick={toggleVisited}
+            className={cn(
+              'inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold transition-colors',
+              visited ? 'bg-brand-400 text-white' : 'bg-surface-subtle text-ink-muted hover:text-ink',
+            )}
+          >
+            <Check size={11} strokeWidth={3} />
+            {visited ? 'Visitado' : 'Marcar visitado'}
+          </button>
+        ) : visited ? (
+          <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold bg-brand-400 text-white">
+            <Check size={11} strokeWidth={3} />
+            Visitado
+          </span>
+        ) : null}
+        {canEdit && (
+          <button
+            onClick={e => { e.stopPropagation(); onFocus() }}
+            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-medium bg-surface-subtle text-ink-muted hover:text-ink transition-colors"
+            title="Abrir la ficha para editar la nota"
+          >
+            <StickyNote size={11} />
+            {place.notes ? 'Nota' : '+ Nota'}
+          </button>
+        )}
+        {canEdit && (
+          <button
+            onClick={e => { e.stopPropagation(); onFocus() }}
+            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-medium bg-surface-subtle text-ink-muted hover:text-ink transition-colors"
+            title="Abrir la ficha para editar el coste"
+          >
+            <Wallet size={11} />
+            {place.cost != null ? `${symbol} ${place.cost}` : '$ Coste'}
+          </button>
+        )}
+      </div>
+    </div>
   )
 }
 

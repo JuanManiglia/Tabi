@@ -268,6 +268,14 @@ export function TripDetailView({ trip, itinerary, initialStays, initialWishlist,
   const [sessionWishlist, setSessionWishlist] = useState<Place[]>([])
   const focusKeyRef                       = useRef(0)
   const [focusRequest, setFocusRequest]   = useState<{ place: Place; key: number } | null>(null)
+  // "Ver ruta" del conector del sheet móvil (Ronda N, V2a) — misma forma que
+  // focusRequest (key incremental para que la MISMA parada pedida dos veces
+  // seguidas también dispare el efecto en MapPanel).
+  const directionsKeyRef                  = useRef(0)
+  const [directionsRequest, setDirectionsRequest] = useState<{ placeId: string; key: number } | null>(null)
+  const handleOpenDirections = useCallback((placeId: string) => {
+    setDirectionsRequest({ placeId, key: ++directionsKeyRef.current })
+  }, [])
 
   // Deep-link to a section via hash, e.g. /trips/{id}#people (used by the
   // onboarding "Invita a alguien" shortcut).
@@ -485,6 +493,8 @@ export function TripDetailView({ trip, itinerary, initialStays, initialWishlist,
               onUndoOptimize={undoOptimize}
               undoByDay={undoByDay}
               canEdit={canEdit}
+              directionsRequest={directionsRequest}
+              onOpenDirections={handleOpenDirections}
             />
           </div>
         )}
@@ -1010,9 +1020,12 @@ interface MobileMapProps {
   undoByDay: Record<string, Place[]>
   /** Ronda I — false para un colaborador 'viewer': apaga la ficha de edición del mapa y "Optimizar ruta". */
   canEdit: boolean
+  /** Ronda N (V2a) — "Ver ruta" del conector del sheet: misma forma que focusRequest. */
+  directionsRequest?: { placeId: string; key: number } | null
+  onOpenDirections?: (placeId: string) => void
 }
 
-function MobileMapSection({ trip, itinerary, items, wishlistPlaces, onWishlistAdd, onPlaceAdded, onPlacePatched, focusRequest, onPlaceFocus, flights, closedPlaceIds, permanentlyClosedIds, activeDayId, onActiveDayChange, segmentModes, segmentDurations, onDurationsComputed, onOptimizeDay, onUndoOptimize, undoByDay, canEdit }: MobileMapProps & { focusRequest: { place: Place; key: number } | null; onPlaceFocus: (place: Place) => void }) {
+function MobileMapSection({ trip, itinerary, items, wishlistPlaces, onWishlistAdd, onPlaceAdded, onPlacePatched, focusRequest, onPlaceFocus, flights, closedPlaceIds, permanentlyClosedIds, activeDayId, onActiveDayChange, segmentModes, segmentDurations, onDurationsComputed, onOptimizeDay, onUndoOptimize, undoByDay, canEdit, directionsRequest, onOpenDirections }: MobileMapProps & { focusRequest: { place: Place; key: number } | null; onPlaceFocus: (place: Place) => void }) {
   const daysForMap = useMemo(
     () => itinerary.map(d => ({ ...d, places: items[d.id] ?? [] })),
     [itinerary, items],
@@ -1053,6 +1066,7 @@ function MobileMapSection({ trip, itinerary, items, wishlistPlaces, onWishlistAd
         permanentlyClosedIds={permanentlyClosedIds}
         onPlacePatched={onPlacePatched}
         canEdit={canEdit}
+        directionsRequest={directionsRequest}
       />
       {!placeCardOpen && !searchOpen && (
         <MobileMapDaySheet
@@ -1071,6 +1085,7 @@ function MobileMapSection({ trip, itinerary, items, wishlistPlaces, onWishlistAd
           undoByDay={undoByDay}
           canEdit={canEdit}
           forceCollapsed={previewOpen}
+          onOpenDirections={onOpenDirections}
         />
       )}
     </div>

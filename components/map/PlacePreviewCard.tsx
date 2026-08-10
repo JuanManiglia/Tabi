@@ -1,6 +1,6 @@
 'use client'
 import { motion, AnimatePresence } from 'framer-motion'
-import { Star, Timer, AlertTriangle, Clock, CheckCircle2 } from 'lucide-react'
+import { Star, Timer, AlertTriangle, Clock, CheckCircle2, Heart, Loader2 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { CATEGORY_CONFIG } from '@/components/itinerary/categoryConfig'
 import { type SelectedPlace } from './MapPanel'
@@ -28,17 +28,31 @@ interface Props {
   /** Cerrado permanentemente (permanentlyClosedIds en MapPanel) — prioridad
    *  sobre `closed` si ambos aplicaran. */
   permanentlyClosed?: boolean
-  /** Ronda N (N2) — ya marcada como visitada (localStorage `tabi:visited:*`,
-   *  resuelto por MapPanel). Solo lectura aquí: marcar/desmarcar sigue en la
-   *  ficha rica y en la tarjeta del itinerario. */
+  /** Ya marcada como visitada (localStorage `tabi:visited:*`, resuelto por
+   *  MapPanel). Ronda N (V2b): accionable cuando `canEdit`, solo lectura si no. */
   visited?: boolean
+  onToggleVisited?: () => void
+  /** Ronda N (V2b) — ya en la lista de deseos o ya es una parada guardada del
+   *  itinerario (place.saved): oculta "Guardar" en ambos casos. */
+  wished?: boolean
+  onSave?: () => void
+  /** Guardando en deseos (deshabilita "Guardar" mientras dura). */
+  saving?: boolean
+  /** Ronda I — false para un colaborador 'viewer': sin Visitado accionable ni Guardar. */
+  canEdit?: boolean
   onOpenFicha: () => void
   onDismiss: () => void
 }
 
-export function PlacePreviewCard({ place, dwellMin, closed, permanentlyClosed, visited, onOpenFicha, onDismiss }: Props) {
+export function PlacePreviewCard({ place, dwellMin, closed, permanentlyClosed, visited, onToggleVisited, wished, onSave, saving, canEdit = true, onOpenFicha, onDismiss }: Props) {
   const cfg = place ? CATEGORY_CONFIG[place.category] : null
   const Icon = cfg?.icon
+  // "Guardar" solo tiene sentido para un lugar que TODAVÍA no es parte del
+  // viaje/deseos — hoy previewPlace siempre es una parada ya guardada
+  // (openPlacePreview solo se abre desde marcadores del itinerario), así que
+  // en la práctica esta condición nunca se cumple; queda lista para cuando la
+  // previa también se abra desde un POI/wishlist sin guardar.
+  const showSave = !!place && !place.saved && !wished
   return (
     <AnimatePresence>
       {place && (
@@ -54,71 +68,109 @@ export function PlacePreviewCard({ place, dwellMin, closed, permanentlyClosed, v
           animate={{ opacity: 1, y: 0 }}
           exit={{ opacity: 0, y: 16 }}
           transition={{ duration: 0.22, ease: [0.23, 1, 0.32, 1] }}
-          className="md:hidden absolute inset-x-3 bottom-[244px] z-30 bg-surface rounded-2xl shadow-modal border border-ink/[0.08] p-3 flex items-start gap-3 touch-none"
+          className="md:hidden absolute inset-x-3 bottom-[244px] z-30 bg-surface rounded-2xl shadow-modal border border-ink/[0.08] p-3 touch-none"
         >
-          {/* Foto */}
-          <div className="flex-shrink-0 w-[58px] h-[58px] rounded-xl overflow-hidden bg-surface-subtle">
-            {place.photoUrl ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={place.photoUrl} alt="" className="w-full h-full object-cover" />
-            ) : (
-              <div className={cn('w-full h-full flex items-center justify-center', cfg?.bg)}>
-                {Icon && <Icon size={20} className={cfg?.text} />}
-              </div>
-            )}
+          <div className="flex items-start gap-3">
+            {/* Foto */}
+            <div className="flex-shrink-0 w-[58px] h-[58px] rounded-xl overflow-hidden bg-surface-subtle">
+              {place.photoUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={place.photoUrl} alt="" className="w-full h-full object-cover" />
+              ) : (
+                <div className={cn('w-full h-full flex items-center justify-center', cfg?.bg)}>
+                  {Icon && <Icon size={20} className={cfg?.text} />}
+                </div>
+              )}
+            </div>
+
+            {/* Contenido */}
+            <div className="flex-1 min-w-0">
+              <p className="font-display text-[15px] font-bold text-ink leading-tight truncate">{place.name}</p>
+              {place.rating != null && (
+                <span className="inline-flex items-center gap-1 text-[11.5px] text-amber-500 font-medium mt-0.5">
+                  <Star size={10} fill="currentColor" />
+                  {place.rating.toFixed(1)}
+                  {place.ratingCount != null && (
+                    <span className="text-ink-faint font-normal">({place.ratingCount.toLocaleString('es-ES')})</span>
+                  )}
+                </span>
+              )}
+              <p className="flex items-center gap-1 text-[11.5px] text-ink-muted mt-1">
+                <Timer size={11} className="flex-shrink-0" />
+                Estancia ~{fmtDur(dwellMin)}
+              </p>
+              {/* Horario de HOY — mismo dato que la ficha rica (fetchPlaceEnrichment
+                  → todayHours), aquí con prefijo "Hoy" para que se entienda sin
+                  abrir la ficha completa. */}
+              {place.todayHours && (
+                <p className="flex items-center gap-1 text-[11px] text-ink-muted mt-0.5">
+                  <Clock size={11} className="flex-shrink-0" />
+                  <span className="truncate">Hoy {place.todayHours}</span>
+                </p>
+              )}
+              {permanentlyClosed ? (
+                <span className="inline-flex w-fit items-center gap-1 mt-1 text-[10.5px] font-semibold px-1.5 py-0.5 rounded-full bg-red-50 dark:bg-red-500/10 text-red-600 dark:text-red-400">
+                  <AlertTriangle size={10} strokeWidth={2.5} /> Cerrado permanentemente
+                </span>
+              ) : closed ? (
+                <span className="inline-flex w-fit items-center gap-1 mt-1 text-[10.5px] font-semibold px-1.5 py-0.5 rounded-full bg-amber-50 dark:bg-amber-500/10 text-amber-600 dark:text-amber-400">
+                  <AlertTriangle size={10} strokeWidth={2.5} /> Suele cerrar este día
+                </span>
+              ) : null}
+            </div>
           </div>
 
-          {/* Contenido */}
-          <div className="flex-1 min-w-0">
-            <p className="font-display text-[15px] font-bold text-ink leading-tight truncate">{place.name}</p>
-            {place.rating != null && (
-              <span className="inline-flex items-center gap-1 text-[11.5px] text-amber-500 font-medium mt-0.5">
-                <Star size={10} fill="currentColor" />
-                {place.rating.toFixed(1)}
-                {place.ratingCount != null && (
-                  <span className="text-ink-faint font-normal">({place.ratingCount.toLocaleString('es-ES')})</span>
-                )}
-              </span>
-            )}
-            <p className="flex items-center gap-1 text-[11.5px] text-ink-muted mt-1">
-              <Timer size={11} className="flex-shrink-0" />
-              Estancia ~{fmtDur(dwellMin)}
+          {/* Descripción (Ronda N, V2b) — "Acerca de" 2 líneas, mismo
+              enriquecimiento que la ficha rica (editorialSummary de Google) o,
+              si Google no tiene, la nota de la parada. */}
+          {place.description && (
+            <p className="text-[12px] text-ink-muted leading-snug line-clamp-2 mt-2">
+              {place.description}
             </p>
-            {/* Horario de HOY (Ronda N, N2) — mismo dato que la ficha rica
-                (fetchPlaceEnrichment → todayHours), aquí con prefijo "Hoy" para
-                que se entienda sin abrir la ficha completa. */}
-            {place.todayHours && (
-              <p className="flex items-center gap-1 text-[11px] text-ink-muted mt-0.5">
-                <Clock size={11} className="flex-shrink-0" />
-                <span className="truncate">Hoy {place.todayHours}</span>
-              </p>
-            )}
-            {permanentlyClosed ? (
-              <span className="inline-flex w-fit items-center gap-1 mt-1 text-[10.5px] font-semibold px-1.5 py-0.5 rounded-full bg-red-50 dark:bg-red-500/10 text-red-600 dark:text-red-400">
-                <AlertTriangle size={10} strokeWidth={2.5} /> Cerrado permanentemente
-              </span>
-            ) : closed ? (
-              <span className="inline-flex w-fit items-center gap-1 mt-1 text-[10.5px] font-semibold px-1.5 py-0.5 rounded-full bg-amber-50 dark:bg-amber-500/10 text-amber-600 dark:text-amber-400">
-                <AlertTriangle size={10} strokeWidth={2.5} /> Suele cerrar este día
+          )}
+
+          {/* Fila de acciones (Ronda N, V2b) — Visitado accionable + Guardar
+              (condicional) + Ficha, mismo criterio canEdit que las tarjetas
+              del sheet (V2a): el lector ve el estado de Visitado pero no lo
+              togglea, y no ve Guardar (mismo gateo que el corazón de la ficha
+              rica en MapPanel). */}
+          <div className="flex items-center gap-1.5 mt-2.5 pt-2.5 border-t border-ink/[0.06]">
+            {canEdit && onToggleVisited ? (
+              <button
+                type="button"
+                onClick={onToggleVisited}
+                className={cn(
+                  'inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[12px] font-semibold transition-colors',
+                  visited ? 'bg-brand-400 text-white' : 'bg-surface-subtle text-ink-muted hover:text-ink',
+                )}
+              >
+                <CheckCircle2 size={12} strokeWidth={2.5} />
+                {visited ? 'Visitado' : 'Marcar visitado'}
+              </button>
+            ) : visited ? (
+              <span className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[12px] font-semibold bg-emerald-500/15 text-emerald-600 dark:text-emerald-300">
+                <CheckCircle2 size={12} strokeWidth={2.5} /> Visitado
               </span>
             ) : null}
-            {/* "Visitado" de solo lectura (Ronda N, N2) — marcar/desmarcar sigue
-                viviendo en la ficha rica y en la tarjeta del itinerario. */}
-            {visited && (
-              <span className="inline-flex w-fit items-center gap-1 mt-1 text-[10.5px] font-semibold px-1.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-300">
-                <CheckCircle2 size={10} strokeWidth={2.5} /> Visitado
-              </span>
+            {canEdit && showSave && onSave && (
+              <button
+                type="button"
+                onClick={onSave}
+                disabled={saving}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[12px] font-semibold bg-surface-subtle text-ink-muted hover:text-brand-400 transition-colors disabled:opacity-60"
+              >
+                {saving ? <Loader2 size={12} className="animate-spin" /> : <Heart size={12} />}
+                Guardar
+              </button>
             )}
+            <button
+              type="button"
+              onClick={onOpenFicha}
+              className="ml-auto flex-shrink-0 px-3 py-1.5 rounded-xl bg-brand-400 text-white text-[12.5px] font-semibold hover:bg-brand-500 transition-colors"
+            >
+              Ficha
+            </button>
           </div>
-
-          {/* Ficha */}
-          <button
-            type="button"
-            onClick={onOpenFicha}
-            className="flex-shrink-0 self-center px-3 py-2 rounded-xl bg-brand-400 text-white text-[12.5px] font-semibold hover:bg-brand-500 transition-colors"
-          >
-            Ficha
-          </button>
         </motion.div>
       )}
     </AnimatePresence>
