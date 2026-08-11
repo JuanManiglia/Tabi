@@ -47,6 +47,16 @@ export async function addToWishlist(input: {
     .select('id, sort_order')
     .single()
   if (error) throw error
+
+  // Ronda R (R6) — autor del deseo (migración 039). Aparte del insert de
+  // arriba y a propósito: si added_by todavía no existe (039 sin aplicar),
+  // esto falla solo y el deseo se guarda igual — degradación real, no un
+  // insert entero que se rompería por una columna que puede no existir.
+  const { data: { user } } = await supabase.auth.getUser()
+  if (user) {
+    try { await sb.from('places').update({ added_by: user.id }).eq('id', data.id) } catch { /* pre-migración 039 */ }
+  }
+
   revalidatePath(`/trips/${input.tripId}`)
   return data as { id: string; sort_order: number }
 }

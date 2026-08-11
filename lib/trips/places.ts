@@ -36,6 +36,20 @@ export interface Place {
    *  del dueño del viaje (fallback en código, gastos antiguos sin backfill).
    *  Un gasto compartido (is_shared) se reparte igual, independientemente de esto. */
   paid_by: string | null
+  /** Ronda R (R6, migración 039) — quién creó el lugar/deseo. null = histórico
+   *  (de antes de la migración) o el autor borró su cuenta; se trata como el
+   *  dueño del viaje, mismo fallback que paid_by. undefined si el llamador no
+   *  lo pidió (getTripItinerary no lo necesita hoy, solo la wishlist). */
+  added_by?: string | null
+  /** Ronda R (R6) — solo lo rellena getWishlistPlaces (nota social "X añadió
+   *  N lugares esta semana"); undefined en cualquier otro sitio. */
+  created_at?: string | null
+  /** Ronda R (R7, migración 039) — ids de quienes participan en este gasto
+   *  GRUPAL (expense_split_members). undefined o [] = sin filas en la tabla
+   *  nueva → comportamiento de siempre (se reparte entre TODOS, vía
+   *  split_count). Best-effort: si la 039 no está aplicada, queda undefined
+   *  y todo sigue como hoy (ver computeBudgetTotals). */
+  split_member_ids?: string[] | null
 }
 
 export interface DayWithPlaces {
@@ -72,11 +86,33 @@ export async function getTripItinerary(tripId: string): Promise<DayWithPlaces[]>
 
   if (placesError) throw placesError
 
+  // Ronda R (R7) — reparto por participantes (migración 039), best-effort y
+  // EN UNA CONSULTA APARTE: si expense_split_members no existe todavía
+  // (039 sin aplicar), esto falla solo y las paradas se quedan con
+  // split_member_ids undefined — computeBudgetTotals cae al reparto de
+  // siempre (÷split_count entre todos). Nunca rompe el itinerario entero.
+  const splitByPlaceId = new Map<string, string[]>()
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const { data: splitRows } = await (supabase as any)
+      .from('expense_split_members')
+      .select('parent_id, user_id')
+      .eq('trip_id', tripId)
+      .eq('parent_type', 'place')
+    for (const row of (splitRows ?? []) as { parent_id: string; user_id: string }[]) {
+      const list = splitByPlaceId.get(row.parent_id) ?? []
+      list.push(row.user_id)
+      splitByPlaceId.set(row.parent_id, list)
+    }
+  } catch { /* pre-migración 039 — sin participantes, como hoy */ }
+
   const placesByDay = new Map<string, Place[]>()
   for (const day of days) placesByDay.set(day.id, [])
   for (const place of places ?? []) {
     if (place.trip_day_id && placesByDay.has(place.trip_day_id)) {
-      placesByDay.get(place.trip_day_id)!.push(place as Place)
+      const p = place as Place
+      p.split_member_ids = splitByPlaceId.get(p.id) ?? undefined
+      placesByDay.get(place.trip_day_id)!.push(p)
     }
   }
 

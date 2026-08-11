@@ -763,6 +763,9 @@ export function TripDetailView({ trip, itinerary, initialStays, initialWishlist,
                 itinerary={itinerary}
                 onAssignedToDay={handleAssignedToDay}
                 canEdit={canEdit}
+                ownerId={trip.owner_id}
+                members={members}
+                viewerId={viewerId}
               />
             )}
             {activeSection === 'budget' && (

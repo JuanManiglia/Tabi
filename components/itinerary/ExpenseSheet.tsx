@@ -20,13 +20,16 @@ interface Props {
   initialSplitCount: number
   saving?: boolean
   onClose: () => void
-  onSave: (cost: number | null, isShared: boolean, splitCount: number, paidBy: string | null) => void
+  onSave: (cost: number | null, isShared: boolean, splitCount: number, paidBy: string | null, splitMemberIds: string[] | null) => void
   /** Ronda O — de quién es el gasto ahora mismo (raw, puede ser null = del dueño). */
   paidBy?: string | null
   /** Dueño del viaje (fallback) + miembros seleccionables (mismo criterio que CostEditor). */
   ownerId?: string
   members?: BudgetMember[]
   viewerId?: string | null
+  /** Ronda R (R7, migración 039) — participantes ya guardados (undefined/[] =
+   *  sin filas, reparto de siempre entre todos). */
+  initialSplitMemberIds?: string[] | null
 }
 
 async function resizeToBase64(file: File, maxPx = 1200): Promise<string> {
@@ -49,7 +52,7 @@ async function resizeToBase64(file: File, maxPx = 1200): Promise<string> {
 
 export function ExpenseSheet({
   open, placeTitle, initialCost, initialIsShared, initialSplitCount,
-  saving, onClose, onSave, paidBy, ownerId, members = [], viewerId,
+  saving, onClose, onSave, paidBy, ownerId, members = [], viewerId, initialSplitMemberIds,
 }: Props) {
   const currency = useCurrency()
   const symbol   = currencySymbol(currency)
@@ -58,6 +61,13 @@ export function ExpenseSheet({
   const [isShared,  setIsShared]  = useState(false)
   const [split,     setSplit]     = useState(2)
   const [paidByState, setPaidByState] = useState<string | null>(null)
+  // Ronda R (R7) — con 2+ miembros del viaje, "Grupal" se reparte con
+  // checkboxes reales (por defecto todos) en vez del contador +/-; split
+  // pasa a DERIVARSE del nº de marcados. Con <2 miembros (solitario, o el
+  // otro colaborador aún no aceptó) no hay nadie que marcar — se mantiene el
+  // contador de siempre (sirve para repartir con gente que no usa Tabi).
+  const useMemberPicker = members.length >= 2
+  const [splitMembers, setSplitMembers] = useState<string[]>([])
   const [scanning,  setScanning]  = useState(false)
   const [mounted,   setMounted]   = useState(false)
   // Expense can be typed in another currency (a ramen in ¥ on a EUR trip);
@@ -81,6 +91,14 @@ export function ExpenseSheet({
     // dueño, si nunca se guardó ninguno). Gasto NUEVO (sin coste todavía):
     // por defecto, quien lo está creando ahora mismo.
     setPaidByState(initialCost != null ? (paidBy ?? ownerId ?? null) : (viewerId ?? ownerId ?? null))
+    // Ronda R (R7) — participantes: si ya había filas reales, respétalas;
+    // si no (gasto nuevo, o compartido "de siempre" sin filas), por defecto
+    // TODOS los miembros — mismo criterio "por defecto todos" del spec.
+    setSplitMembers(
+      initialSplitMemberIds && initialSplitMemberIds.length > 0
+        ? initialSplitMemberIds
+        : members.map(m => m.id),
+    )
     setTimeout(() => inputRef.current?.focus(), 120)
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open])
@@ -101,8 +119,11 @@ export function ExpenseSheet({
   const foreign   = expCurrency !== currency
   const converted = raw != null && foreign && rate != null ? convertAmount(raw, rate) : null
   /** What actually gets saved — always in the trip currency when possible. */
-  const cost      = foreign ? (converted ?? raw) : raw
-  const perPerson = cost != null && isShared && split > 1 ? cost / split : null
+  const cost = foreign ? (converted ?? raw) : raw
+  // Ronda R (R7) — con checkboxes, el reparto real es el nº de marcados, no
+  // el contador `split` (que ni se muestra en ese modo).
+  const effectiveSplit = useMemberPicker ? Math.max(1, splitMembers.length) : split
+  const perPerson = cost != null && isShared && effectiveSplit > 1 ? cost / effectiveSplit : null
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
@@ -211,7 +232,11 @@ export function ExpenseSheet({
               ] as const).map(({ value, label, Icon }) => (
                 <button
                   key={label}
-                  onClick={() => { setIsShared(value); if (value && split < 2) setSplit(2) }}
+                  onClick={() => {
+                    setIsShared(value)
+                    if (value && useMemberPicker && splitMembers.length === 0) setSplitMembers(members.map(m => m.id))
+                    if (value && !useMemberPicker && split < 2) setSplit(2)
+                  }}
                   className={cn(
                     'flex items-center justify-center gap-2 py-3.5 rounded-2xl font-semibold text-sm transition-all',
                     isShared === value
@@ -233,8 +258,36 @@ export function ExpenseSheet({
               </div>
             )}
 
-            {/* Split count */}
-            {isShared && (
+            {/* Split — Ronda R (R7): con 2+ miembros del viaje, checkboxes reales
+                (split se DERIVA de los marcados); si no, el contador +/- de
+                siempre (repartir con gente que no tiene cuenta en Tabi). */}
+            {isShared && useMemberPicker && (
+              <div className="bg-surface-subtle rounded-2xl px-4 py-3.5 mb-3 space-y-2">
+                <p className="text-xs font-medium text-ink-faint px-0.5">Entre quiénes se reparte</p>
+                <div className="space-y-1">
+                  {members.map(m => {
+                    const checked = splitMembers.includes(m.id)
+                    return (
+                      <label
+                        key={m.id}
+                        className="flex items-center gap-2.5 py-1.5 px-1 rounded-xl cursor-pointer hover:bg-surface/60 transition-colors"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => setSplitMembers(prev =>
+                            checked ? prev.filter(id => id !== m.id) : [...prev, m.id]
+                          )}
+                          className="w-4 h-4 rounded accent-brand-400"
+                        />
+                        <span className="text-sm text-ink flex-1 truncate">{m.id === viewerId ? 'Tú' : m.name}</span>
+                      </label>
+                    )
+                  })}
+                </div>
+              </div>
+            )}
+            {isShared && !useMemberPicker && (
               <div className="flex items-center justify-between bg-surface-subtle rounded-2xl px-5 py-3.5 mb-3">
                 <p className="text-sm font-medium text-ink">Personas</p>
                 <div className="flex items-center gap-5">
@@ -272,14 +325,20 @@ export function ExpenseSheet({
             </button>
 
             {/* Save */}
-            <Button variant="primary" size="lg" fullWidth loading={saving} onClick={() => onSave(cost, isShared, isShared ? split : 1, paidByState)}>
+            <Button
+              variant="primary" size="lg" fullWidth loading={saving}
+              onClick={() => onSave(
+                cost, isShared, isShared ? effectiveSplit : 1, paidByState,
+                isShared && useMemberPicker ? splitMembers : null,
+              )}
+            >
               Guardar gasto
             </Button>
 
             {/* Delete — only when there's an existing expense */}
             {initialCost != null && (
               <button
-                onClick={() => onSave(null, false, 1, paidByState)}
+                onClick={() => onSave(null, false, 1, paidByState, null)}
                 disabled={saving}
                 className="w-full py-3 text-sm text-red-400 hover:text-red-500 transition-colors disabled:opacity-50"
               >

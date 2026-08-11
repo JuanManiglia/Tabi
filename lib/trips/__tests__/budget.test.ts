@@ -109,3 +109,46 @@ describe('computeBudgetTotals — Ronda O, atribución por persona', () => {
     expect(totals.myTotal).toBe(25)
   })
 })
+
+describe('computeBudgetTotals — Ronda R (R7), reparto por participantes (migración 039)', () => {
+  it('con split_member_ids: solo cuenta para quien participa, 0 para quien no', () => {
+    const items = {
+      d1: [makePlace({ id: 'p1', cost: 100, is_shared: true, split_count: 2, paid_by: null, split_member_ids: [OWNER_ID] })],
+    }
+    const day = makeDay('d1', items.d1)
+
+    const ownerTotals = computeBudgetTotals([day], items, [], [], [], OWNER_ID, MEMBERS, OWNER_ID)
+    expect(ownerTotals.myGroupShare).toBe(100) // único participante → se lo lleva entero
+
+    const bobTotals = computeBudgetTotals([day], items, [], [], [], OWNER_ID, MEMBERS, BOB_ID)
+    expect(bobTotals.myGroupShare).toBe(0) // Bob no está en split_member_ids
+
+    // groupTotal (vista "Viaje entero") no cambia — sigue siendo el coste íntegro.
+    expect(ownerTotals.groupTotal).toBe(100)
+  })
+
+  it('porPersona.compartidos difiere por miembro cuando hay participantes reales', () => {
+    const items = {
+      d1: [makePlace({ id: 'p1', cost: 90, is_shared: true, split_count: 3, paid_by: null, split_member_ids: [OWNER_ID, BOB_ID] })],
+    }
+    const day = makeDay('d1', items.d1)
+    const totals = computeBudgetTotals([day], items, [], [], [], OWNER_ID, MEMBERS, OWNER_ID)
+
+    const ana = totals.porPersona.find(p => p.memberId === OWNER_ID)!
+    const bob = totals.porPersona.find(p => p.memberId === BOB_ID)!
+    expect(ana.compartidos).toBe(45) // 90 / 2 participantes marcados (no split_count=3)
+    expect(bob.compartidos).toBe(45)
+  })
+
+  it('split_member_ids vacío o ausente: comportamiento actual (todos, vía split_count) — compatibilidad', () => {
+    const withEmptyArray = { d1: [makePlace({ id: 'p1', cost: 100, is_shared: true, split_count: 2, paid_by: null, split_member_ids: [] })] }
+    const day1 = makeDay('d1', withEmptyArray.d1)
+    const totals1 = computeBudgetTotals([day1], withEmptyArray, [], [], [], OWNER_ID, MEMBERS, OWNER_ID)
+    expect(totals1.myGroupShare).toBe(50) // legacy: cost/split_count, no 0
+
+    const withoutField = { d1: [makePlace({ id: 'p1', cost: 100, is_shared: true, split_count: 2, paid_by: null })] }
+    const day2 = makeDay('d1', withoutField.d1)
+    const totals2 = computeBudgetTotals([day2], withoutField, [], [], [], OWNER_ID, MEMBERS, OWNER_ID)
+    expect(totals2.myGroupShare).toBe(50)
+  })
+})

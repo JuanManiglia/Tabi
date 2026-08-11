@@ -75,6 +75,7 @@ export function PlaceItem({
   const [costValue,     setCostValue]     = useState<number | null>(place.cost)
   const [isShared,      setIsShared]      = useState(place.is_shared ?? false)
   const [splitCount,    setSplitCount]    = useState(place.split_count ?? 1)
+  const [splitMemberIds, setSplitMemberIds] = useState<string[] | null>(place.split_member_ids ?? null)
   const [sheetOpen,     setSheetOpen]     = useState(false)
   const [savingExpense, setSavingExpense] = useState(false)
 
@@ -169,15 +170,15 @@ export function PlaceItem({
     finally { setSavingNotes(false) }
   }
 
-  const handleSheetSave = async (cost: number | null, shared: boolean, count: number, paidBy: string | null) => {
+  const handleSheetSave = async (cost: number | null, shared: boolean, count: number, paidBy: string | null, splitIds: string[] | null) => {
     setSavingExpense(true)
-    const prev = { cost: costValue, shared: isShared, count: splitCount, paidBy: place.paid_by }
-    setCostValue(cost); setIsShared(shared); setSplitCount(count)
+    const prev = { cost: costValue, shared: isShared, count: splitCount, paidBy: place.paid_by, splitIds: splitMemberIds }
+    setCostValue(cost); setIsShared(shared); setSplitCount(count); setSplitMemberIds(splitIds)
     onExpenseChange?.(place.id, cost, shared, count, paidBy)
-    try { await updatePlaceExpense(place.id, cost, shared, count, tripId, paidBy); setSheetOpen(false) }
+    try { await updatePlaceExpense(place.id, cost, shared, count, tripId, paidBy, splitIds); setSheetOpen(false) }
     catch {
       toast.error('Error al guardar gasto')
-      setCostValue(prev.cost); setIsShared(prev.shared); setSplitCount(prev.count)
+      setCostValue(prev.cost); setIsShared(prev.shared); setSplitCount(prev.count); setSplitMemberIds(prev.splitIds)
       onExpenseChange?.(place.id, prev.cost, prev.shared, prev.count, prev.paidBy)
     } finally { setSavingExpense(false) }
   }
@@ -539,6 +540,7 @@ export function PlaceItem({
           ownerId={ownerId}
           members={members}
           viewerId={viewerId}
+          initialSplitMemberIds={splitMemberIds}
         />
       )}
     </div>

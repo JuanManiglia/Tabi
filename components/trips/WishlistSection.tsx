@@ -1,5 +1,5 @@
 'use client'
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useMemo } from 'react'
 import { createPortal } from 'react-dom'
 import { AnimatePresence, motion } from 'framer-motion'
 import { Heart, Plus, X, Trash2, Loader2, MessageCircle, ThumbsDown, ThumbsUp } from 'lucide-react'
@@ -7,6 +7,7 @@ import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/Button'
 import { type Place, type PlaceCategory, type DayWithPlaces } from '@/lib/trips/places'
+import { type BudgetMember } from '@/lib/trips/budget'
 import { addToWishlist, assignWishlistToDay, deleteWishlistPlace } from '@/app/actions/wishlist'
 import { getTripSocial, setPlaceVote, type VoteSummary } from '@/app/actions/social'
 import { effectiveDwellMin } from '@/lib/trips/schedule'
@@ -14,12 +15,6 @@ import { track } from '@/lib/analytics'
 import { tapLight } from '@/lib/haptics'
 import { PlaceCommentsSheet } from './PlaceCommentsSheet'
 import { CATEGORY_CONFIG, CATEGORIES } from '@/components/itinerary/categoryConfig'
-
-// Nota (Feature H): la nota social "X añadió N lugares" que pedía el mockup
-// se omite a propósito — places NO tiene columna de autor (created_by/
-// added_by), solo trip_id/trip_day_id/... (ver supabase/migrations/004_places.sql
-// y ninguna migración posterior se la añade). Prohibido inventar una migración
-// para esto; si en el futuro se añade esa columna, aquí es donde iría.
 
 /** Mismo estilo que fmtDur en DayColumn/SegmentConnector/TodaySection/MapPanel. */
 const fmtDur = (min: number) =>
@@ -35,11 +30,40 @@ interface Props {
    *  plan). false apaga solo lo que sí muta el plan: borrar y asignar a un
    *  día del itinerario. */
   canEdit: boolean
+  /** Ronda R (R6) — dueño del viaje (fallback de added_by, mismo criterio que
+   *  paid_by/Ronda O) + miembros para resolver "Añadido por {nombre}" y la
+   *  nota social del mosaico. Sin esto (undefined) ambos quedan ocultos. */
+  ownerId?: string
+  members?: BudgetMember[]
+  viewerId?: string | null
 }
 
-export function WishlistSection({ tripId, initialWishlist, itinerary, onAssignedToDay, canEdit }: Props) {
+export function WishlistSection({ tripId, initialWishlist, itinerary, onAssignedToDay, canEdit, ownerId, members = [], viewerId }: Props) {
   const [wishlist, setWishlist] = useState<Place[]>(initialWishlist)
   const [sheetOpen, setSheet]  = useState(false)
+
+  // Ronda R (R6) — nota social "X añadió N lugares esta semana": derivada
+  // ENTERAMENTE de datos que ya llegan con la wishlist (added_by + created_at,
+  // migración 039 vía getWishlistPlaces) — sin consulta nueva, "barato" a
+  // propósito. Se queda oculta si no hay ownerId/members (undefined) o si
+  // nadie añadió nada esta semana (o los datos son de antes de la 039).
+  const weeklyNote = useMemo(() => {
+    if (!ownerId || members.length === 0) return null
+    const cutoff = Date.now() - 7 * 24 * 60 * 60 * 1000
+    const counts = new Map<string, number>()
+    for (const p of wishlist) {
+      if (!p.created_at) continue
+      if (new Date(p.created_at).getTime() < cutoff) continue
+      const who = p.added_by ?? ownerId
+      counts.set(who, (counts.get(who) ?? 0) + 1)
+    }
+    if (counts.size === 0) return null
+    const [topId, topCount] = Array.from(counts.entries()).sort((a, b) => b[1] - a[1])[0]
+    const name = topId === viewerId ? 'Tú' : (members.find(m => m.id === topId)?.name ?? null)
+    if (!name) return null
+    const verb = topId === viewerId ? 'añadiste' : 'añadió'
+    return `${name} ${verb} ${topCount} ${topCount === 1 ? 'lugar' : 'lugares'} esta semana`
+  }, [wishlist, ownerId, members, viewerId])
 
   // Votos 👍/👎 y nº de comentarios del grupo (migración 028; si falta, se oculta)
   const [socialOn, setSocialOn] = useState(false)
@@ -122,11 +146,14 @@ export function WishlistSection({ tripId, initialWishlist, itinerary, onAssigned
   return (
     <div className="max-w-xl space-y-3">
       {wishlist.length > 0 && (
-        <div className="flex items-center gap-2">
-          <h2 className="font-display text-display-xs font-bold text-ink">Lista de deseos</h2>
-          <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-brand-400/10 text-brand-500 text-xs font-semibold">
-            {wishlist.length} {wishlist.length === 1 ? 'lugar' : 'lugares'}
-          </span>
+        <div className="space-y-1">
+          <div className="flex items-center gap-2">
+            <h2 className="font-display text-display-xs font-bold text-ink">Lista de deseos</h2>
+            <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-brand-400/10 text-brand-500 text-xs font-semibold">
+              {wishlist.length} {wishlist.length === 1 ? 'lugar' : 'lugares'}
+            </span>
+          </div>
+          {weeklyNote && <p className="text-xs text-ink-faint">{weeklyNote}</p>}
         </div>
       )}
 
@@ -154,6 +181,15 @@ export function WishlistSection({ tripId, initialWishlist, itinerary, onAssigned
               onVote={dir => handleVote(place.id, dir)}
               onOpenComments={() => setCommentsFor(place)}
               canEdit={canEdit}
+              authorName={
+                ownerId
+                  ? (() => {
+                      const authorId = place.added_by ?? ownerId
+                      if (authorId === viewerId) return 'Tú'
+                      return members.find(m => m.id === authorId)?.name ?? null
+                    })()
+                  : null
+              }
             />
           ))}
         </div>
@@ -190,7 +226,7 @@ export function WishlistSection({ tripId, initialWishlist, itinerary, onAssigned
 
 // ─── Wish card ────────────────────────────────────────────────────────────────
 
-function WishCard({ place, itinerary, onAssign, onDelete, vote, commentCount, onVote, onOpenComments, canEdit }: {
+function WishCard({ place, itinerary, onAssign, onDelete, vote, commentCount, onVote, onOpenComments, canEdit, authorName }: {
   place: Place
   itinerary: DayWithPlaces[]
   onAssign: (dayId: string) => void
@@ -201,6 +237,9 @@ function WishCard({ place, itinerary, onAssign, onDelete, vote, commentCount, on
   onVote: (dir: 1 | -1) => void
   onOpenComments: () => void
   canEdit: boolean
+  /** Ronda R (R6) — "Añadido por {nombre}"/"Tú"; null = sin ownerId/members
+   *  (prop no pasada) o el autor ya no comparte el viaje → se oculta la línea. */
+  authorName: string | null
 }) {
   const [dayPicker, setDayPicker] = useState(false)
   const [assigning, setAssigning] = useState(false)
@@ -256,6 +295,7 @@ function WishCard({ place, itinerary, onAssign, onDelete, vote, commentCount, on
         <div>
           <p className="text-[13.5px] font-semibold text-ink leading-snug line-clamp-2">{place.title}</p>
           {subtitle && <p className="text-[11px] text-ink-faint truncate mt-0.5">{subtitle}</p>}
+          {authorName && <p className="text-[10px] text-ink-faint/70 truncate mt-0.5">Añadido por {authorName}</p>}
         </div>
 
         <div className="mt-auto flex items-center justify-between gap-1.5 pt-1">

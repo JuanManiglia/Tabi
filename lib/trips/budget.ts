@@ -16,6 +16,10 @@ interface Costed {
   /** Ronda O (migración 036) — de quién es este gasto NO compartido. null =
    *  del dueño del viaje (gastos antiguos sin backfill, o creados sin picker). */
   paid_by?: string | null
+  /** Ronda R (R7, migración 039) — ids de quienes participan en este gasto
+   *  compartido (expense_split_members). undefined/[] = sin filas → reparto
+   *  de siempre (÷split_count entre TODOS, ver shareOf). */
+  split_member_ids?: string[] | null
 }
 
 /** Miembro del viaje (dueño o colaborador aceptado) para el desglose por
@@ -30,24 +34,40 @@ export interface PersonBudget {
   memberId: string
   /** Suma de gastos NO compartidos atribuidos a este miembro (paid_by ?? ownerId === memberId). */
   personal: number
-  /** Su parte de los gastos compartidos — mismo cálculo que myGroupShare
-   *  (cost/split_count sumado), IDÉNTICO para todos los miembros: el esquema
-   *  no guarda QUIÉN participa en cada reparto, solo cuántos (split_count),
-   *  así que no hay forma de atribuir un compartido a personas concretas.
-   *  Es la mejor aproximación disponible sin cambiar el modelo de datos. */
+  /** Su parte de los gastos compartidos (shareOf sumado). Ronda R (R7,
+   *  migración 039): con participantes reales, SOLO cuenta lo de los gastos en
+   *  los que este miembro está marcado — puede ser distinto por persona. Sin
+   *  filas en expense_split_members (gasto antiguo o pre-039), cae al mismo
+   *  cost/split_count para todos, como antes de esta ronda. */
   compartidos: number
   total: number
 }
 
-/** Mi parte de un gasto para la vista "Mi gasto": si es compartido,
- *  cost/split_count (el reparto es igual para todos, independiente de quién
- *  pagó); si no, el coste entero SOLO si el gasto es mío — `paid_by ??
- *  ownerId === viewerId` (Ronda O). Antes se asumía que TODO gasto no
- *  compartido era del viewer (válido en solitario, incorrecto con
- *  colaboradores con gastos propios). */
+/** Parte de un gasto COMPARTIDO que le toca a `memberId` (Ronda R, R7). Con
+ *  filas reales en expense_split_members: solo si `memberId` participa,
+ *  cost/nº de participantes — 0 si no participa (antes, cost/split_count
+ *  para TODOS por igual, sin distinguir quién está dentro). Sin filas
+ *  (split_member_ids undefined/[]) — legacy, el mismo cost/split_count de
+ *  siempre para cualquiera: compatibilidad explícita, ni backfill ni
+ *  comportamiento distinto para gastos ya existentes. */
+function shareOf(item: Costed, memberId: string | null): number {
+  if (item.cost == null || !item.is_shared) return 0
+  if (item.split_member_ids && item.split_member_ids.length > 0) {
+    return memberId != null && item.split_member_ids.includes(memberId)
+      ? item.cost / item.split_member_ids.length
+      : 0
+  }
+  return item.cost / Math.max(1, item.split_count || 1)
+}
+
+/** Mi parte de un gasto para la vista "Mi gasto": si es compartido, shareOf
+ *  (participantes reales si los hay, si no cost/split_count para todos); si
+ *  no, el coste entero SOLO si el gasto es mío — `paid_by ?? ownerId ===
+ *  viewerId` (Ronda O). Antes se asumía que TODO gasto no compartido era del
+ *  viewer (válido en solitario, incorrecto con colaboradores con gastos propios). */
 function mineOf(item: Costed, ownerId: string, viewerId: string | null): number {
   if (item.cost == null) return 0
-  if (item.is_shared) return item.cost / Math.max(1, item.split_count || 1)
+  if (item.is_shared) return shareOf(item, viewerId)
   return (item.paid_by ?? ownerId) === viewerId ? item.cost : 0
 }
 
@@ -85,12 +105,18 @@ export interface BudgetTotals {
   porPersona: PersonBudget[]
 }
 
-function foldPersonalGroup(items: Costed[], acc: { personalTotal: number; groupTotal: number; myGroupShare: number }) {
+function foldPersonalGroup(
+  items: Costed[],
+  acc: { personalTotal: number; groupTotal: number; myGroupShare: number },
+  /** Ronda R (R7) — myGroupShare ya no es cost/split_count fijo: con
+   *  participantes reales, depende de si viewerId está dentro (shareOf). */
+  viewerId: string | null,
+) {
   for (const item of items) {
     if (item.cost == null) continue
     if (item.is_shared) {
       acc.groupTotal   += item.cost
-      acc.myGroupShare += item.cost / Math.max(1, item.split_count || 1)
+      acc.myGroupShare += shareOf(item, viewerId)
     } else {
       acc.personalTotal += item.cost
     }
@@ -114,10 +140,10 @@ export function computeBudgetTotals(
   const allCosted: Costed[] = [...allPlaces, ...stays, ...flights, ...bookings]
 
   const acc = { personalTotal: 0, groupTotal: 0, myGroupShare: 0 }
-  foldPersonalGroup(allPlaces, acc)
-  foldPersonalGroup(stays, acc)
-  foldPersonalGroup(flights, acc)
-  foldPersonalGroup(bookings, acc)
+  foldPersonalGroup(allPlaces, acc, viewerId)
+  foldPersonalGroup(stays, acc, viewerId)
+  foldPersonalGroup(flights, acc, viewerId)
+  foldPersonalGroup(bookings, acc, viewerId)
 
   const totalSpent = acc.personalTotal + acc.groupTotal
   // Ronda O — "mi" gasto personal ya no es "todo lo no-compartido" (asunción
@@ -160,17 +186,20 @@ export function computeBudgetTotals(
     byDayMine.push({ dayId: day.id, total: totalMine })
   }
 
-  // Ronda O — desglose por persona: "personal" es lo atribuido a CADA miembro
-  // (paid_by ?? ownerId === member.id); "compartidos" es myGroupShare, el
-  // MISMO valor para todos (ver PersonBudget — el esquema no distingue quién
-  // participa en cada reparto, solo cuántos).
+  // Ronda O/R7 — desglose por persona: "personal" es lo atribuido a CADA
+  // miembro (paid_by ?? ownerId === member.id); "compartidos" es shareOf(item,
+  // member.id) sumado — con participantes reales (039), DISTINTO por persona
+  // (solo cuenta si el miembro está dentro); sin ellos, el mismo cost/
+  // split_count de siempre para todos (ver shareOf).
   const porPersona: PersonBudget[] = members.map(m => {
     let personal = 0
+    let compartidos = 0
     for (const item of allCosted) {
-      if (item.cost == null || item.is_shared) continue
+      if (item.cost == null) continue
+      if (item.is_shared) { compartidos += shareOf(item, m.id); continue }
       if ((item.paid_by ?? ownerId) === m.id) personal += item.cost
     }
-    return { memberId: m.id, personal, compartidos: acc.myGroupShare, total: personal + acc.myGroupShare }
+    return { memberId: m.id, personal, compartidos, total: personal + compartidos }
   })
 
   return { ...acc, totalSpent, myTotal, byCategory, byCategoryMine, byDay, byDayMine, porPersona }

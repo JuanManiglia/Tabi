@@ -57,6 +57,13 @@ export async function createPlace(payload: {
     .single()
   if (error) throw error
 
+  // Ronda R (R6) — autor del lugar (migración 039). Aparte del insert de
+  // arriba: si added_by todavía no existe (039 sin aplicar), esto falla solo
+  // y el lugar se crea igual — degradación real, el insert principal nunca
+  // depende de una columna que puede no estar todavía.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  try { await (supabase as any).from('places').update({ added_by: user.id }).eq('id', data.id) } catch { /* pre-migración 039 */ }
+
   // Gamification: award XP + re-evaluate badges (best-effort, never block the response)
   try {
     await awardXp(user.id, 'place_added')
@@ -80,6 +87,12 @@ export async function updatePlaceExpense(
    *  sentido cuando no es compartido; se guarda igual aunque isShared sea
    *  true (el reparto ÷splitCount manda para el cálculo, no se pierde el dato). */
   paidBy?: string | null,
+  /** Ronda R (R7, migración 039) — quiénes participan en el reparto, si se
+   *  usó el picker de checkboxes (ExpenseSheet, 2+ miembros). undefined = no
+   *  se tocó (deja las filas existentes tal cual); [] o null = "sin
+   *  participantes concretos", vuelve al reparto de siempre (÷splitCount
+   *  entre todos) borrando cualquier fila previa. */
+  splitMemberIds?: string[] | null,
 ): Promise<void> {
   const supabase = await createClient()
   const { error } = await supabase
@@ -91,6 +104,23 @@ export async function updatePlaceExpense(
   // Error PLANO con solo el mensaje (lección Bug D / updatePlaceDuration) —
   // el PostgrestError crudo no sobrevive limpio el límite de la server action.
   if (error) throw new Error(error.message)
+
+  // Ronda R (R7) — participantes del reparto (migración 039), APARTE de la
+  // escritura principal de arriba (que ya tuvo éxito): si expense_split_members
+  // no existe todavía (039 sin aplicar), esto falla solo — el coste/reparto
+  // por defecto ya quedó guardado, solo se pierde QUIÉN participa exactamente.
+  if (splitMemberIds !== undefined) {
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const sb = supabase as any
+      await sb.from('expense_split_members').delete().eq('parent_type', 'place').eq('parent_id', placeId)
+      if (isShared && splitMemberIds && splitMemberIds.length > 0) {
+        await sb.from('expense_split_members').insert(
+          splitMemberIds.map(userId => ({ parent_type: 'place', parent_id: placeId, trip_id: tripId, user_id: userId })),
+        )
+      }
+    } catch { /* pre-migración 039 — el reparto sigue siendo ÷splitCount entre todos, como hoy */ }
+  }
 }
 
 export async function updateSegmentNote(placeId: string, note: string, tripId: string): Promise<void> {

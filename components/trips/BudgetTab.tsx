@@ -398,10 +398,10 @@ export function BudgetTab({ trip, itinerary, items, stays, flights, onCurrencyCh
         </div>
       )}
 
-      {/* ── Por persona (Ronda O) — quién ha gastado qué. "compartidos" es el
-          mismo valor para todos los miembros (mismo criterio que "Mi parte"
-          arriba): el esquema no guarda quién participa en cada reparto, solo
-          cuántos (split_count). */}
+      {/* ── Por persona (Ronda O) — quién ha gastado qué. "compartidos" es
+          shareOf por miembro (Ronda R, R7): con participantes reales
+          (expense_split_members) puede ser distinto para cada uno; sin ellos
+          (gasto antiguo o pre-039), el mismo cost/split_count de siempre. */}
       {totalSpent > 0 && porPersona.length > 1 && (
         <div className="bg-surface rounded-2xl border border-ink/[0.06] shadow-card p-5 space-y-4">
           <p className="text-xs font-semibold text-ink-faint uppercase tracking-widest">Por persona</p>
