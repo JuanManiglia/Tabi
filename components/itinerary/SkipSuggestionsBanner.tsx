@@ -8,6 +8,7 @@ import { type SkipSuggestion } from '@/lib/trips/daySuggestor'
 import { fmtHM } from '@/lib/trips/schedule'
 import { deletePlace, reorderPlaces } from '@/app/actions/places'
 import { addToWishlist } from '@/app/actions/wishlist'
+import { explainSkipSuggestions } from '@/app/actions/ai'
 
 const DISMISS_KEY = (dayId: string, placeId: string) => `tabi:skipdismiss:${dayId}:${placeId}`
 
@@ -54,6 +55,11 @@ export function SkipSuggestionsBanner({ dayId, tripId, places, suggestions, othe
   const [expanded, setExpanded] = useState(false)
   const [ignored, setIgnored] = useState<Set<string>>(new Set())
   const [busyId, setBusyId] = useState<string | null>(null)
+  // Ronda R (R5) — porqués redactados con Haiku, EN BATCH (una llamada para
+  // todas las filas del día), solo al ABRIR el banner (no cuesta cuota en
+  // los días que nadie llega a mirar). placeId → frase; vacío = sin cuota o
+  // el modelo falló — la fila cae a `reason` de siempre, sin mostrar error.
+  const [explanations, setExplanations] = useState<Record<string, string>>({})
 
   useEffect(() => {
     if (typeof window === 'undefined') return
@@ -64,6 +70,20 @@ export function SkipSuggestionsBanner({ dayId, tripId, places, suggestions, othe
 
   const placesById = new Map(places.map(p => [p.id, p]))
   const rows = flattenRows(suggestions, placesById).filter(r => !ignored.has(r.placeId) && placesById.has(r.placeId))
+
+  useEffect(() => {
+    if (!expanded || rows.length === 0) return
+    let cancelled = false
+    explainSkipSuggestions(
+      dayId,
+      rows.map(r => ({ placeId: r.placeId, title: placesById.get(r.placeId)!.title, reason: r.reason })),
+    ).then(res => { if (!cancelled) setExplanations(res) })
+    return () => { cancelled = true }
+  // Deliberado: solo re-pide si CAMBIA el conjunto de filas visibles (no en
+  // cada render) — comparar por longitud+ids concatenados es barato y evita
+  // useMemo/deep-equal para un array pequeño.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [expanded, dayId, rows.map(r => r.placeId).join(',')])
 
   if (rows.length === 0) return null
 
@@ -164,6 +184,12 @@ export function SkipSuggestionsBanner({ dayId, tripId, places, suggestions, othe
               <div className="flex-1 min-w-0">
                 <p className="text-[12.5px] font-semibold text-ink truncate">{p.title}</p>
                 <p className="text-[11px] text-ink-faint leading-snug">{row.reason}</p>
+                {/* Ronda R (R5) — porqué redactado con Haiku, línea EXTRA
+                    bajo la razón determinista (que se queda tal cual si no
+                    hay cuota o el modelo falla — nunca reemplazada). */}
+                {explanations[row.placeId] && (
+                  <p className="text-[11px] text-ink-muted italic leading-snug mt-0.5">{explanations[row.placeId]}</p>
+                )}
               </div>
               <div className="flex items-center gap-1 flex-shrink-0">
                 {canEdit && (

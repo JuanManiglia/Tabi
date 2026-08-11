@@ -390,6 +390,73 @@ ${emailText.slice(0, 4000)}`,
   }
 }
 
+// ─── Porqués del sugeridor de saltos (Ronda R, R5) ─────────────────────────────
+// SkipSuggestionsBanner (daySuggestor.ts) ya calcula una `reason` DETERMINISTA
+// por parada ("cierra a las 17:00 · llegarías a las 15:40") — esto la
+// REDACTA con Haiku a una frase más natural, EN BATCH (una sola llamada por
+// día, no una por sugerencia). Cache en memoria por SESIÓN de servidor (no
+// DB, a diferencia de place_dwell/place_hours): a diferencia de un resumen de
+// reseñas o una estancia típica, el "porqué" depende del cronograma exacto
+// de ESE día (llegadas/cierres cambian con cada edición), así que no tiene
+// sentido persistirlo — se recalcula, pero al menos no dos veces en la misma
+// sesión si el usuario abre/cierra el banner.
+const skipExplainCache = createMemo<Record<string, string>>(2 * 60 * 60 * 1000) // 2h
+
+export interface SkipExplainRow {
+  placeId: string
+  title: string
+  /** La razón determinista ya calculada (flattenRows en SkipSuggestionsBanner) — Haiku la redacta, no inventa datos nuevos. */
+  reason: string
+}
+
+/**
+ * Devuelve placeId → frase "porqué" redactada, para las filas dadas. Vacío
+ * (no `null`, para que el llamador pueda hacer `?? {}` sin más) si no hay
+ * cuota o el modelo falla — la UI cae al `reason` determinista de siempre,
+ * sin mostrar error alguno.
+ */
+export async function explainSkipSuggestions(dayId: string, rows: SkipExplainRow[]): Promise<Record<string, string>> {
+  if (rows.length === 0) return {}
+  const cacheKey = `${dayId}:${rows.map(r => `${r.placeId}=${r.reason}`).join('|')}`
+  const cached = skipExplainCache.get(cacheKey)
+  if (cached !== undefined) return cached
+
+  if (!(await enforceQuota('ai'))) return {}
+
+  try {
+    const client = new Anthropic()
+    const list = rows.map(r => `- id:"${r.placeId}" lugar:"${r.title}" razón:"${r.reason}"`).join('\n')
+    const msg = await client.messages.create({
+      model: 'claude-haiku-4-5-20251001',
+      max_tokens: 600,
+      messages: [{
+        role: 'user',
+        content: `Eres un asistente de viajes. Para cada parada de la lista, redacta en español UNA frase corta y natural (máximo 18 palabras) que explique por qué no cabe en el plan de hoy, a partir ÚNICAMENTE del dato "razón" ya calculado — no inventes horas, duraciones ni datos que no estén ahí.
+
+${list}
+
+Responde SOLO con un JSON válido (sin markdown, sin texto extra): un objeto que mapea cada id a su frase, por ejemplo:
+{"id-de-ejemplo": "No cabe hoy: cierra a las 17:00 y llegarías a las 15:40, muy justo de tiempo."}
+
+Incluye TODOS los ids de la lista.`,
+      }],
+    })
+    const text  = msg.content[0]?.type === 'text' ? msg.content[0].text : '{}'
+    const match = text.match(/\{[\s\S]*\}/)
+    if (!match) return {}
+    const raw = JSON.parse(match[0]) as Record<string, unknown>
+    const result: Record<string, string> = {}
+    for (const r of rows) {
+      const v = raw[r.placeId]
+      if (typeof v === 'string' && v.trim()) result[r.placeId] = v.trim()
+    }
+    skipExplainCache.set(cacheKey, result)
+    return result
+  } catch {
+    return {}
+  }
+}
+
 // ─── AI itinerary plan (new-trip assistant) ───────────────────────────────────
 
 export type ItineraryPace = 'relax' | 'equilibrado' | 'intenso'
