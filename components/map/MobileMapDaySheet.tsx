@@ -337,7 +337,7 @@ export function MobileMapDaySheet({ tripId, days, flights = [], onPlaceFocus, bo
                       key={d.id}
                       onClick={() => { setActiveId(d.id); onActiveChange?.(d.id) }}
                       className={cn(
-                        'flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[12px] font-semibold whitespace-nowrap transition-colors flex-shrink-0 border',
+                        'flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[13px] font-semibold whitespace-nowrap transition-colors flex-shrink-0 border',
                         isActive
                           ? 'bg-brand-50 border-brand-400/40 text-brand-500'
                           : 'bg-surface border-ink/[0.06] text-ink-muted hover:text-ink',
@@ -389,8 +389,8 @@ export function MobileMapDaySheet({ tripId, days, flights = [], onPlaceFocus, bo
                           línea recta (haversine, sin llamar a Google) + "Ver ruta"
                           (Ronda N, V2a) que pide a MapPanel abrir el DirectionsPanel real. */}
                       {next && (
-                        <div className="flex items-center gap-1.5 pl-10 py-1.5 text-[11px] text-ink-faint">
-                          <ModeIcon size={11} className="flex-shrink-0" />
+                        <div className="flex items-center gap-1.5 pl-10 py-1.5 text-[13.5px] leading-[1.5] text-ink-muted">
+                          <ModeIcon size={12} className="flex-shrink-0" />
                           <span className="tabular-nums">
                             {realSegMin == null && '~'}{fmtDur(effectiveSegMin ?? DEFAULT_TRAVEL_MIN)}
                           </span>
@@ -403,9 +403,9 @@ export function MobileMapDaySheet({ tripId, days, flights = [], onPlaceFocus, bo
                           {onOpenDirections && (
                             <button
                               onClick={(e) => { e.stopPropagation(); onOpenDirections(next.id) }}
-                              className="ml-auto inline-flex items-center gap-1 text-[11px] font-semibold text-brand-500 hover:text-brand-600 transition-colors"
+                              className="ml-auto inline-flex items-center gap-1 text-[13px] font-semibold text-brand-500 hover:text-brand-600 transition-colors"
                             >
-                              <Navigation size={10} />
+                              <Navigation size={11} />
                               Ver ruta
                             </button>
                           )}
@@ -485,7 +485,7 @@ export function MobileMapDaySheet({ tripId, days, flights = [], onPlaceFocus, bo
           {canEdit && active && canUndoOptimize && onUndoOptimize ? (
             <button
               onClick={() => onUndoOptimize(active.id)}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-full text-[12.5px] font-semibold shadow-card border bg-surface text-ink-muted border-ink/[0.10] hover:text-ink transition-colors"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-full text-[13px] font-semibold shadow-card border bg-white/80 dark:bg-ink/60 backdrop-blur-sm text-ink-muted border-white/40 dark:border-ink/40 hover:text-ink transition-colors"
               title="Restaurar el orden anterior"
             >
               <Undo2 size={13} />
@@ -494,7 +494,7 @@ export function MobileMapDaySheet({ tripId, days, flights = [], onPlaceFocus, bo
           ) : canEdit && active && optimizable && onOptimizeDay ? (
             <button
               onClick={() => onOptimizeDay(active.id)}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-full text-[12.5px] font-semibold shadow-card border bg-surface text-ink-muted border-ink/[0.10] hover:text-ink transition-colors"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-full text-[13px] font-semibold shadow-card border bg-white/80 dark:bg-ink/60 backdrop-blur-sm text-ink-muted border-white/40 dark:border-ink/40 hover:text-ink transition-colors"
               title="Reordenar las paradas por cercanía"
             >
               <Route size={13} />
@@ -505,8 +505,8 @@ export function MobileMapDaySheet({ tripId, days, flights = [], onPlaceFocus, bo
             <button
               onClick={toggleLiveGps}
               className={cn(
-                'inline-flex items-center gap-1.5 px-3 py-2 rounded-full text-[12.5px] font-semibold shadow-card border transition-colors',
-                gps.enabled ? 'bg-brand-400 text-white border-transparent' : 'bg-surface text-ink-muted border-ink/[0.10] hover:text-ink',
+                'inline-flex items-center gap-1.5 px-3 py-2 rounded-full text-[13px] font-semibold shadow-card border transition-colors',
+                gps.enabled ? 'bg-brand-400 text-white border-transparent' : 'bg-white/80 dark:bg-ink/60 backdrop-blur-sm text-ink-muted border-white/40 dark:border-ink/40 hover:text-ink',
               )}
               title={gps.enabled ? 'GPS en vivo activado — toca para apagar' : 'Activar GPS en vivo: ancla la hora en tu posición real'}
             >
@@ -536,7 +536,7 @@ function TransportRow({ flight }: { flight: Flight }) {
           {[flight.airline, flight.flight_number].filter(Boolean).join(' ') || meta.label}
         </p>
         {(from || to) && (
-          <p className="flex items-center gap-1 text-[11.5px] text-ink-faint truncate">
+          <p className="flex items-center gap-1 text-[13.5px] leading-[1.5] text-ink-muted truncate">
             <span className="truncate">{from}</span>
             {to && <><ArrowRight size={10} className="flex-shrink-0" /><span className="truncate">{to}</span></>}
           </p>
@@ -597,7 +597,7 @@ function PlaceRow({ place, tripId, index, dayColor, onFocus, estimatedArrival, o
           <span className="text-[11px] font-bold text-white leading-none tabular-nums">{index}</span>
         </div>
         <div className="flex-1 min-w-0">
-          <p className="flex items-start gap-1 text-[15.5px] font-bold text-ink leading-snug line-clamp-2">
+          <p className="flex items-start gap-1 text-[17px] font-bold text-ink leading-snug line-clamp-2">
             {place.starred && <Star size={12} className="flex-shrink-0 mt-1 text-amber-500 fill-amber-500" />}
             <span>{place.title}</span>
           </p>
@@ -606,18 +606,18 @@ function PlaceRow({ place, tripId, index, dayColor, onFocus, estimatedArrival, o
               <Icon size={8} strokeWidth={2.5} />{config.label}
             </span>
             {overflow ? (
-              <span className="text-[10.5px] font-semibold text-ink-faint bg-ink/[0.06] px-1.5 py-0.5 rounded-full" title="No hay tiempo suficiente para llegar dentro del horario del día">
+              <span className="text-[13px] font-semibold text-ink-faint bg-ink/[0.06] px-1.5 py-0.5 rounded-full" title="No hay tiempo suficiente para llegar dentro del horario del día">
                 No cabe hoy
               </span>
             ) : (
-              <span className="text-[11px] font-semibold text-ink-faint tabular-nums" title="Hora de llegada y duración de la visita">
+              <span className="text-[13.5px] leading-[1.5] text-ink-muted tabular-nums" title="Hora de llegada y duración de la visita">
                 {time ? `Llegada ${time}` : estimatedArrival ? `Llegada ~${estimatedArrival}` : null}
                 {(time || estimatedArrival) ? ' · ' : ''}
                 {isManualDwell ? `Estancia ${fmtDur(dwellMin)}` : `Estancia ~${fmtDur(dwellMin)}`}
               </span>
             )}
           </div>
-          {place.address && <p className="text-[11px] text-ink-faint truncate mt-0.5">{place.address.split(',')[0]}</p>}
+          {place.address && <p className="text-[13.5px] leading-[1.5] text-ink-muted truncate mt-0.5">{place.address.split(',')[0]}</p>}
           {liveGpsMin != null && (
             <p className="flex items-center gap-1 text-[10px] text-ink-faint/80 italic leading-tight mt-0.5">
               <MapPin size={9} className="flex-shrink-0" />
@@ -642,36 +642,36 @@ function PlaceRow({ place, tripId, index, dayColor, onFocus, estimatedArrival, o
           <button
             onClick={toggleVisited}
             className={cn(
-              'inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold transition-colors',
+              'inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[13px] font-semibold transition-colors',
               visited ? 'bg-brand-400 text-white' : 'bg-surface-subtle text-ink-muted hover:text-ink',
             )}
           >
-            <Check size={11} strokeWidth={3} />
+            <Check size={12} strokeWidth={3} />
             {visited ? 'Visitado' : 'Marcar visitado'}
           </button>
         ) : visited ? (
-          <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold bg-brand-400 text-white">
-            <Check size={11} strokeWidth={3} />
+          <span className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[13px] font-semibold bg-brand-400 text-white">
+            <Check size={12} strokeWidth={3} />
             Visitado
           </span>
         ) : null}
         {canEdit && (
           <button
             onClick={e => { e.stopPropagation(); onFocus() }}
-            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-medium bg-surface-subtle text-ink-muted hover:text-ink transition-colors"
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[13px] font-semibold bg-surface-subtle text-ink-muted hover:text-ink transition-colors"
             title="Abrir la ficha para editar la nota"
           >
-            <StickyNote size={11} />
+            <StickyNote size={12} />
             {place.notes ? 'Nota' : '+ Nota'}
           </button>
         )}
         {canEdit && (
           <button
             onClick={e => { e.stopPropagation(); onFocus() }}
-            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-medium bg-surface-subtle text-ink-muted hover:text-ink transition-colors"
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[13px] font-semibold bg-surface-subtle text-ink-muted hover:text-ink transition-colors"
             title="Abrir la ficha para editar el coste"
           >
-            <Wallet size={11} />
+            <Wallet size={12} />
             {place.cost != null ? `${symbol} ${place.cost}` : '$ Coste'}
           </button>
         )}

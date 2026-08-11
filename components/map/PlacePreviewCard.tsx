@@ -3,7 +3,13 @@ import { motion, AnimatePresence } from 'framer-motion'
 import { Star, Timer, AlertTriangle, Clock, CheckCircle2, Heart, Loader2, ChevronLeft, ChevronRight } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { CATEGORY_CONFIG } from '@/components/itinerary/categoryConfig'
+import { type PlaceCategory } from '@/lib/trips/places'
 import { type SelectedPlace } from './MapPanel'
+
+/** Ronda Q (Q2) — datos mínimos de la parada vecina para el "asomo" del
+ *  carrusel: solo lo necesario para pintar una tira de 14px (foto o color de
+ *  categoría), nunca el objeto Place completo. */
+export type PreviewPeek = { photoUrl: string | null; category: PlaceCategory } | null
 
 // Vista previa de un toque (Ronda M, Feature F) — móvil: primer toque en un
 // marcador de parada guardada abre ESTO en vez de la ficha rica; "Ficha" (o
@@ -47,11 +53,44 @@ interface Props {
   /** undefined en el primer/último lugar del día — sin wrap. */
   onPrev?: () => void
   onNext?: () => void
+  /** Ronda Q (Q2) — parada anterior/siguiente del día activo, solo para
+   *  pintar el "asomo" del carrusel (refuerza que hay más a los lados,
+   *  reforzando el swipe de P3). null cuando no hay vecina en ese lado. */
+  prevPeek?: PreviewPeek
+  nextPeek?: PreviewPeek
   onOpenFicha: () => void
   onDismiss: () => void
 }
 
-export function PlacePreviewCard({ place, dwellMin, closed, permanentlyClosed, visited, onToggleVisited, wished, onSave, saving, canEdit = true, hasNav, onPrev, onNext, onOpenFicha, onDismiss }: Props) {
+/** Ronda Q (Q2) — tira de 14px que asoma a un lado de la tarjeta cuando hay
+ *  parada vecina: foto recortada si existe, si no un bloque del color de su
+ *  categoría. Atenuada (opacity) para que se lea como "detrás", no como otra
+ *  tarjeta completa. Tocarla navega, igual que la flecha de ese lado. */
+function PeekSliver({ peek, side, onTap }: { peek: PreviewPeek; side: 'left' | 'right'; onTap?: () => void }) {
+  if (!peek) return <div className="w-3.5 flex-shrink-0" aria-hidden />
+  const cfg = CATEGORY_CONFIG[peek.category]
+  return (
+    <button
+      type="button"
+      onClick={onTap}
+      aria-label={side === 'left' ? 'Parada anterior' : 'Siguiente parada'}
+      tabIndex={-1}
+      className={cn(
+        'w-3.5 flex-shrink-0 overflow-hidden opacity-50 hover:opacity-70 transition-opacity',
+        side === 'left' ? 'rounded-l-2xl' : 'rounded-r-2xl',
+      )}
+    >
+      {peek.photoUrl ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={peek.photoUrl} alt="" className={cn('w-full h-full object-cover', side === 'left' ? 'object-right' : 'object-left')} />
+      ) : (
+        <div className={cn('w-full h-full', cfg.bg)} />
+      )}
+    </button>
+  )
+}
+
+export function PlacePreviewCard({ place, dwellMin, closed, permanentlyClosed, visited, onToggleVisited, wished, onSave, saving, canEdit = true, hasNav, onPrev, onNext, prevPeek = null, nextPeek = null, onOpenFicha, onDismiss }: Props) {
   const cfg = place ? CATEGORY_CONFIG[place.category] : null
   const Icon = cfg?.icon
   // "Guardar" solo tiene sentido para un lugar que TODAVÍA no es parte del
@@ -63,6 +102,8 @@ export function PlacePreviewCard({ place, dwellMin, closed, permanentlyClosed, v
   return (
     <AnimatePresence>
       {place && (
+        <div className="md:hidden absolute inset-x-3 bottom-[244px] z-30 flex items-stretch gap-1">
+        <PeekSliver peek={hasNav ? prevPeek : null} side="left" onTap={onPrev} />
         <motion.div
           key={place.savedPlaceId ?? place.googlePlaceId}
           drag="y"
@@ -87,7 +128,7 @@ export function PlacePreviewCard({ place, dwellMin, closed, permanentlyClosed, v
           animate={{ opacity: 1, y: 0 }}
           exit={{ opacity: 0, y: 16 }}
           transition={{ duration: 0.22, ease: [0.23, 1, 0.32, 1] }}
-          className="md:hidden absolute inset-x-3 bottom-[244px] z-30 bg-surface rounded-2xl shadow-modal border border-ink/[0.08] p-3 touch-none"
+          className="flex-1 min-w-0 bg-surface rounded-2xl shadow-modal border border-ink/[0.08] p-3 touch-none"
         >
           {/* Flechas de parada anterior/siguiente (Ronda P, P3) — centradas en
               la altura de la fila foto+contenido (58px), no en toda la
@@ -131,26 +172,26 @@ export function PlacePreviewCard({ place, dwellMin, closed, permanentlyClosed, v
 
             {/* Contenido */}
             <div className="flex-1 min-w-0">
-              <p className="font-display text-[15px] font-bold text-ink leading-tight truncate">{place.name}</p>
+              <p className="font-display text-[17px] font-bold text-ink leading-tight truncate">{place.name}</p>
               {place.rating != null && (
-                <span className="inline-flex items-center gap-1 text-[11.5px] text-amber-500 font-medium mt-0.5">
-                  <Star size={10} fill="currentColor" />
+                <span className="inline-flex items-center gap-1 text-[13px] text-amber-500 font-medium mt-0.5">
+                  <Star size={11} fill="currentColor" />
                   {place.rating.toFixed(1)}
                   {place.ratingCount != null && (
                     <span className="text-ink-faint font-normal">({place.ratingCount.toLocaleString('es-ES')})</span>
                   )}
                 </span>
               )}
-              <p className="flex items-center gap-1 text-[11.5px] text-ink-muted mt-1">
-                <Timer size={11} className="flex-shrink-0" />
+              <p className="flex items-center gap-1 text-[13.5px] leading-[1.5] text-ink-muted mt-1">
+                <Timer size={12} className="flex-shrink-0" />
                 Estancia ~{fmtDur(dwellMin)}
               </p>
               {/* Horario de HOY — mismo dato que la ficha rica (fetchPlaceEnrichment
                   → todayHours), aquí con prefijo "Hoy" para que se entienda sin
                   abrir la ficha completa. */}
               {place.todayHours && (
-                <p className="flex items-center gap-1 text-[11px] text-ink-muted mt-0.5">
-                  <Clock size={11} className="flex-shrink-0" />
+                <p className="flex items-center gap-1 text-[13.5px] leading-[1.5] text-ink-muted mt-0.5">
+                  <Clock size={12} className="flex-shrink-0" />
                   <span className="truncate">Hoy {place.todayHours}</span>
                 </p>
               )}
@@ -170,7 +211,7 @@ export function PlacePreviewCard({ place, dwellMin, closed, permanentlyClosed, v
               enriquecimiento que la ficha rica (editorialSummary de Google) o,
               si Google no tiene, la nota de la parada. */}
           {place.description && (
-            <p className="text-[12px] text-ink-muted leading-snug line-clamp-2 mt-2">
+            <p className="text-[13.5px] text-ink-muted leading-[1.5] line-clamp-2 mt-2">
               {place.description}
             </p>
           )}
@@ -186,7 +227,7 @@ export function PlacePreviewCard({ place, dwellMin, closed, permanentlyClosed, v
                 type="button"
                 onClick={onToggleVisited}
                 className={cn(
-                  'inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[12px] font-semibold transition-colors',
+                  'inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[13px] font-semibold transition-colors',
                   visited ? 'bg-brand-400 text-white' : 'bg-surface-subtle text-ink-muted hover:text-ink',
                 )}
               >
@@ -194,7 +235,7 @@ export function PlacePreviewCard({ place, dwellMin, closed, permanentlyClosed, v
                 {visited ? 'Visitado' : 'Marcar visitado'}
               </button>
             ) : visited ? (
-              <span className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[12px] font-semibold bg-emerald-500/15 text-emerald-600 dark:text-emerald-300">
+              <span className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[13px] font-semibold bg-emerald-500/15 text-emerald-600 dark:text-emerald-300">
                 <CheckCircle2 size={12} strokeWidth={2.5} /> Visitado
               </span>
             ) : null}
@@ -203,7 +244,7 @@ export function PlacePreviewCard({ place, dwellMin, closed, permanentlyClosed, v
                 type="button"
                 onClick={onSave}
                 disabled={saving}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[12px] font-semibold bg-surface-subtle text-ink-muted hover:text-brand-400 transition-colors disabled:opacity-60"
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[13px] font-semibold bg-surface-subtle text-ink-muted hover:text-brand-400 transition-colors disabled:opacity-60"
               >
                 {saving ? <Loader2 size={12} className="animate-spin" /> : <Heart size={12} />}
                 Guardar
@@ -212,12 +253,14 @@ export function PlacePreviewCard({ place, dwellMin, closed, permanentlyClosed, v
             <button
               type="button"
               onClick={onOpenFicha}
-              className="ml-auto flex-shrink-0 px-3 py-1.5 rounded-xl bg-brand-400 text-white text-[12.5px] font-semibold hover:bg-brand-500 transition-colors"
+              className="ml-auto flex-shrink-0 px-3 py-1.5 rounded-xl bg-brand-400 text-white text-[13px] font-semibold hover:bg-brand-500 transition-colors"
             >
               Ficha
             </button>
           </div>
         </motion.div>
+        <PeekSliver peek={hasNav ? nextPeek : null} side="right" onTap={onNext} />
+        </div>
       )}
     </AnimatePresence>
   )

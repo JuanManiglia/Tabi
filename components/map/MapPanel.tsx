@@ -22,6 +22,7 @@ import { createPlacePinElement, ensurePinStyles, buildPhotoCircleHTML } from '@/
 import { TabiLoader } from '@/components/brand/TabiLoader'
 import { type PlaceReview } from '@/app/actions/placeReviews'
 import { DirectionsPanel } from './DirectionsPanel'
+import { PhotoLightbox } from './PhotoLightbox'
 import { PlacePreviewCard } from './PlacePreviewCard'
 import { PhotoSpotLayer } from './PhotoSpotLayer'
 import { PhotoSpotCard } from './PhotoSpotCard'
@@ -319,6 +320,8 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
   }, [])
 
   const [galleryIdx, setGalleryIdx]       = useState(0)
+  // Ronda Q (Q7) — lightbox a pantalla completa desde la pestaña Fotos.
+  const [photoLightboxOpen, setPhotoLightboxOpen] = useState(false)
   // Auto-reparar la foto de portada si está rota (photo name de Google
   // caducado) — un intento por sesión (mismo guard que usePhotoRetry, para
   // compartir el tope si la misma parada se ve rota en más de un sitio).
@@ -502,7 +505,7 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
   const [previewWishing, setPreviewWishing] = useState(false)
 
   useEffect(() => { setWishing(false) }, [selected])
-  useEffect(() => { setGalleryIdx(0); setGuide(''); setGuideLoading(false); setDetailTab('about'); setReviews(null) }, [selected?.googlePlaceId])
+  useEffect(() => { setGalleryIdx(0); setGuide(''); setGuideLoading(false); setDetailTab('about'); setReviews(null); setPhotoLightboxOpen(false) }, [selected?.googlePlaceId])
 
   // Reseñas de Google: se piden solo al abrir la pestaña (lazy + cuota).
   useEffect(() => {
@@ -1022,6 +1025,15 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
   const previewHasNav = previewNavList.length > 1 && previewNavIdx >= 0
   const previewGoPrev = previewNavIdx > 0 ? () => openPlacePreview(previewNavList[previewNavIdx - 1]) : undefined
   const previewGoNext = previewNavIdx >= 0 && previewNavIdx < previewNavList.length - 1 ? () => openPlacePreview(previewNavList[previewNavIdx + 1]) : undefined
+  // Ronda Q (Q2) — datos mínimos de la vecina para el "asomo" del carrusel
+  // (ver PreviewPeek en PlacePreviewCard): solo foto + categoría, nunca el
+  // Place completo.
+  const previewPrevPeek = previewNavIdx > 0
+    ? { photoUrl: previewNavList[previewNavIdx - 1].photo_url, category: previewNavList[previewNavIdx - 1].category }
+    : null
+  const previewNextPeek = previewNavIdx >= 0 && previewNavIdx < previewNavList.length - 1
+    ? { photoUrl: previewNavList[previewNavIdx + 1].photo_url, category: previewNavList[previewNavIdx + 1].category }
+    : null
 
   return (
     <div className="relative flex flex-col h-full overflow-hidden border-l border-ink/[0.08] md:rounded-none rounded-2xl">
@@ -1160,6 +1172,8 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
         hasNav={previewHasNav}
         onPrev={previewGoPrev}
         onNext={previewGoNext}
+        prevPeek={previewPrevPeek}
+        nextPeek={previewNextPeek}
         onDismiss={closePlacePreview}
         onOpenFicha={() => {
           const raw = previewPlace?.savedPlaceId ? places.find(p => p.id === previewPlace.savedPlaceId) : undefined
@@ -1167,6 +1181,17 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
           if (raw) void openSavedPlace(raw)
         }}
       />
+
+      {/* Ronda Q (Q7) — lightbox de fotos a pantalla completa (portal a body,
+          z-[80] > DirectionsPanel z-[70]). */}
+      {photoLightboxOpen && selected && selected.photoUrls.length > 0 && (
+        <PhotoLightbox
+          photos={selected.photoUrls}
+          index={Math.min(galleryIdx, selected.photoUrls.length - 1)}
+          onIndexChange={setGalleryIdx}
+          onClose={() => setPhotoLightboxOpen(false)}
+        />
+      )}
 
       {/* ── Floating action cluster (bottom-right) ───────────────────────
             Sits above the mobile "Lugares del día" sheet (peek = 168px,
@@ -1400,7 +1425,14 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
                   {/* En la pestaña Fotos la galería es protagonista: alta en vh
                       (escala con la pantalla) — el h-28 era herencia de cuando
                       la foto solo coronaba la ficha. */}
-                  <div className="relative h-[28vh] md:h-72">
+                  {/* Ronda Q (Q7) — tocar la foto abre el lightbox a pantalla
+                      completa (botón, no <img> suelto, para foco/teclado). */}
+                  <button
+                    type="button"
+                    onClick={() => setPhotoLightboxOpen(true)}
+                    aria-label="Ver foto a pantalla completa"
+                    className="relative block w-full h-[28vh] md:h-72"
+                  >
                     <img
                       src={selected.photoUrls[galleryIdx] ?? selected.photoUrl}
                       alt={selected.name}
@@ -1414,7 +1446,7 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
                         {galleryIdx + 1} / {selected.photoUrls.length}
                       </span>
                     )}
-                  </div>
+                  </button>
                   {/* Thumbnail strip */}
                   {selected.photoUrls.length > 1 && (
                     <div className="flex gap-1.5 overflow-x-auto px-3 py-2 bg-surface scrollbar-none">
@@ -1539,6 +1571,11 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
               {selected.saved && selected.savedPlaceId && (() => {
                 const dwellMin      = effectiveDwellMin({ title: selected.name, category: selected.category, duration_min: liveDurationMin })
                 const isManualDwell = liveDurationSource === 'manual'
+                // Ronda Q (Q6) — "frase social": solo cuando el dato de estancia es
+                // REAL (IA o el propio dueño lo puso a mano), nunca para el default
+                // silencioso de categoría (effectiveDwellMin siempre resuelve a algo,
+                // ver su comentario) — ahí seguimos con el número pelado de siempre.
+                const hasRealDwellSource = liveDurationSource === 'manual' || liveDurationSource === 'ai'
                 return (
                   <p className="flex items-center gap-1.5 text-xs text-ink-muted mb-3">
                     <DurationEditor
@@ -1549,14 +1586,16 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
                           onClick={onClick}
                           disabled={!canEdit}
                           className={cn(
-                            'inline-flex items-center gap-1.5 transition-colors',
+                            'inline-flex items-center gap-1.5 text-left transition-colors',
                             canEdit ? 'hover:text-brand-400' : 'pointer-events-none',
                             isManualDwell ? 'text-ink-muted font-medium' : 'text-ink-faint',
                           )}
                           title={canEdit ? 'Duración de la visita — toca para cambiarla' : 'Duración de la visita'}
                         >
                           <Timer size={12} className="flex-shrink-0" />
-                          {isManualDwell ? fmtDur(dwellMin) : `~${fmtDur(dwellMin)}`}
+                          {hasRealDwellSource
+                            ? `La gente suele pasar ${isManualDwell ? '' : '~'}${fmtDur(dwellMin)} aquí`
+                            : `~${fmtDur(dwellMin)}`}
                         </button>
                       )}
                     />
@@ -1640,7 +1679,10 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
                 </div>
               )}
 
-              {/* External links */}
+              {/* Ronda Q (Q4) — "Abrir en": deep links de solo búsqueda (cero APIs de
+                  pago). Google Maps usa la URL real de Google (googleMapsURI, por
+                  place_id) cuando la tenemos; Tripadvisor y Google son búsquedas por
+                  nombre + dirección (no hay place_id de Tripadvisor que mapear). */}
               <div className="flex gap-2 mb-4 flex-wrap">
                 {selected.googleMapsUrl && (
                   <a
@@ -1653,6 +1695,24 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
                     Google Maps
                   </a>
                 )}
+                <a
+                  href={`https://www.tripadvisor.com/Search?q=${encodeURIComponent([selected.name, selected.address].filter(Boolean).join(' '))}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 text-xs px-2.5 py-1.5 rounded-lg bg-surface-subtle hover:bg-emerald-50 dark:hover:bg-emerald-500/10 text-ink-muted hover:text-emerald-600 dark:hover:text-emerald-300 border border-ink/10 transition-colors"
+                >
+                  <Globe size={11} />
+                  Tripadvisor
+                </a>
+                <a
+                  href={`https://www.google.com/search?q=${encodeURIComponent([selected.name, selected.address].filter(Boolean).join(' '))}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 text-xs px-2.5 py-1.5 rounded-lg bg-surface-subtle hover:bg-sky-50 dark:hover:bg-sky-500/10 text-ink-muted hover:text-sky-600 dark:hover:text-sky-300 border border-ink/10 transition-colors"
+                >
+                  <Globe size={11} />
+                  Google
+                </a>
                 {selected.category === 'food' && (
                   <a
                     href={`https://www.google.com/search?q=${encodeURIComponent(selected.name + ' tabelog')}`}

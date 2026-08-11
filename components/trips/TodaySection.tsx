@@ -374,7 +374,7 @@ export function TodaySection({ trip, itinerary, items, accommodations, flights, 
                   <p className="text-[10.5px] font-bold uppercase tracking-widest text-ink-faint">
                     {currentPlace ? 'Siguiente parada' : 'Siguiente'}
                   </p>
-                  <p className="font-display text-base font-bold text-ink leading-tight mt-0.5">{nextPlace.title}</p>
+                  <p className="font-display text-[17px] md:text-base font-bold text-ink leading-tight mt-0.5">{nextPlace.title}</p>
                   {(CATEGORY_CONFIG[nextPlace.category] || nextPlace.address) && (
                     <div className="flex items-center gap-2 mt-1 flex-wrap">
                       {CATEGORY_CONFIG[nextPlace.category] && (
@@ -382,11 +382,11 @@ export function TodaySection({ trip, itinerary, items, accommodations, flights, 
                           {CATEGORY_CONFIG[nextPlace.category].label}
                         </span>
                       )}
-                      {nextPlace.address && <span className="text-[12px] text-ink-faint truncate">{nextPlace.address.split(',')[0]}</span>}
+                      {nextPlace.address && <span className="text-[13.5px] md:text-[12px] leading-[1.5] md:leading-normal text-ink-muted md:text-ink-faint truncate">{nextPlace.address.split(',')[0]}</span>}
                     </div>
                   )}
                   {nextLegMin != null ? (
-                    <p className={cn('text-[12.5px] text-ink-muted mt-1.5', nextIsGpsAnchor && firstLeg.isApprox && 'italic')}>
+                    <p className={cn('text-[13.5px] md:text-[12.5px] leading-[1.5] md:leading-normal text-ink-muted mt-1.5', nextIsGpsAnchor && firstLeg.isApprox && 'italic')}>
                       {nextLegMin} min {MODE_VERB[nextLegMode]}{nextIsGpsAnchor && ' desde tu posición'}
                     </p>
                   ) : nextIsGpsAnchor && !gps.enabled ? (
@@ -395,12 +395,12 @@ export function TodaySection({ trip, itinerary, items, accommodations, flights, 
                       tabIndex={0}
                       onClick={e => { e.stopPropagation(); toggleLiveGps() }}
                       onKeyDown={e => { if (e.key === 'Enter') { e.stopPropagation(); toggleLiveGps() } }}
-                      className="inline-block text-[12.5px] text-ink-muted underline underline-offset-2 hover:text-ink transition-colors mt-1.5"
+                      className="inline-block text-[13.5px] md:text-[12.5px] text-ink-muted underline underline-offset-2 hover:text-ink transition-colors mt-1.5"
                     >
                       Activa la ubicación para ver el trayecto
                     </span>
                   ) : nextIsGpsAnchor ? (
-                    <p className="text-[12.5px] text-ink-faint mt-1.5">Calculando trayecto…</p>
+                    <p className="text-[13.5px] md:text-[12.5px] text-ink-faint mt-1.5">Calculando trayecto…</p>
                   ) : null}
                 </div>
                 {(() => {
@@ -436,10 +436,10 @@ export function TodaySection({ trip, itinerary, items, accommodations, flights, 
                 <span className="w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-bold text-white flex-shrink-0 tabular-nums bg-[#A8A29E]">
                   {places.findIndex(p => p.id === laterPlace.id) + 1}
                 </span>
-                <p className="flex-1 min-w-0 text-[13.5px] font-medium text-ink-muted truncate">{laterPlace.title}</p>
+                <p className="flex-1 min-w-0 text-[15px] md:text-[13.5px] font-semibold md:font-medium text-ink-muted truncate">{laterPlace.title}</p>
                 {(() => {
                   const eta = arrivalOf(laterPlace)
-                  return eta != null ? <span className="text-[12px] text-ink-faint tabular-nums flex-shrink-0">~{fmtHM(eta)} aprox.</span> : null
+                  return eta != null ? <span className="text-[13.5px] md:text-[12px] leading-[1.5] md:leading-normal text-ink-muted md:text-ink-faint tabular-nums flex-shrink-0">~{fmtHM(eta)} aprox.</span> : null
                 })()}
               </div>
             </button>
@@ -467,12 +467,12 @@ export function TodaySection({ trip, itinerary, items, accommodations, flights, 
                 </span>
                 <button
                   onClick={() => onPlaceFocus?.(p)}
-                  className={cn('flex-1 min-w-0 text-left text-[13.5px] font-medium truncate transition-colors', done ? 'line-through text-ink-faint' : 'text-ink hover:text-brand-400')}
+                  className={cn('flex-1 min-w-0 text-left text-[15px] md:text-[13.5px] font-semibold md:font-medium truncate transition-colors', done ? 'line-through text-ink-faint' : 'text-ink hover:text-brand-400')}
                 >
                   {p.title}
                 </button>
                 {p.start_time && (
-                  <span className="text-[11px] tabular-nums text-ink-faint flex-shrink-0">{p.start_time.slice(0, 5)}</span>
+                  <span className="text-[13px] md:text-[11px] text-ink-muted md:text-ink-faint tabular-nums flex-shrink-0">{p.start_time.slice(0, 5)}</span>
                 )}
                 <button
                   onClick={() => toggleVisited(p.id)}
