@@ -21,6 +21,8 @@ import { toast } from 'sonner'
 import { TodaySection } from '@/components/trips/TodaySection'
 import { WishlistSection } from '@/components/trips/WishlistSection'
 import { BudgetTab } from '@/components/trips/BudgetTab'
+import { ReactionRow } from '@/components/map/ReactionRow'
+import { type TripSocial, type VoteSummary } from '@/app/actions/social'
 
 // Pestañas del sheet (Ronda N, V2c, "prototipo real v1") — Itinerario es la
 // lista de siempre; Hoy/Deseos/Gastos reutilizan TAL CUAL los componentes de
@@ -99,6 +101,10 @@ interface Props {
   ownerId?: string
   members?: BudgetMember[]
   viewerId?: string | null
+  /** Ronda Q (Q5) — reacciones visibles (place_votes) para las tarjetas del
+   *  sheet — única fuente en TripDetailView. */
+  social?: TripSocial
+  onVote?: (placeId: string, value: -1 | 0 | 1) => void
 }
 
 // Exportado: MapPanel usa la misma cifra para dar margen extra al fitBounds
@@ -115,7 +121,7 @@ const TRANSPORT: Record<TransportType, { label: string; icon: React.ElementType;
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 
-export function MobileMapDaySheet({ tripId, days, flights = [], onPlaceFocus, bottomOffset = 80, segmentDurations = {}, segmentModes = {}, tripDayEndMin = 1320, tripDayStartMin = 540, initialActiveId, onActiveChange, onOptimizeDay, onUndoOptimize, undoByDay = {}, canEdit = true, forceCollapsed = false, onOpenDirections, trip, items = {}, stays = [], initialWishlist = [], onAssignedToDay, onCurrencyChange, ownerId, members = [], viewerId = null }: Props) {
+export function MobileMapDaySheet({ tripId, days, flights = [], onPlaceFocus, bottomOffset = 80, segmentDurations = {}, segmentModes = {}, tripDayEndMin = 1320, tripDayStartMin = 540, initialActiveId, onActiveChange, onOptimizeDay, onUndoOptimize, undoByDay = {}, canEdit = true, forceCollapsed = false, onOpenDirections, trip, items = {}, stays = [], initialWishlist = [], onAssignedToDay, onCurrencyChange, ownerId, members = [], viewerId = null, social, onVote }: Props) {
   const [sheetTab, setSheetTab] = useState<SheetTab>('itinerary')
   const firstId = useMemo(() => days.find(d => d.places.length > 0)?.id ?? days[0]?.id ?? '', [days])
   const [activeId, setActiveId] = useState(() =>
@@ -380,6 +386,8 @@ export function MobileMapDaySheet({ tripId, days, flights = [], onPlaceFocus, bo
                           overflow={overflowIds.has(p.id)}
                           liveGpsMin={gps.enabled && anchorPlace?.id === p.id ? firstLeg.min : undefined}
                           canEdit={canEdit}
+                          voteSummary={social?.available ? social.votes[p.id] : undefined}
+                          onVote={social?.available && onVote ? (v) => onVote(p.id, v) : undefined}
                         />
                         {p.segment_note && <NoteRow text={p.segment_note} />}
                       </div>
@@ -547,7 +555,7 @@ function TransportRow({ flight }: { flight: Flight }) {
   )
 }
 
-function PlaceRow({ place, tripId, index, dayColor, onFocus, estimatedArrival, overflow, liveGpsMin, canEdit }: { place: Place; tripId: string; index: number; dayColor: string; onFocus: () => void; estimatedArrival?: string; overflow?: boolean; liveGpsMin?: number | null; canEdit?: boolean }) {
+function PlaceRow({ place, tripId, index, dayColor, onFocus, estimatedArrival, overflow, liveGpsMin, canEdit, voteSummary, onVote }: { place: Place; tripId: string; index: number; dayColor: string; onFocus: () => void; estimatedArrival?: string; overflow?: boolean; liveGpsMin?: number | null; canEdit?: boolean; voteSummary?: VoteSummary; onVote?: (value: -1 | 0 | 1) => void }) {
   const config = CATEGORY_CONFIG[place.category]
   const Icon   = config.icon
   const time   = place.start_time ? place.start_time.slice(0, 5) : null
@@ -674,6 +682,13 @@ function PlaceRow({ place, tripId, index, dayColor, onFocus, estimatedArrival, o
             <Wallet size={12} />
             {place.cost != null ? `${symbol} ${place.cost}` : '$ Coste'}
           </button>
+        )}
+        {/* Ronda Q (Q5) — reacciones visibles, empujadas a la derecha. Opinar
+            no muta el plan (D6): visible aunque canEdit sea false. */}
+        {onVote && (
+          <div className="ml-auto">
+            <ReactionRow summary={voteSummary} onVote={onVote} size="sm" />
+          </div>
         )}
       </div>
     </div>

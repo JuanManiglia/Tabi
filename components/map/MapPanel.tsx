@@ -24,6 +24,8 @@ import { type PlaceReview } from '@/app/actions/placeReviews'
 import { DirectionsPanel } from './DirectionsPanel'
 import { PhotoLightbox } from './PhotoLightbox'
 import { PlacePreviewCard } from './PlacePreviewCard'
+import { ReactionRow } from './ReactionRow'
+import { type TripSocial } from '@/app/actions/social'
 import { PhotoSpotLayer } from './PhotoSpotLayer'
 import { PhotoSpotCard } from './PhotoSpotCard'
 import { AddPhotoSpotModal } from './AddPhotoSpotModal'
@@ -141,6 +143,12 @@ interface Props {
    *  deseos" desde el mapa. La reparación de foto rota (refreshPlacePhoto)
    *  queda siempre activa: no muta el plan, solo repara una URL caducada. */
   canEdit?: boolean
+  /** Ronda Q (Q5) — reacciones visibles (place_votes, migración 028) para la
+   *  ficha rica: resumen de votos del viaje + callback estable de voto,
+   *  únicos en TripDetailView. `available: false` cuando la 028 no está
+   *  aplicada o no hay sesión — la ficha simplemente no pinta la fila. */
+  social?: TripSocial
+  onVote?: (placeId: string, value: -1 | 0 | 1) => void
 }
 
 export function MapPanel(props: Props) {
@@ -268,7 +276,7 @@ async function fetchPlaceEnrichment(
   }
 }
 
-function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focusRequest, directionsRequest, segmentModes, onDurationsComputed, onTransitStepsComputed, wishlistPlaces, onWishlistAdd, onPlacePanelOpenChange, onPreviewOpenChange, onActivePlaceChange, onSearchOpenChange, onItinerarySelect, closedPlaceIds, permanentlyClosedIds, onPlacePatched, canEdit = true }: Props) {
+function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focusRequest, directionsRequest, segmentModes, onDurationsComputed, onTransitStepsComputed, wishlistPlaces, onWishlistAdd, onPlacePanelOpenChange, onPreviewOpenChange, onActivePlaceChange, onSearchOpenChange, onItinerarySelect, closedPlaceIds, permanentlyClosedIds, onPlacePatched, canEdit = true, social, onVote }: Props) {
   const [selected, setSelected]           = useState<SelectedPlace | null>(null)
   // Fuente de verdad para estancia/⭐ de una parada GUARDADA: SIEMPRE los datos
   // vivos de `places` (mismo `items` que alimenta el resto del itinerario) en
@@ -1537,6 +1545,19 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
                   </span>
                 )}
               </div>
+
+              {/* Ronda Q (Q5) — reacciones visibles: solo tiene sentido para
+                  una parada ya guardada (place_votes referencia places.id) y
+                  si la migración 028 está aplicada y hay sesión. Opinar no
+                  muta el plan (D6) — visible también sin canEdit. */}
+              {selected.savedPlaceId && social?.available && onVote && (
+                <div className="mb-1.5">
+                  <ReactionRow
+                    summary={social.votes[selected.savedPlaceId]}
+                    onVote={value => onVote(selected.savedPlaceId!, value)}
+                  />
+                </div>
+              )}
 
               {/* Aviso de cerrado: rojo permanente / ámbar ese día (solo paradas del itinerario) */}
               {selected.savedPlaceId && permanentlyClosedIds?.has(selected.savedPlaceId) ? (

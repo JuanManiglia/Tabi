@@ -29,6 +29,7 @@ import { MobileMapDaySheet } from '@/components/map/MobileMapDaySheet'
 import { type TravelMode, DAY_COLORS, deriveSegmentModes } from '@/lib/trips/routes'
 import { type DirectionStep } from '@/app/actions/routes'
 import { updateSegmentMode, reorderPlaces } from '@/app/actions/places'
+import { getTripSocial, setPlaceVote, type TripSocial } from '@/app/actions/social'
 import { haversineKm } from '@/lib/trips/schedule'
 import { useIsDesktop } from '@/lib/hooks/useIsDesktop'
 import { CurrencyContext } from '@/lib/context/CurrencyContext'
@@ -219,6 +220,49 @@ export function TripDetailView({ trip, itinerary, initialStays, initialWishlist,
     return () => cancelAnimationFrame(raf)
   }, [activeSection])
   const [notesTab, setNotesTab]           = useState<'notes' | 'diary'>('diary')
+  // Ronda Q (Q5) — reacciones visibles (👍/👎 de place_votes, migración 028):
+  // única fuente en TripDetailView, compartida entre la ficha de escritorio
+  // (ItineraryTab → MapPanel) y el mapa/sheet móviles (MobileMapSection),
+  // mismo patrón que segmentModes/undoByDay de arriba. Se carga una vez al
+  // montar (getTripSocial trae TODOS los votos del viaje en una sola llamada);
+  // `available: false` cuando la 028 no está aplicada o no hay sesión — los
+  // consumidores simplemente no pintan la fila en ese caso.
+  const [social, setSocial] = useState<TripSocial>({ available: false, votes: {}, commentCounts: {} })
+  useEffect(() => {
+    let alive = true
+    getTripSocial(trip.id).then(s => { if (alive) setSocial(s) })
+    return () => { alive = false }
+  }, [trip.id])
+  // Optimista con reversión: el tap cambia la UI al instante; si el server
+  // action falla (sin sesión, RLS, migración no aplicada) se deshace. Estable
+  // (sin deps de `social`, lee/escribe vía updater) para no invalidar a los
+  // consumidores que la reciben como prop.
+  const handleVote = useCallback((placeId: string, nextValue: -1 | 0 | 1) => {
+    let prevMine: -1 | 0 | 1 = 0
+    setSocial(s => {
+      const cur = s.votes[placeId] ?? { up: 0, down: 0, mine: 0 as const }
+      prevMine = cur.mine
+      if (nextValue === cur.mine) return s // sin cambio real
+      const next = { up: cur.up, down: cur.down, mine: nextValue }
+      if (cur.mine === 1) next.up--
+      else if (cur.mine === -1) next.down--
+      if (nextValue === 1) next.up++
+      else if (nextValue === -1) next.down++
+      return { ...s, votes: { ...s.votes, [placeId]: next } }
+    })
+    setPlaceVote(placeId, trip.id, nextValue).then(ok => {
+      if (ok) return
+      setSocial(s => {
+        const cur = s.votes[placeId] ?? { up: 0, down: 0, mine: 0 as const }
+        const next = { up: cur.up, down: cur.down, mine: prevMine }
+        if (cur.mine === 1) next.up--
+        else if (cur.mine === -1) next.down--
+        if (prevMine === 1) next.up++
+        else if (prevMine === -1) next.down++
+        return { ...s, votes: { ...s.votes, [placeId]: next } }
+      })
+    })
+  }, [trip.id])
   // Día activo compartido entre la lista del itinerario (móvil) y el sheet del
   // mapa (móvil) — al cambiar de pestaña, cada uno abre en el día que se
   // estaba mirando en el otro. Null = sin preferencia, cada uno usa su propio
@@ -541,6 +585,8 @@ export function TripDetailView({ trip, itinerary, initialStays, initialWishlist,
               members={members}
               viewerId={viewerId}
               onActivePlaceChange={setMapActivePlace}
+              social={social}
+              onVote={handleVote}
             />
           </div>
         )}
@@ -582,6 +628,8 @@ export function TripDetailView({ trip, itinerary, initialStays, initialWishlist,
               onManualReorder={invalidateUndo}
               canEdit={canEdit}
               landingRequest={landingRequest}
+              social={social}
+              onVote={handleVote}
             />
           </div>
         )}
@@ -860,6 +908,10 @@ interface ItineraryTabProps {
    *  incremental para que el efecto reaccione aunque sea el mismo lugar que
    *  la vez anterior). null cuando no aplica (comportamiento normal). */
   landingRequest?: { placeId: string; key: number } | null
+  /** Ronda Q (Q5) — reacciones visibles (place_votes) — única fuente en
+   *  TripDetailView, compartida con MobileMapSection. */
+  social: TripSocial
+  onVote: (placeId: string, value: -1 | 0 | 1) => void
 }
 
 // Conflictos de horario: paradas que suelen cerrar el día planificado (ámbar) o
@@ -912,7 +964,7 @@ function useClosedPlaces(tripId: string, itinerary: DayWithPlaces[], items: Plac
   return { closedPlaceIds, permanentlyClosedIds, closingByPlaceId }
 }
 
-function ItineraryTab({ trip, itinerary, items, setItems, onExpenseChange, ownerId, members, viewerId, onPlacePatched, accommodations, wishlistPlaces, onWishlistAdd, isLive, focusRequest, onPlaceFocus, flights, placesLimit, onNavigate, activeDayId, onActiveDayChange, segmentModes, onSegmentModeChange, segmentDurations, onDurationsComputed, onOptimizeDay, onUndoOptimize, undoByDay, onManualReorder, canEdit, landingRequest }: ItineraryTabProps) {
+function ItineraryTab({ trip, itinerary, items, setItems, onExpenseChange, ownerId, members, viewerId, onPlacePatched, accommodations, wishlistPlaces, onWishlistAdd, isLive, focusRequest, onPlaceFocus, flights, placesLimit, onNavigate, activeDayId, onActiveDayChange, segmentModes, onSegmentModeChange, segmentDurations, onDurationsComputed, onOptimizeDay, onUndoOptimize, undoByDay, onManualReorder, canEdit, landingRequest, social, onVote }: ItineraryTabProps) {
   const isDesktop = useIsDesktop()
   const [segmentTransit,   setSegmentTransit]   = useState<Record<string, DirectionStep[]>>({})
   // Sincronización mapa → itinerario: al clicar un pin, se resalta su parada
@@ -1055,6 +1107,8 @@ function ItineraryTab({ trip, itinerary, items, setItems, onExpenseChange, owner
             permanentlyClosedIds={permanentlyClosedIds}
             onPlacePatched={onPlacePatched}
             canEdit={canEdit}
+            social={social}
+            onVote={onVote}
           />
         </div>
       )}
@@ -1117,9 +1171,13 @@ interface MobileMapProps {
    *  mismo (con su día), para que TripDetailView aterrice el itinerario en
    *  su tarjeta al volver de la pestaña Mapa. */
   onActivePlaceChange: (info: { placeId: string; dayId: string } | null) => void
+  /** Ronda Q (Q5) — reacciones visibles (place_votes) — única fuente en
+   *  TripDetailView, compartida con ItineraryTab. */
+  social: TripSocial
+  onVote: (placeId: string, value: -1 | 0 | 1) => void
 }
 
-function MobileMapSection({ trip, itinerary, items, wishlistPlaces, onWishlistAdd, onPlaceAdded, onPlacePatched, focusRequest, onPlaceFocus, flights, closedPlaceIds, permanentlyClosedIds, activeDayId, onActiveDayChange, segmentModes, segmentDurations, onDurationsComputed, onOptimizeDay, onUndoOptimize, undoByDay, canEdit, directionsRequest, onOpenDirections, stays, initialWishlist, onAssignedToDay, onCurrencyChange, ownerId, members, viewerId, onActivePlaceChange }: MobileMapProps & { focusRequest: { place: Place; key: number } | null; onPlaceFocus: (place: Place) => void }) {
+function MobileMapSection({ trip, itinerary, items, wishlistPlaces, onWishlistAdd, onPlaceAdded, onPlacePatched, focusRequest, onPlaceFocus, flights, closedPlaceIds, permanentlyClosedIds, activeDayId, onActiveDayChange, segmentModes, segmentDurations, onDurationsComputed, onOptimizeDay, onUndoOptimize, undoByDay, canEdit, directionsRequest, onOpenDirections, stays, initialWishlist, onAssignedToDay, onCurrencyChange, ownerId, members, viewerId, onActivePlaceChange, social, onVote }: MobileMapProps & { focusRequest: { place: Place; key: number } | null; onPlaceFocus: (place: Place) => void }) {
   const daysForMap = useMemo(
     () => itinerary.map(d => ({ ...d, places: items[d.id] ?? [] })),
     [itinerary, items],
@@ -1162,6 +1220,8 @@ function MobileMapSection({ trip, itinerary, items, wishlistPlaces, onWishlistAd
         onPlacePatched={onPlacePatched}
         canEdit={canEdit}
         directionsRequest={directionsRequest}
+        social={social}
+        onVote={onVote}
       />
       {!placeCardOpen && !searchOpen && (
         <MobileMapDaySheet
@@ -1190,6 +1250,8 @@ function MobileMapSection({ trip, itinerary, items, wishlistPlaces, onWishlistAd
           ownerId={ownerId}
           members={members}
           viewerId={viewerId}
+          social={social}
+          onVote={onVote}
         />
       )}
     </div>
