@@ -31,6 +31,7 @@ tags: [tabi, plan, roadmap]
 | Ronda O | **Gastos por persona** (migración 036): paid_by + presupuesto individual por colaborador, desglose "Por persona", selector "Es un gasto de…" con avatares; bug real corregido (los personales ajenos contaban al viewer) | 2026-08-11 |
 | Ronda P | **El mapa de verdad** (comparativa con vídeos reales): ruta gruesa color del día, flechas/swipe entre puntos en la previa, aterrizaje mapa→itinerario en la tarjeta vista, gestos del carrusel aislados, Places en español, previa nunca sobre el sheet | 2026-08-11 |
 | Ronda Q | **Investigación profunda de Wanderlog** (27 frames + DOM medido) → escala tipográfica móvil, asomo en la previa, lightbox, "Abrir en", frase social de estancia, reacciones 👍👎, resumen IA de reseñas (migración 037, caché compartida), "Preguntar a la IA" con contexto | 2026-08-11 |
+| Ronda R | **Lista para Japón**: modo offline (SW artesanal + snapshot IndexedDB; reemplazó un next-pwa roto que cacheaba Supabase 24h), avisos del día, sección Documentos (migración 038), transporte por email, porqués IA, autor de deseos + reparto por participantes (migración 039). R4 mapa silenciado = consola de Google (pendiente del fundador) | 2026-08-11 |
 
 Método de trabajo que funcionó: **diseño con grill → specs por rondas → agente ejecutor
 supervisado** (commit+deploy+informe por ronda, verificación visual pre-deploy,

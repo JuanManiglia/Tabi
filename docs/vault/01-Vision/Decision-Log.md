@@ -267,3 +267,26 @@ copiar código no (y además es inútil: bundle minificado de otro stack).
 **Descartado:** pestaña "Reservar" con opciones de reserva (afiliados — futuro con
 tracción); "Mencionado en artículos" (requiere índice editorial propio); chat IA libre
 (feature grande aparte, no pedida).
+
+### D29 · Ronda R: lista para Japón (2026-08-11)
+**Decisión:** preparar la app para el viaje real de noviembre. (R1) OFFLINE: service
+worker artesanal (el next-pwa previo estaba ROTO y era peligroso — precache de un
+build viejo y CacheFirst de 24h sobre TODA la REST de Supabase; reemplazado con purga
+por lista blanca) + snapshot IndexedDB del viaje + banner ámbar y degradación elegante;
+escrituras offline fuera de alcance v1. (R2) AVISOS del día con notificaciones locales
+("toca salir hacia X", "X cierra a las Y"), solo hoy + solo con En vivo + toggle
+propio; límite honesto: sin push server, si Android mata la app no hay avisos. (R3)
+DOCUMENTOS: vista agregada sobre el trip_attachments que YA existía (025/026),
+migración 038 (trip_day_id + doc_type), QR/PDF cacheados para modo avión. (R8) el
+parser de emails detecta tipo de transporte (ferry→bus, sin tipo propio). (R5) porqués
+de la IA como AÑADIDO bajo la razón determinista, batch por día. (R6) added_by en
+deseos + nota social. (R7) reparto por PARTICIPANTES con checkboxes (migración 039,
+expense_split_members; gastos viejos = comportamiento anterior). Migraciones 038 y
+039 aplicadas.
+**Por qué:** "lo que se sufre EN el viaje": metro sin cobertura, horas de salida,
+billetes a mano. El fundador aprobó las 8 ("me gustan todos") y pidió acumular en un
+deploy único para ahorrar minutos de Actions.
+**Descartado/limitado:** R4 mapa silenciado quedó BLOQUEADO en código — el mapa usa
+Map IDs de Cloud (vector) y los styles JSON inline no aplican; se estila desde la
+consola de Google (acción del fundador, pendiente). Tipo 'ferry' propio (migración
+futura si se pide). Filtrado del chip de documentos por día (pulido futuro).
