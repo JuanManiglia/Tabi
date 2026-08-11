@@ -12,6 +12,7 @@ import { StaysSection } from './StaysSection'
 import { WishlistSection } from './WishlistSection'
 import { FlightsSection } from './FlightsSection'
 import { BookingsSection } from './BookingsSection'
+import { DocumentsSection } from './DocumentsSection'
 import { DiarySection } from './DiarySection'
 import { NotesSection } from './NotesSection'
 import { BeforeYouGoSection } from './BeforeYouGoSection'
@@ -747,6 +748,9 @@ export function TripDetailView({ trip, itinerary, initialStays, initialWishlist,
             )}
             {activeSection === 'bookings' && (
               <BookingsSection tripId={trip.id} mode="general" tripPeopleCount={tripPeopleCount} canEdit={canEdit} ownerId={trip.owner_id} members={members} viewerId={viewerId} />
+            )}
+            {activeSection === 'documents' && (
+              <DocumentsSection tripId={trip.id} itinerary={itinerary} canEdit={canEdit} />
             )}
             {activeSection === 'wishlist' && (
               <WishlistSection

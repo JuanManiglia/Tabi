@@ -2,7 +2,8 @@
 import { Fragment, useState, useRef, useEffect, useMemo } from 'react'
 import { useDroppable } from '@dnd-kit/core'
 import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable'
-import { AlertTriangle, BedDouble, ChevronDown, Clock, Footprints, Map as MapIcon, MapPin, Route, Undo2, Plane, TrainFront, TrainFrontTunnel, Bus, ArrowRight, Utensils, Sparkles } from 'lucide-react'
+import { AlertTriangle, BedDouble, ChevronDown, Clock, Footprints, Map as MapIcon, MapPin, Route, Undo2, Plane, TrainFront, TrainFrontTunnel, Bus, ArrowRight, Utensils, Sparkles, FileText } from 'lucide-react'
+import { useDocumentDayCount } from '@/lib/trips/useDocumentDayCount'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { type DayWithPlaces, type Place, type PlaceCategory } from '@/lib/trips/places'
@@ -84,6 +85,8 @@ export function DayColumn({
   allDays, allItems, canEdit,
 }: Props) {
   const dayColor   = DAY_COLORS[dayIndex % DAY_COLORS.length]
+  // Ronda R (R3) — chip de documentos vinculados a este día en la cabecera.
+  const documentCount = useDocumentDayCount(tripId, day.id)
   const [collapsed, setCollapsed] = useState(false)
   const [insertAfterId, setInsertAfterId] = useState<string | null>(null)
   const [foodOpen, setFoodOpen] = useState(false)
@@ -321,6 +324,17 @@ export function DayColumn({
               <span className="inline-flex items-center gap-1 rounded-full bg-surface-subtle px-2 py-1 text-[11px] font-medium text-ink-muted">
                 <Clock size={11} />
                 Fin {daySummary.endIsEstimate ? '~' : ''}{fmtHM(daySummary.endMin)}
+              </span>
+            )}
+            {/* Ronda R (R3) — chip discreto de documentos vinculados a este
+                día (icono lucide, nunca emoji-como-icono, regla de la casa). */}
+            {documentCount > 0 && (
+              <span
+                className="inline-flex items-center gap-1 rounded-full bg-surface-subtle px-2 py-1 text-[11px] font-medium text-ink-muted"
+                title={`${documentCount} ${documentCount === 1 ? 'documento vinculado' : 'documentos vinculados'} a este día`}
+              >
+                <FileText size={11} />
+                {documentCount}
               </span>
             )}
           </div>

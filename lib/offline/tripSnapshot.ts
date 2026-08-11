@@ -31,6 +31,12 @@ export interface TripSnapshot {
   viewerId: string | null
   myRole: 'owner' | import('@/lib/trips/collaborators').CollaboratorRole
   placesLimit: number
+  /** Ronda R (R3) — lista de documentos (DocumentsSection los guarda con su
+   *  propio hook, ver saveDocumentsSnapshot: fetchea aparte, no le llega vía
+   *  props a TripDetailView, mismo motivo que bookings quedó fuera de v1).
+   *  undefined = todavía no se ha abierto Documentos con red en este
+   *  dispositivo — la sección se lo trata igual que "sin caché". */
+  documents?: import('@/app/actions/attachments').TripAttachment[]
 }
 
 function openDb(): Promise<IDBDatabase> {
@@ -58,6 +64,23 @@ export async function saveTripSnapshot(snapshot: Omit<TripSnapshot, 'savedAt'>):
       tx.onerror = () => reject(tx.error)
     })
     db.close()
+  } catch {
+    // best-effort
+  }
+}
+
+/** Ronda R (R3) — actualiza SOLO `documents` sin pisar el resto de la
+ *  snapshot (trip/itinerario/etc. los guarda TripDetailView por su lado,
+ *  con su propio ciclo de vida). Lee-modifica-escribe porque `put` en
+ *  IndexedDB reemplaza el registro entero, no hace merge. Si todavía no
+ *  existe snapshot para este viaje (p. ej. se abrió Documentos antes que la
+ *  ficha, caso raro pero posible) no crea una a medias — mejor esperar a
+ *  que TripDetailView siembre la base. */
+export async function saveDocumentsSnapshot(tripId: string, documents: TripSnapshot['documents']): Promise<void> {
+  try {
+    const existing = await getTripSnapshot(tripId)
+    if (!existing) return
+    await saveTripSnapshot({ ...existing, documents })
   } catch {
     // best-effort
   }

@@ -1,6 +1,6 @@
 'use client'
 import Link from 'next/link'
-import { ArrowLeft, Calendar, BookOpen, BedDouble, Plane, Heart, Wallet, Users, MapPin, ChevronDown, Map, ClipboardCheck, Ticket, Navigation, MoreHorizontal } from 'lucide-react'
+import { ArrowLeft, Calendar, BookOpen, BedDouble, Plane, Heart, Wallet, Users, MapPin, ChevronDown, Map, ClipboardCheck, Ticket, Navigation, MoreHorizontal, FileText } from 'lucide-react'
 import { useState } from 'react'
 import { cn } from '@/lib/utils'
 import { type TripWithStatus } from '@/lib/trips/queries'
@@ -8,7 +8,7 @@ import { type DayWithPlaces } from '@/lib/trips/places'
 import { DAY_COLORS } from '@/lib/trips/routes'
 import { ThemeToggle } from '@/components/ThemeToggle'
 
-export type TripSection = 'today' | 'itinerary' | 'before' | 'notes' | 'stays' | 'flights' | 'bookings' | 'wishlist' | 'budget' | 'people' | 'map'
+export type TripSection = 'today' | 'itinerary' | 'before' | 'notes' | 'stays' | 'flights' | 'bookings' | 'documents' | 'wishlist' | 'budget' | 'people' | 'map'
 
 export const TRIP_SECTIONS: Array<{ id: TripSection; label: string; icon: React.ElementType; mobileOnly?: boolean; todayOnly?: boolean }> = [
   // "Hoy" solo existe mientras el viaje está en curso (todayOnly)
@@ -20,6 +20,9 @@ export const TRIP_SECTIONS: Array<{ id: TripSection; label: string; icon: React.
   { id: 'stays',     label: 'Hospedaje',       icon: BedDouble },
   { id: 'flights',   label: 'Transporte',      icon: Plane     },
   { id: 'bookings',  label: 'Reservas',        icon: Ticket    },
+  // Ronda R (R3) — sin mobileOnly/primaria: cae en "Más" en móvil por
+  // defecto (mismo criterio ya usado por before/notes/wishlist/people).
+  { id: 'documents', label: 'Documentos',      icon: FileText  },
   { id: 'wishlist',  label: 'Lista de deseos', icon: Heart     },
   { id: 'budget',    label: 'Presupuesto',     icon: Wallet    },
   { id: 'people',    label: 'Colaboradores',   icon: Users     },

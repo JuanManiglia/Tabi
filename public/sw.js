@@ -24,13 +24,17 @@
 // versión nueva (el navegador re-descarga y compara sw.js byte a byte en
 // cada visita; si cambia, activa la nueva versión igual, esto solo afecta al
 // naming de las cachés para el barrido de `activate`).
-const SW_VERSION = 'r1b-1'
+const SW_VERSION = 'r3-1'
 const SHELL_CACHE   = `tabi-shell-${SW_VERSION}`
 const STATIC_CACHE  = `tabi-static-${SW_VERSION}`
 const RUNTIME_CACHE = `tabi-runtime-${SW_VERSION}`
 // Ronda R (R1b) — miniaturas de foto de tarjeta, LRU de 50 (ver fetch handler).
 const PHOTO_CACHE = `tabi-photos-${SW_VERSION}`
-const KNOWN_CACHES = [SHELL_CACHE, STATIC_CACHE, RUNTIME_CACHE, PHOTO_CACHE]
+// Ronda R (R3) — documentos subidos (billetes, PDFs). Pocos por viaje pero
+// críticos (el QR de un vuelo debe abrir en modo avión) — LRU generoso, no
+// agresivo como las fotos.
+const DOC_CACHE = `tabi-docs-${SW_VERSION}`
+const KNOWN_CACHES = [SHELL_CACHE, STATIC_CACHE, RUNTIME_CACHE, PHOTO_CACHE, DOC_CACHE]
 
 // Únicos archivos que sí es seguro precachear a ciegas: URLs ESTABLES sin
 // hash de contenido, así que no se quedan huérfanas en el próximo deploy.
@@ -101,6 +105,20 @@ self.addEventListener('fetch', (event) => {
     return
   }
 
+  // Ronda R (R3) — documentos subidos (billetes, PDFs): URLs FIRMADAS de
+  // Supabase Storage bajo el bucket trip-docs. Cruzan origen (*.supabase.co)
+  // así que también se excluyen del bloqueo genérico de abajo — no son datos
+  // de sesión, es el archivo que el usuario mismo subió. La firma
+  // (?token=...) cambia en CADA carga de la lista (createSignedUrls se
+  // refirma siempre), así que cachear por URL exacta nunca acertaría un
+  // segundo hit — se normaliza a la URL SIN query para la clave de caché
+  // (ver cacheFirstIgnoreQuery). El QR de un vuelo debe poder abrirse en
+  // modo avión: por eso esto vive fuera del bloqueo /api/-y-Supabase.
+  if (url.hostname.endsWith('.supabase.co') && url.pathname.includes('/storage/v1/object/sign/trip-docs/')) {
+    event.respondWith(cacheFirstIgnoreQuery(request, DOC_CACHE, 200))
+    return
+  }
+
   if (isNeverCache(request.url)) return // red directa siempre, sin excepción
   if (url.origin !== self.location.origin) return // recursos de terceros: sin tocar
 
@@ -157,6 +175,28 @@ async function cacheFirst(request, cacheName, maxEntries) {
     if (res && res.ok) {
       const cache = await caches.open(cacheName)
       cache.put(request, res.clone())
+      trimCache(cacheName, maxEntries)
+    }
+    return res
+  } catch {
+    return cached || Response.error()
+  }
+}
+
+// Ronda R (R3) — como cacheFirst, pero la clave de caché es la URL SIN query
+// string. Hace falta para las URLs firmadas de Storage: la firma (?token=…)
+// cambia en cada carga de la lista, así que la URL completa nunca repite —
+// sin esto, cada visionado sería SIEMPRE un miss aunque el archivo ya
+// estuviera cacheado.
+async function cacheFirstIgnoreQuery(request, cacheName, maxEntries) {
+  const key = request.url.split('?')[0]
+  const cache = await caches.open(cacheName)
+  const cached = await cache.match(key)
+  if (cached) return cached
+  try {
+    const res = await fetch(request)
+    if (res && res.ok) {
+      cache.put(key, res.clone())
       trimCache(cacheName, maxEntries)
     }
     return res
