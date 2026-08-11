@@ -198,6 +198,16 @@ function todayHoursFrom(oh: { weekdayDescriptions?: string[] } | null | undefine
 const fmtDur = (min: number) =>
   min >= 60 ? `${Math.floor(min / 60)}h${min % 60 > 0 ? ` ${min % 60}min` : ''}` : `${min} min`
 
+/** Ronda Q (Q3) — "4,6 · Maravilloso" — umbrales del enunciado; por debajo de
+ *  3.5 no hay etiqueta (el número solo ya dice bastante). No puede vivir en
+ *  placeReviews.ts: 'use server' solo admite exportar Server Actions async. */
+function ratingLabel(rating: number): string | null {
+  if (rating >= 4.5) return 'Maravilloso'
+  if (rating >= 4)   return 'Muy bueno'
+  if (rating >= 3.5) return 'Bueno'
+  return null
+}
+
 /** Vista instantánea (datos ya guardados, sin red) de una parada del itinerario
  *  como SelectedPlace — usada tanto por la ficha rica (openSavedPlace) como
  *  por la vista previa de un toque (openPlacePreview, Feature F) para no
@@ -378,16 +388,30 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
   const [detailTab, setDetailTab]     = useState<'about' | 'photos' | 'reviews'>('about')
   const [reviews, setReviews]         = useState<PlaceReview[] | null>(null)
   const [reviewsLoading, setReviewsLoading] = useState(false)
+  // Ronda Q (Q3) — "Aspectos destacados": resumen IA de reseñas, cargado
+  // DESPUÉS de reviews (lo necesita como input) — null persistente = "no hay
+  // resumen" (sin reseñas, sin cuota, o la 037 no está aplicada todavía),
+  // distinto de undefined = "aún cargando".
+  const [reviewSummary, setReviewSummary]         = useState<string | null | undefined>(undefined)
+  const [reviewSummaryLoading, setReviewSummaryLoading] = useState(false)
 
   // Streamed AI guide: text appears as it's generated (feels instant) + cached server-side.
   const loadGuide = async (topic: string) => {
     if (!selected) return
     setGuideTopic(topic); setGuideLoading(true); setGuide('')
     try {
+      // Ronda Q (Q8) — "contexto del lugar precargado ... día si está en el
+      // plan": si la parada ya está asignada a un día del itinerario, se lo
+      // pasamos al asistente para que pueda ajustar el consejo (p. ej. "mejor
+      // hora" cambia según el día de la semana).
+      const day = selected.savedPlaceId ? days.find(d => d.places.some(p => p.id === selected.savedPlaceId)) : undefined
+      const dayLabel = day
+        ? `Día ${day.day_number}${day.date ? ` (${new Date(day.date + 'T00:00:00').toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long' })})` : ''}`
+        : undefined
       const res = await fetch('/api/place-guide', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: selected.name, category: selected.category, address: selected.address, topic }),
+        body: JSON.stringify({ name: selected.name, category: selected.category, address: selected.address, topic, dayLabel }),
       })
       if (!res.ok || !res.body) throw new Error('guide failed')
       const reader = res.body.getReader()
@@ -513,7 +537,7 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
   const [previewWishing, setPreviewWishing] = useState(false)
 
   useEffect(() => { setWishing(false) }, [selected])
-  useEffect(() => { setGalleryIdx(0); setGuide(''); setGuideLoading(false); setDetailTab('about'); setReviews(null); setPhotoLightboxOpen(false) }, [selected?.googlePlaceId])
+  useEffect(() => { setGalleryIdx(0); setGuide(''); setGuideLoading(false); setDetailTab('about'); setReviews(null); setReviewSummary(undefined); setPhotoLightboxOpen(false) }, [selected?.googlePlaceId])
 
   // Reseñas de Google: se piden solo al abrir la pestaña (lazy + cuota).
   useEffect(() => {
@@ -525,6 +549,20 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
       .catch(() => setReviews([]))
       .finally(() => setReviewsLoading(false))
   }, [detailTab, reviews, selected?.googlePlaceId])
+
+  // Ronda Q (Q3) — "Aspectos destacados": solo una vez que `reviews` ya
+  // resolvió (encadenado, lo necesita como input) — mismo placeId guard que
+  // arriba para no pedirlo dos veces.
+  useEffect(() => {
+    if (detailTab !== 'reviews' || reviews === null || reviews.length === 0 || reviewSummary !== undefined || !selected?.googlePlaceId) return
+    setReviewSummaryLoading(true)
+    const gpid = selected.googlePlaceId
+    import('@/app/actions/placeReviews')
+      .then(({ getPlaceReviewSummary }) => getPlaceReviewSummary(gpid, reviews))
+      .then(s => setReviewSummary(s))
+      .catch(() => setReviewSummary(null))
+      .finally(() => setReviewSummaryLoading(false))
+  }, [detailTab, reviews, reviewSummary, selected?.googlePlaceId])
   useEffect(() => { onPlacePanelOpenChange?.(!!selected) }, [selected, onPlacePanelOpenChange])
   useEffect(() => { onPreviewOpenChange?.(!!previewPlace) }, [previewPlace, onPreviewOpenChange])
 
@@ -1629,22 +1667,32 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
                 <p className="text-xs text-ink-muted leading-relaxed mb-3 line-clamp-4">{selected.description}</p>
               )}
 
-              {/* Preguntar a la IA — preguntas rápidas (estilo Wanderlog) */}
+              {/* Ronda Q (Q8) — "Preguntar a la IA": antes era una etiqueta de
+                  texto pequeña; ahora un botón coral de verdad (estilo del CTA
+                  de Wanderlog) que abre directo la primera pregunta rápida.
+                  Las demás preguntas quedan como chips secundarios debajo —
+                  mismo asistente (/api/place-guide), ya gateado con
+                  enforceQuota('ai') igual que "Ajustar duraciones con IA". */}
               <div className="mb-3">
-                <div className="flex items-center gap-1.5 text-[11px] font-semibold text-brand-500 mb-1.5">
-                  <Sparkles size={12} /> Preguntar a la IA
-                </div>
                 {!guideTopic ? (
-                  <div className="flex flex-wrap gap-1.5">
-                    {GUIDE_TOPICS.map(t => (
-                      <button
-                        key={t.id}
-                        onClick={() => loadGuide(t.id)}
-                        className="text-[11.5px] px-2.5 py-1.5 rounded-full bg-surface-subtle border border-ink/[0.08] text-ink-muted hover:text-brand-500 hover:border-brand-400/30 transition-colors"
-                      >
-                        {t.label}
-                      </button>
-                    ))}
+                  <div>
+                    <button
+                      onClick={() => loadGuide(GUIDE_TOPICS[0].id)}
+                      className="w-full flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-brand-400 text-white text-[13px] font-semibold hover:bg-brand-500 transition-colors mb-1.5"
+                    >
+                      <Sparkles size={14} /> Preguntar a la IA
+                    </button>
+                    <div className="flex flex-wrap gap-1.5">
+                      {GUIDE_TOPICS.map(t => (
+                        <button
+                          key={t.id}
+                          onClick={() => loadGuide(t.id)}
+                          className="text-[11.5px] px-2.5 py-1.5 rounded-full bg-surface-subtle border border-ink/[0.08] text-ink-muted hover:text-brand-500 hover:border-brand-400/30 transition-colors"
+                        >
+                          {t.label}
+                        </button>
+                      ))}
+                    </div>
                   </div>
                 ) : (
                   <div className="rounded-xl bg-surface-subtle/60 border border-ink/[0.06] p-3 space-y-1.5">
@@ -1866,6 +1914,42 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
             {/* Reseñas de Google */}
             {detailTab === 'reviews' && (
             <div className="flex-1 overflow-y-auto px-4 py-3">
+              {/* Ronda Q (Q3) — rating grande: "4,6 · Maravilloso · 25.852
+                  reseñas · Desde Google". Independiente de reviewsLoading —
+                  selected.rating ya viene del enriquecimiento de la pestaña
+                  Acerca de, no hace falta esperar a las reseñas en sí. */}
+              {selected.rating != null && (
+                <div className="flex items-baseline gap-2 mb-3 pb-3 border-b border-ink/[0.06] flex-wrap">
+                  <span className="text-2xl font-bold text-ink tabular-nums">{selected.rating.toFixed(1).replace('.', ',')}</span>
+                  {ratingLabel(selected.rating) && (
+                    <span className="text-sm font-semibold text-amber-600 dark:text-amber-400">{ratingLabel(selected.rating)}</span>
+                  )}
+                  <span className="text-[11px] text-ink-faint ml-auto">
+                    {selected.ratingCount != null && `${selected.ratingCount.toLocaleString('es-ES')} reseñas · `}Desde Google
+                  </span>
+                </div>
+              )}
+
+              {/* "Aspectos destacados" — solo cuando hay reseñas Y (cargando o
+                  ya hay resumen); si getPlaceReviewSummary devolvió null (sin
+                  cuota, sin la 037 aplicada, o menos de 1 reseña) no se pinta
+                  nada — degradación silenciosa, no un hueco vacío con título. */}
+              {reviews && reviews.length > 0 && (reviewSummaryLoading || reviewSummary) && (
+                <div className="mb-4 rounded-xl bg-surface-subtle/60 border border-ink/[0.06] p-3">
+                  <div className="flex items-center gap-1.5 text-[11px] font-semibold text-brand-500 mb-1.5">
+                    <Sparkles size={12} /> Aspectos destacados
+                  </div>
+                  {reviewSummaryLoading ? (
+                    <p className="flex items-center gap-2 text-xs text-ink-faint">
+                      <TabiLoader size={18} variant="tumble" className="flex-shrink-0" />
+                      Resumiendo reseñas…
+                    </p>
+                  ) : (
+                    <p className="text-[12.5px] text-ink-muted leading-relaxed whitespace-pre-line">{reviewSummary}</p>
+                  )}
+                </div>
+              )}
+
               {reviewsLoading ? (
                 <div className="flex flex-col items-center justify-center py-12 gap-3">
                   <TabiLoader size={40} />

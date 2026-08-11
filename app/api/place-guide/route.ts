@@ -17,11 +17,16 @@ const TOPICS: Record<string, string> = {
 }
 
 export async function POST(req: Request) {
-  const { name, category, address, topic } = await req.json().catch(() => ({}))
+  const { name, category, address, topic, dayLabel } = await req.json().catch(() => ({}))
   if (!name || typeof name !== 'string') return new Response('', { status: 400 })
   const t = typeof topic === 'string' && TOPICS[topic] ? topic : 'facts'
+  const day = typeof dayLabel === 'string' && dayLabel.trim() ? dayLabel.trim() : null
 
-  const key = `${name.toLowerCase()}|${address ?? ''}|${t}`
+  // Ronda Q (Q8) — el día entra en la clave de caché: la misma pregunta
+  // sobre el mismo lugar puede responderse distinto según el día ("mejor
+  // hora" cambia con el día de la semana), así que no reusar la respuesta
+  // de un día distinto.
+  const key = `${name.toLowerCase()}|${address ?? ''}|${t}|${day ?? ''}`
   const cached = cache.get(key)
   if (cached) {
     return new Response(cached, { headers: { 'Content-Type': 'text/plain; charset=utf-8', 'X-Cache': 'HIT' } })
@@ -35,9 +40,10 @@ export async function POST(req: Request) {
 
   const where = address ? ` (${address})` : ''
   const cat = category ? ` [categoría: ${category}]` : ''
+  const dayContext = day ? ` El usuario tiene planeado visitarlo el ${day}; ten esto en cuenta si es relevante (día de la semana, temporada).` : ''
   const prompt = `Eres un guía de viajes experto y riguroso. En español, tono cercano de guía, conciso.
 Sobre "${name}"${where}${cat}:
-${TOPICS[t]}
+${TOPICS[t]}${dayContext}
 Si NO conoces el lugar con certeza, responde solo: "No tengo datos fiables de este lugar." y nada más. No inventes.`
 
   const client = new Anthropic()
