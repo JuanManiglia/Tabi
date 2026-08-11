@@ -331,13 +331,20 @@ export interface ParsedFlight {
   arrivalTime: string | null
   confirmationNo: string | null
   cost: number | null
+  /** Ronda R (R8) — 'flight'|'train'|'bus'|'shinkansen' (mismo TransportType
+   *  que usa FlightsSection); null si el modelo no pudo determinarlo (el
+   *  llamador cae a 'flight' como antes). El esquema no tiene un tipo
+   *  'ferry' propio todavía — un ferry/barco detectado se clasifica como
+   *  'bus' (transporte de superficie genérico), la categoría existente más
+   *  cercana; documentado como decisión, no como bug. */
+  transportType: 'flight' | 'train' | 'bus' | 'shinkansen' | null
 }
 
 const EMPTY_FLIGHT: ParsedFlight = {
   airline: null, flightNumber: null,
   departureAirport: null, departureCity: null, departureDate: null, departureTime: null,
   arrivalAirport: null, arrivalCity: null, arrivalDate: null, arrivalTime: null,
-  confirmationNo: null, cost: null,
+  confirmationNo: null, cost: null, transportType: null,
 }
 
 export async function parseFlightEmail(emailText: string): Promise<ParsedFlight[]> {
@@ -349,15 +356,23 @@ export async function parseFlightEmail(emailText: string): Promise<ParsedFlight[
     max_tokens: 1024,
     messages: [{
       role: 'user',
-      content: `Extract all flight segments from this booking confirmation email. Today is ${today}.
+      content: `Extract all transport segments from this booking confirmation email (flight, train, bus, or ferry — not just flights). Today is ${today}.
 Return each segment (outbound, return, connecting, etc.) as a separate object.
 Reply ONLY with a JSON array — no markdown, no other text:
-[{"airline":"Iberia","flightNumber":"IB6251","departureAirport":"MAD","departureCity":"Madrid","departureDate":"YYYY-MM-DD","departureTime":"HH:MM","arrivalAirport":"NRT","arrivalCity":"Tokyo","arrivalDate":"YYYY-MM-DD","arrivalTime":"HH:MM","confirmationNo":"ABC123","cost":450.00}]
+[{"airline":"Iberia","flightNumber":"IB6251","departureAirport":"MAD","departureCity":"Madrid","departureDate":"YYYY-MM-DD","departureTime":"HH:MM","arrivalAirport":"NRT","arrivalCity":"Tokyo","arrivalDate":"YYYY-MM-DD","arrivalTime":"HH:MM","confirmationNo":"ABC123","cost":450.00,"transportType":"flight"}]
 Rules:
 - Use null for any field not found in the email
 - cost: total booking price on first segment only, null on subsequent segments
 - Times in 24h format HH:MM
 - Dates as YYYY-MM-DD
+- "airline" doubles as the operator/carrier name for non-flight segments (e.g. "JR East", "Renfe", "Eurolines")
+- "departureAirport"/"arrivalAirport" double as station/terminal names for non-flight segments (e.g. "Tokyo Station", "Shinjuku Bus Terminal") — they are NOT limited to 3-letter airport codes
+- transportType: classify each segment as exactly one of "flight", "train", "bus", "shinkansen":
+  - "shinkansen": bullet/high-speed train — signals like "Shinkansen", "Nozomi", "Hikari", "Kodama", "bullet train", "TGV", "AVE", "ICE" high-speed
+  - "train": any other rail — a train number, "JR", "Renfe", "Amtrak", station names, "platform"/"andén"/"track"
+  - "bus": bus, coach, OR ferry/boat/ship (no dedicated ferry type exists yet — classify ferries as "bus", the closest surface-transport category)
+  - "flight": airline + flight number + airport codes (IATA/ICAO), "boarding pass", "gate"
+  - If genuinely ambiguous or absent, use "flight" (existing default)
 
 Email:
 ${emailText.slice(0, 4000)}`,

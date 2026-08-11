@@ -260,7 +260,9 @@ type FormState = typeof EMPTY_FORM
 
 function parsedToForm(p: ParsedFlight): FormState {
   return {
-    transportType:    'flight',
+    // Ronda R (R8) — el email puede ser tren/bus/shinkansen, no solo vuelo;
+    // 'flight' sigue siendo el default si el modelo no pudo clasificarlo.
+    transportType:    p.transportType ?? 'flight',
     airline:          p.airline           ?? '',
     flightNumber:     p.flightNumber      ?? '',
     departureAirport: p.departureAirport  ?? '',
