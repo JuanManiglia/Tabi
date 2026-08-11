@@ -52,7 +52,16 @@ export async function getOpeningHours(placeIds: string[]): Promise<Record<string
   await Promise.all(Array.from(toFetch).map(async id => {
     if (!(await enforceQuota('maps', 1))) return
     try {
-      const res = await fetch(`https://places.googleapis.com/v1/places/${encodeURIComponent(id)}`, {
+      // Ronda P (P6) — languageCode=es para que weekdayDescriptions ("Lunes:
+      // 9:00–18:00") venga en español. OJO: place_hours es caché COMPARTIDA
+      // en Postgres entre todos los usuarios (30 días) — a diferencia de los
+      // demás cachés de esta ronda (en memoria o localStorage por
+      // dispositivo), una fila ya escrita en inglés antes de este cambio NO
+      // se purga aquí (tocar el esquema/migración quedaba fuera de una
+      // corrección de idioma) — se queda en inglés hasta que expire sola o
+      // se sobreescriba en su próximo fetch. Gap conocido, anotado para quien
+      // decida si vale la pena una purga activa.
+      const res = await fetch(`https://places.googleapis.com/v1/places/${encodeURIComponent(id)}?languageCode=es`, {
         headers: { 'X-Goog-Api-Key': MAPS_KEY, 'X-Goog-FieldMask': 'regularOpeningHours,businessStatus' },
         cache: 'no-store',
       })

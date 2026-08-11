@@ -125,7 +125,17 @@ export function MobileMapDaySheet({ tripId, days, flights = [], onPlaceFocus, bo
   // "expanded" (86%); "medio" (~55%) ya deja ver la lista entera con scroll,
   // así que ese tercer nivel sobraba y solo añadía un botón más que pulsar.
   const [mode, setMode] = useState<'collapsed' | 'medio'>('medio')
-  useEffect(() => { if (forceCollapsed) setMode('collapsed') }, [forceCollapsed])
+  // Ronda P (P7) — el colapso FORZADO (previa abierta) tiene que ser
+  // INSTANTÁNEO. Con la animación normal de 360ms, un trace frame a frame
+  // (getBoundingClientRect) confirmó que durante ~100-300ms el sheet seguía
+  // visualmente expandido detrás de la previa recién abierta (que aparece
+  // sin transición) — se leía como "la previa se abre superpuesta a la
+  // lista", el bug reportado. El arrastre/tap del usuario NO tiene nada
+  // compitiendo por esa transición, así que siguen animados como siempre.
+  const [instantTransition, setInstantTransition] = useState(false)
+  useEffect(() => {
+    if (forceCollapsed) { setInstantTransition(true); setMode('collapsed') }
+  }, [forceCollapsed])
 
   const active        = days.find(d => d.id === activeId) ?? days[0]
   // Memoizado: sin esto, cada render crea un array `[]` nuevo cuando el día
@@ -250,7 +260,8 @@ export function MobileMapDaySheet({ tripId, days, flights = [], onPlaceFocus, bo
         }}
         initial={false}
         animate={{ height: sheetHeight }}
-        transition={{ duration: 0.36, ease: EASE_OUT }}
+        transition={{ duration: instantTransition ? 0 : 0.36, ease: EASE_OUT }}
+        onAnimationComplete={() => setInstantTransition(false)}
         style={{ bottom: `calc(${bottomOffset}px + var(--tabi-safe-bottom))` }}
         className="fixed inset-x-0 z-20 bg-surface border-t border-ink/[0.08] rounded-t-3xl overflow-hidden flex flex-col shadow-[0_-8px_32px_rgba(26,23,20,0.14)]"
       >

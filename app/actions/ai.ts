@@ -530,7 +530,7 @@ async function searchPlaceDetailsUncached(
   if (!(await enforceQuota('maps'))) return null
   const apiKey = MAPS_KEY
 
-  const body: Record<string, unknown> = { textQuery: `${title} ${destination}`, maxResultCount: 1 }
+  const body: Record<string, unknown> = { textQuery: `${title} ${destination}`, maxResultCount: 1, languageCode: 'es' }
   if (bias) {
     body.locationBias = { circle: { center: { latitude: bias.lat, longitude: bias.lng }, radius: 5000 } }
   }
@@ -606,7 +606,7 @@ async function searchCitySuggestionsUncached(query: string): Promise<CitySuggest
       'X-Goog-Api-Key':  apiKey,
       'X-Goog-FieldMask': 'places.id,places.displayName,places.formattedAddress,places.addressComponents',
     },
-    body: JSON.stringify({ textQuery: query, maxResultCount: 5, includedType: 'locality' }),
+    body: JSON.stringify({ textQuery: query, maxResultCount: 5, includedType: 'locality', languageCode: 'es' }),
   })
   if (!res.ok) return []
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -671,6 +671,7 @@ async function searchPlaceSuggestionsUncached(
   const body: Record<string, unknown> = {
     textQuery: destination ? `${trimmed} ${destination}` : trimmed,
     maxResultCount: 5,
+    languageCode: 'es',
   }
   if (bias) {
     body.locationBias = { circle: { center: { latitude: bias.lat, longitude: bias.lng }, radius: 10_000 } }
@@ -716,7 +717,7 @@ async function searchHotelSuggestionsUncached(query: string): Promise<HotelSugge
       'X-Goog-Api-Key':  apiKey,
       'X-Goog-FieldMask': 'places.id,places.displayName,places.formattedAddress,places.location',
     },
-    body: JSON.stringify({ textQuery: query, maxResultCount: 5, includedType: 'lodging' }),
+    body: JSON.stringify({ textQuery: query, maxResultCount: 5, includedType: 'lodging', languageCode: 'es' }),
   })
   if (!res.ok) return []
   // eslint-disable-next-line @typescript-eslint/no-explicit-any

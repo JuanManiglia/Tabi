@@ -116,6 +116,10 @@ interface Props {
    *  para que el sheet del día móvil se colapse y no choque visualmente con
    *  ella (mismo patrón que onPlacePanelOpenChange, para la ficha completa). */
   onPreviewOpenChange?: (open: boolean) => void
+  /** Ronda P (P4) — de qué parada es la ficha/previa abierta ahora (con su
+   *  día), para que TripDetailView pueda aterrizar el itinerario en su
+   *  tarjeta al volver de la pestaña Mapa. null si no hay nada abierto. */
+  onActivePlaceChange?: (info: { placeId: string; dayId: string } | null) => void
   /** Notifies when el overlay de búsqueda (móvil) abre/cierra, para que el
    *  padre también oculte el day sheet — chrome flotante de menos durante el
    *  resize del teclado nativo (mitigación congelado, ver W1). */
@@ -154,7 +158,12 @@ export function MapPanel(props: Props) {
   }
 
   return (
-    <APIProvider apiKey={API_KEY} libraries={['places']} onError={() => setMapsError(true)}>
+    // Ronda P (P6) — language="es" en la carga del script: todo lo que venga
+    // de Places (New) a partir de aquí (editorialSummary, opening hours,
+    // autocomplete, nombres/direcciones) llega en español sin tocar cada
+    // fetchFields por separado. EmbedMapPanel ya usaba ?language=es en sus
+    // URLs de embed — esta era la pieza que faltaba en el mapa interactivo.
+    <APIProvider apiKey={API_KEY} libraries={['places']} language="es" onError={() => setMapsError(true)}>
       <MapPanelInner {...props} />
     </APIProvider>
   )
@@ -220,7 +229,14 @@ async function fetchPlaceEnrichment(
   googlePlaceId: string | null | undefined,
 ): Promise<PlaceEnrichment | null> {
   if (!googlePlaceId || !placesLib) return null
-  const cached = cacheGet<PlaceEnrichment>(PLACE_DETAILS_NS, googlePlaceId)
+  // Ronda P (P6) — sufijo de idioma en la clave: antes de esta ronda el
+  // script de Maps cargaba sin `language`, así que dispositivos con caché
+  // (TTL 7 días) podían tener editorialSummary/horario en inglés. Con la
+  // clave vieja (sin sufijo) esas entradas quedan huérfanas — nunca se leen
+  // ni se sobreescriben, solo expiran solas por TTL. Purga activa no hacía
+  // falta: es la opción barata que pedía el encargo.
+  const cacheKey = `${googlePlaceId}:es`
+  const cached = cacheGet<PlaceEnrichment>(PLACE_DETAILS_NS, cacheKey)
   if (cached) return cached
   try {
     const g = new placesLib.Place({ id: googlePlaceId })
@@ -244,14 +260,14 @@ async function fetchPlaceEnrichment(
       googleMapsUrl: g.googleMapsURI ?? null,
       todayHours:    todayHoursFrom(g.regularOpeningHours),
     }
-    if (gallery.length || enrich.rating != null) cacheSet(PLACE_DETAILS_NS, googlePlaceId, enrich, PLACE_DETAILS_TTL)
+    if (gallery.length || enrich.rating != null) cacheSet(PLACE_DETAILS_NS, cacheKey, enrich, PLACE_DETAILS_TTL)
     return enrich
   } catch {
     return null
   }
 }
 
-function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focusRequest, directionsRequest, segmentModes, onDurationsComputed, onTransitStepsComputed, wishlistPlaces, onWishlistAdd, onPlacePanelOpenChange, onPreviewOpenChange, onSearchOpenChange, onItinerarySelect, closedPlaceIds, permanentlyClosedIds, onPlacePatched, canEdit = true }: Props) {
+function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focusRequest, directionsRequest, segmentModes, onDurationsComputed, onTransitStepsComputed, wishlistPlaces, onWishlistAdd, onPlacePanelOpenChange, onPreviewOpenChange, onActivePlaceChange, onSearchOpenChange, onItinerarySelect, closedPlaceIds, permanentlyClosedIds, onPlacePatched, canEdit = true }: Props) {
   const [selected, setSelected]           = useState<SelectedPlace | null>(null)
   // Fuente de verdad para estancia/⭐ de una parada GUARDADA: SIEMPRE los datos
   // vivos de `places` (mismo `items` que alimenta el resto del itinerario) en
@@ -500,6 +516,18 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
   }, [detailTab, reviews, selected?.googlePlaceId])
   useEffect(() => { onPlacePanelOpenChange?.(!!selected) }, [selected, onPlacePanelOpenChange])
   useEffect(() => { onPreviewOpenChange?.(!!previewPlace) }, [previewPlace, onPreviewOpenChange])
+
+  // Ronda P (P4) — "de quién es este toque" en el mapa (ficha rica O previa,
+  // lo que esté abierto), para que TripDetailView sepa a qué tarjeta/día
+  // aterrizar al volver a Itinerario. Mismo patrón que onPreviewOpenChange.
+  const activePlaceId = selected?.savedPlaceId ?? previewPlace?.savedPlaceId ?? null
+  const activePlaceDayId = useMemo(
+    () => (activePlaceId ? (days.find(d => d.places.some(p => p.id === activePlaceId))?.id ?? null) : null),
+    [days, activePlaceId],
+  )
+  useEffect(() => {
+    onActivePlaceChange?.(activePlaceId && activePlaceDayId ? { placeId: activePlaceId, dayId: activePlaceDayId } : null)
+  }, [activePlaceId, activePlaceDayId, onActivePlaceChange])
   useEffect(() => { onSearchOpenChange?.(searchOpen) }, [searchOpen, onSearchOpenChange])
   const map            = useMap()
   const placesLib      = useMapsLibrary('places')
@@ -702,8 +730,12 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
     if (!placeId || !placesLib) return
     event.stop()
 
+    // Ronda P (P6) — mismo sufijo de idioma que fetchPlaceEnrichment, para
+    // que un POI cacheado antes de esta ronda (sin `language=es`) no se sirva
+    // en inglés — la entrada vieja queda huérfana y expira sola por TTL.
+    const cacheKey = `${placeId}:es`
     // Device cache hit → no Place Details / Photos call.
-    const cached = cacheGet<PlaceEnrichment>(PLACE_DETAILS_NS, placeId)
+    const cached = cacheGet<PlaceEnrichment>(PLACE_DETAILS_NS, cacheKey)
     if (cached && cached.lat != null && cached.lng != null) {
       setSelected({
         googlePlaceId: placeId,
@@ -757,7 +789,7 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
         lat, lng,
         types:         place.types ?? [],
       }
-      cacheSet(PLACE_DETAILS_NS, placeId, enrich, PLACE_DETAILS_TTL)
+      cacheSet(PLACE_DETAILS_NS, cacheKey, enrich, PLACE_DETAILS_TTL)
       setSelected({
         googlePlaceId: placeId,
         name:          enrich.name ?? '',
@@ -972,6 +1004,25 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
   const goPrev  = navIdx > 0 ? () => openSavedPlace(navList[navIdx - 1]) : undefined
   const goNext  = navIdx >= 0 && navIdx < navList.length - 1 ? () => openSavedPlace(navList[navIdx + 1]) : undefined
 
+  // Ronda P (P3) — mismo patrón que arriba (navList/goPrev/goNext), pero para
+  // la previa: flechas ‹ › + swipe horizontal cambian de parada dentro del
+  // día que contiene la parada en previa (equivalente a "el día activo": una
+  // previa solo se abre tocando un pin de ESE día). Sin wrap — en el primer/
+  // último lugar el hueco correspondiente queda sin callback (undefined).
+  const previewNavList = useMemo(() => {
+    const id = previewPlace?.savedPlaceId
+    if (!id) return [] as Place[]
+    const day = days.find(d => d.places.some(p => p.id === id))
+    return (day?.places ?? []).filter(p => p.lat != null && p.lng != null)
+  }, [days, previewPlace?.savedPlaceId])
+  const previewNavIdx = useMemo(
+    () => previewNavList.findIndex(p => p.id === previewPlace?.savedPlaceId),
+    [previewNavList, previewPlace?.savedPlaceId],
+  )
+  const previewHasNav = previewNavList.length > 1 && previewNavIdx >= 0
+  const previewGoPrev = previewNavIdx > 0 ? () => openPlacePreview(previewNavList[previewNavIdx - 1]) : undefined
+  const previewGoNext = previewNavIdx >= 0 && previewNavIdx < previewNavList.length - 1 ? () => openPlacePreview(previewNavList[previewNavIdx + 1]) : undefined
+
   return (
     <div className="relative flex flex-col h-full overflow-hidden border-l border-ink/[0.08] md:rounded-none rounded-2xl">
       {/* Search bar — sits below the device status bar (safe-area), narrows on
@@ -1106,6 +1157,9 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
         onSave={handlePreviewWishlist}
         saving={previewWishing}
         canEdit={canEdit}
+        hasNav={previewHasNav}
+        onPrev={previewGoPrev}
+        onNext={previewGoNext}
         onDismiss={closePlacePreview}
         onOpenFicha={() => {
           const raw = previewPlace?.savedPlaceId ? places.find(p => p.id === previewPlace.savedPlaceId) : undefined
@@ -1332,8 +1386,15 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
                 else if (info.offset.x > 60 && goPrev) goPrev()
               }}
             >
-            {/* Photo header + gallery */}
-            <div className="relative flex-shrink-0">
+            {/* Photo header + gallery — Ronda P (P5): stopPropagation en fase
+                de captura para que tocar/arrastrar la foto o la tira de
+                miniaturas NUNCA llegue al drag="x" del contenedor padre (que
+                cambia de PARADA, no de foto) — el usuario reportaba que
+                deslizar las fotos saltaba a la siguiente parada. */}
+            <div
+              className="relative flex-shrink-0"
+              onPointerDownCapture={e => e.stopPropagation()}
+            >
               {selected.photoUrl ? (
                 <>
                   {/* En la pestaña Fotos la galería es protagonista: alta en vh
@@ -1900,12 +1961,20 @@ function DayRouteLayer({ dayIndex, active, emphasized, places, segmentModes, onD
   )
 }
 
+// Ronda P (P2) — a prueba contra el vídeo real de Wanderlog: trazo continuo
+// grueso del color del día en vez de casing blanco + línea de color encima.
+// Reversible con esta constante — en false vuelve exactamente al estilo
+// anterior (ya probado) si el usuario prefiere ese look.
+const THICK_DAY_ROUTE = true
+
 function RoutePolyline({ path, color, emphasized }: { path: google.maps.LatLngLiteral[]; color: string; emphasized?: boolean }) {
   const map = useMap()
   useEffect(() => {
     if (!map || path.length < 2) return
     const lines: google.maps.Polyline[] = []
-    if (emphasized) {
+    if (emphasized && THICK_DAY_ROUTE) {
+      lines.push(new google.maps.Polyline({ path, geodesic: true, strokeColor: color, strokeOpacity: 0.9, strokeWeight: 6, zIndex: 4, map }))
+    } else if (emphasized) {
       // Casing blanco por debajo + línea de color gruesa encima: la ruta del día
       // enfocado destaca y se lee como un recorrido claro (estilo Wanderlog/Google).
       lines.push(new google.maps.Polyline({ path, geodesic: true, strokeColor: '#ffffff', strokeOpacity: 0.95, strokeWeight: 8, zIndex: 3, map }))

@@ -23,7 +23,12 @@ export async function getPlaceReviews(placeId: string): Promise<PlaceReview[]> {
   if (cached !== undefined) return cached
   if (!(await enforceQuota('maps', 1))) return []
   try {
-    const res = await fetch(`https://places.googleapis.com/v1/places/${encodeURIComponent(placeId)}`, {
+    // Ronda P (P6) — languageCode=es: esta es una llamada REST directa desde
+    // el servidor, no hereda el language="es" que APIProvider fija para el
+    // SDK del cliente (MapPanel) — hay que pedirlo aquí también. El caché
+    // (reviewsMemo) es en memoria, se cae solo con el próximo cold start /
+    // despliegue — sin entradas viejas en inglés que purgar a mano.
+    const res = await fetch(`https://places.googleapis.com/v1/places/${encodeURIComponent(placeId)}?languageCode=es`, {
       headers: { 'X-Goog-Api-Key': MAPS_KEY, 'X-Goog-FieldMask': 'reviews' },
       cache: 'no-store',
     })

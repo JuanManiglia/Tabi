@@ -181,11 +181,33 @@ export function TripDetailView({ trip, itinerary, initialStays, initialWishlist,
   // itinerario llegue al DOM) y se restaura tras volver a mostrarlo. REF, no
   // estado — no debe disparar un re-render propio.
   const scrollYRef = useRef<number | null>(null)
+  // Ronda P (P4) — "de qué parada" está abierta la ficha/previa en el mapa
+  // ahora mismo (con su día), para aterrizar el itinerario en su tarjeta al
+  // volver — MapPanel lo sube vía onActivePlaceChange (mismo patrón que
+  // onPreviewOpenChange). Ref espejo para leerlo desde el updater de
+  // setActiveSection sin que handleSectionChange pierda su identidad estable
+  // (mismo motivo que scrollYRef arriba).
+  const [mapActivePlace, setMapActivePlace] = useState<{ placeId: string; dayId: string } | null>(null)
+  const mapActivePlaceRef = useRef(mapActivePlace)
+  useEffect(() => { mapActivePlaceRef.current = mapActivePlace }, [mapActivePlace])
+  // "Aterrizaje" en la tarjeta — key incremental para que la MISMA parada
+  // pedida dos veces seguidas también dispare (mismo patrón que focusRequest).
+  const landingKeyRef = useRef(0)
+  const [landingRequest, setLandingRequest] = useState<{ placeId: string; key: number } | null>(null)
   const handleSectionChange = useCallback((section: TripSection) => {
     if (section === 'itinerary') setVisitedItinerary(true)
     else if (section === 'map') setVisitedMap(true)
     setActiveSection(prev => {
       if (prev === 'itinerary' && section === 'map') scrollYRef.current = window.scrollY
+      if (prev === 'map' && section === 'itinerary' && mapActivePlaceRef.current) {
+        const info = mapActivePlaceRef.current
+        // El aterrizaje manda sobre la posición de scroll guardada — sin
+        // esto, el efecto de abajo restauraría una posición vieja Y el
+        // aterrizaje scrollearía a la tarjeta a la vez (carrera visual).
+        scrollYRef.current = null
+        setActiveDayId(info.dayId)
+        setLandingRequest({ placeId: info.placeId, key: ++landingKeyRef.current })
+      }
       return section
     })
   }, [])
@@ -518,6 +540,7 @@ export function TripDetailView({ trip, itinerary, initialStays, initialWishlist,
               ownerId={trip.owner_id}
               members={members}
               viewerId={viewerId}
+              onActivePlaceChange={setMapActivePlace}
             />
           </div>
         )}
@@ -558,6 +581,7 @@ export function TripDetailView({ trip, itinerary, initialStays, initialWishlist,
               undoByDay={undoByDay}
               onManualReorder={invalidateUndo}
               canEdit={canEdit}
+              landingRequest={landingRequest}
             />
           </div>
         )}
@@ -831,6 +855,11 @@ interface ItineraryTabProps {
   onManualReorder: (dayIds: string[]) => void
   /** Ronda I — false para un colaborador 'viewer': apaga drag, papeleras y editores en toda la lista. */
   canEdit: boolean
+  /** Ronda P (P4) — aterrizaje al volver de la pestaña Mapa con una parada en
+   *  previa/seleccionada: qué lugar resaltar + scrollIntoView (clave
+   *  incremental para que el efecto reaccione aunque sea el mismo lugar que
+   *  la vez anterior). null cuando no aplica (comportamiento normal). */
+  landingRequest?: { placeId: string; key: number } | null
 }
 
 // Conflictos de horario: paradas que suelen cerrar el día planificado (ámbar) o
@@ -883,12 +912,25 @@ function useClosedPlaces(tripId: string, itinerary: DayWithPlaces[], items: Plac
   return { closedPlaceIds, permanentlyClosedIds, closingByPlaceId }
 }
 
-function ItineraryTab({ trip, itinerary, items, setItems, onExpenseChange, ownerId, members, viewerId, onPlacePatched, accommodations, wishlistPlaces, onWishlistAdd, isLive, focusRequest, onPlaceFocus, flights, placesLimit, onNavigate, activeDayId, onActiveDayChange, segmentModes, onSegmentModeChange, segmentDurations, onDurationsComputed, onOptimizeDay, onUndoOptimize, undoByDay, onManualReorder, canEdit }: ItineraryTabProps) {
+function ItineraryTab({ trip, itinerary, items, setItems, onExpenseChange, ownerId, members, viewerId, onPlacePatched, accommodations, wishlistPlaces, onWishlistAdd, isLive, focusRequest, onPlaceFocus, flights, placesLimit, onNavigate, activeDayId, onActiveDayChange, segmentModes, onSegmentModeChange, segmentDurations, onDurationsComputed, onOptimizeDay, onUndoOptimize, undoByDay, onManualReorder, canEdit, landingRequest }: ItineraryTabProps) {
   const isDesktop = useIsDesktop()
   const [segmentTransit,   setSegmentTransit]   = useState<Record<string, DirectionStep[]>>({})
   // Sincronización mapa → itinerario: al clicar un pin, se resalta su parada
   // en la lista y se hace scroll hasta ella.
   const [mapSelectedId, setMapSelectedId] = useState<string | null>(null)
+  // Ronda P (P4) — aterrizaje al volver de la pestaña Mapa (móvil): reutiliza
+  // el mismo mapSelectedId/scrollIntoView de arriba (highlightedPlaceId ya
+  // llega a ItineraryBoard más abajo), con un apagado automático tipo "flash"
+  // en vez de quedar resaltado indefinidamente como el pin-click de escritorio.
+  useEffect(() => {
+    if (!landingRequest) return
+    setMapSelectedId(landingRequest.placeId)
+    const t = setTimeout(() => {
+      setMapSelectedId(prev => (prev === landingRequest.placeId ? null : prev))
+    }, 1600)
+    return () => clearTimeout(t)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [landingRequest?.key])
   useEffect(() => {
     if (!mapSelectedId) return
     document.getElementById(`place-${mapSelectedId}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
@@ -1071,9 +1113,13 @@ interface MobileMapProps {
   ownerId: string
   members: BudgetMember[]
   viewerId: string | null
+  /** Ronda P (P4) — de qué parada es la ficha/previa abierta en el mapa ahora
+   *  mismo (con su día), para que TripDetailView aterrice el itinerario en
+   *  su tarjeta al volver de la pestaña Mapa. */
+  onActivePlaceChange: (info: { placeId: string; dayId: string } | null) => void
 }
 
-function MobileMapSection({ trip, itinerary, items, wishlistPlaces, onWishlistAdd, onPlaceAdded, onPlacePatched, focusRequest, onPlaceFocus, flights, closedPlaceIds, permanentlyClosedIds, activeDayId, onActiveDayChange, segmentModes, segmentDurations, onDurationsComputed, onOptimizeDay, onUndoOptimize, undoByDay, canEdit, directionsRequest, onOpenDirections, stays, initialWishlist, onAssignedToDay, onCurrencyChange, ownerId, members, viewerId }: MobileMapProps & { focusRequest: { place: Place; key: number } | null; onPlaceFocus: (place: Place) => void }) {
+function MobileMapSection({ trip, itinerary, items, wishlistPlaces, onWishlistAdd, onPlaceAdded, onPlacePatched, focusRequest, onPlaceFocus, flights, closedPlaceIds, permanentlyClosedIds, activeDayId, onActiveDayChange, segmentModes, segmentDurations, onDurationsComputed, onOptimizeDay, onUndoOptimize, undoByDay, canEdit, directionsRequest, onOpenDirections, stays, initialWishlist, onAssignedToDay, onCurrencyChange, ownerId, members, viewerId, onActivePlaceChange }: MobileMapProps & { focusRequest: { place: Place; key: number } | null; onPlaceFocus: (place: Place) => void }) {
   const daysForMap = useMemo(
     () => itinerary.map(d => ({ ...d, places: items[d.id] ?? [] })),
     [itinerary, items],
@@ -1109,6 +1155,7 @@ function MobileMapSection({ trip, itinerary, items, wishlistPlaces, onWishlistAd
         onWishlistAdd={onWishlistAdd}
         onPlacePanelOpenChange={setPlaceCardOpen}
         onPreviewOpenChange={setPreviewOpen}
+        onActivePlaceChange={onActivePlaceChange}
         onSearchOpenChange={setSearchOpen}
         closedPlaceIds={closedPlaceIds}
         permanentlyClosedIds={permanentlyClosedIds}

@@ -1,6 +1,6 @@
 'use client'
 import { motion, AnimatePresence } from 'framer-motion'
-import { Star, Timer, AlertTriangle, Clock, CheckCircle2, Heart, Loader2 } from 'lucide-react'
+import { Star, Timer, AlertTriangle, Clock, CheckCircle2, Heart, Loader2, ChevronLeft, ChevronRight } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { CATEGORY_CONFIG } from '@/components/itinerary/categoryConfig'
 import { type SelectedPlace } from './MapPanel'
@@ -40,11 +40,18 @@ interface Props {
   saving?: boolean
   /** Ronda I — false para un colaborador 'viewer': sin Visitado accionable ni Guardar. */
   canEdit?: boolean
+  /** Ronda P (P3) — true si el día de esta parada tiene más de una parada
+   *  (hay algo por lo que navegar). Sin esto, ni las flechas ni el swipe
+   *  horizontal hacen nada — mismo criterio que hasNav de la ficha rica. */
+  hasNav?: boolean
+  /** undefined en el primer/último lugar del día — sin wrap. */
+  onPrev?: () => void
+  onNext?: () => void
   onOpenFicha: () => void
   onDismiss: () => void
 }
 
-export function PlacePreviewCard({ place, dwellMin, closed, permanentlyClosed, visited, onToggleVisited, wished, onSave, saving, canEdit = true, onOpenFicha, onDismiss }: Props) {
+export function PlacePreviewCard({ place, dwellMin, closed, permanentlyClosed, visited, onToggleVisited, wished, onSave, saving, canEdit = true, hasNav, onPrev, onNext, onOpenFicha, onDismiss }: Props) {
   const cfg = place ? CATEGORY_CONFIG[place.category] : null
   const Icon = cfg?.icon
   // "Guardar" solo tiene sentido para un lugar que TODAVÍA no es parte del
@@ -62,6 +69,18 @@ export function PlacePreviewCard({ place, dwellMin, closed, permanentlyClosed, v
           dragConstraints={{ top: 0, bottom: 0 }}
           dragElastic={0.15}
           onDragEnd={(_, info) => {
+            // Ronda P (P3) — swipe horizontal = parada anterior/siguiente;
+            // gana cuando el movimiento es más horizontal que vertical (evita
+            // que un swipe diagonal dispare las dos cosas a la vez). drag="y"
+            // no impide que `info.offset`/`velocity` reporten el eje X real —
+            // solo limita el desplazamiento VISUAL de la tarjeta a Y.
+            const absX = Math.abs(info.offset.x)
+            const absY = Math.abs(info.offset.y)
+            if (hasNav && absX > 50 && absX > absY) {
+              if (info.offset.x < 0) onNext?.()
+              else onPrev?.()
+              return
+            }
             if (info.offset.y > 40 || info.velocity.y > 300) onDismiss()
           }}
           initial={{ opacity: 0, y: 16 }}
@@ -70,7 +89,34 @@ export function PlacePreviewCard({ place, dwellMin, closed, permanentlyClosed, v
           transition={{ duration: 0.22, ease: [0.23, 1, 0.32, 1] }}
           className="md:hidden absolute inset-x-3 bottom-[244px] z-30 bg-surface rounded-2xl shadow-modal border border-ink/[0.08] p-3 touch-none"
         >
-          <div className="flex items-start gap-3">
+          {/* Flechas de parada anterior/siguiente (Ronda P, P3) — centradas en
+              la altura de la fila foto+contenido (58px), no en toda la
+              tarjeta (la descripción de abajo hace su alto variable). Mismo
+              patrón visual/semántico que la navegación de la ficha rica
+              (disabled+atenuado en los extremos, sin wrap). */}
+          <div className="relative flex items-start gap-3">
+            {hasNav && (
+              <>
+                <button
+                  type="button"
+                  onClick={onPrev}
+                  disabled={!onPrev}
+                  aria-label="Parada anterior"
+                  className="absolute -left-4 top-1/2 -translate-y-1/2 z-10 w-7 h-7 rounded-full bg-surface shadow-card border border-ink/[0.08] flex items-center justify-center text-ink-muted disabled:opacity-30 active:bg-ink/[0.05] transition-colors"
+                >
+                  <ChevronLeft size={15} />
+                </button>
+                <button
+                  type="button"
+                  onClick={onNext}
+                  disabled={!onNext}
+                  aria-label="Siguiente parada"
+                  className="absolute -right-4 top-1/2 -translate-y-1/2 z-10 w-7 h-7 rounded-full bg-surface shadow-card border border-ink/[0.08] flex items-center justify-center text-ink-muted disabled:opacity-30 active:bg-ink/[0.05] transition-colors"
+                >
+                  <ChevronRight size={15} />
+                </button>
+              </>
+            )}
             {/* Foto */}
             <div className="flex-shrink-0 w-[58px] h-[58px] rounded-xl overflow-hidden bg-surface-subtle">
               {place.photoUrl ? (
