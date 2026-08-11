@@ -27,6 +27,9 @@ tags: [tabi, plan, roadmap]
 | Rondas J-K | Shinkansen (sección + **modo de tramo** con velocidad real), día de cambio de hotel, "Ir al hotel", picker con scroll | 2026-08-01 → 08-03 |
 | Ronda L | Invitaciones que abren la APK (**App Links** verificados + assetlinks con huella real), viajes compartidos en "Mis viajes", perfiles visibles entre miembros (migración 035) | 2026-08-05 |
 | Ronda M | **8 mejoras móviles aprobadas una a una con mockup + captura pre-deploy**: Modo Hoy en vivo, marcadores con foto, vista previa de un toque, portada inmersiva, portadas de día, anillo de presupuesto, deseos en mosaico, personas con cara | 2026-08-06 |
+| Ronda N | **Móvil = mapa + sheet estilo Wanderlog** (referencia: vídeo real del fundador): FIX de secciones desmontadas (scroll/estado conservados), sheet a dos alturas, tarjetas grandes con acciones, mini-ficha rica, pestañas del viaje dentro del sheet | 2026-08-10 → 08-11 |
+| Ronda O | **Gastos por persona** (migración 036): paid_by + presupuesto individual por colaborador, desglose "Por persona", selector "Es un gasto de…" con avatares; bug real corregido (los personales ajenos contaban al viewer) | 2026-08-11 |
+| Ronda P | **El mapa de verdad** (comparativa con vídeos reales): ruta gruesa color del día, flechas/swipe entre puntos en la previa, aterrizaje mapa→itinerario en la tarjeta vista, gestos del carrusel aislados, Places en español, previa nunca sobre el sheet | 2026-08-11 |
 
 Método de trabajo que funcionó: **diseño con grill → specs por rondas → agente ejecutor
 supervisado** (commit+deploy+informe por ronda, verificación visual pre-deploy,

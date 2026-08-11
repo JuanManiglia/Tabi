@@ -207,3 +207,39 @@ guarda autor, habría exigido migración; aparcada); colapso sticky de las porta
 día (no existía sticky previo y el bloqueo de orden del scroll no se toca); km reales
 en los chips de día (el motor calcula minutos — mostrar tiempo es más honesto que
 inventar un segundo cálculo).
+
+### D26 · Ronda N: móvil = mapa + sheet, como Wanderlog (2026-08-10 → 08-11)
+**Decisión:** el móvil abandona el modelo de pestañas-que-se-destruyen. Primero el FIX
+(Itinerario y Mapa quedan montados y se alternan por visibilidad, con scroll
+guardado/restaurado); luego el sheet del mapa a dos alturas (medio con chips de día y
+tarjetas / colapsado como barra-resumen del motor) con Optimizar/GPS como pills
+flotantes; tarjetas grandes estilo Wanderlog (foto 72px, acciones Visitado/Nota/Coste,
+conector con distancia y "Ver ruta"); mini-ficha rica (descripción, horario de hoy,
+Visitado accionable); y pestañas Itinerario/Hoy/Deseos/Gastos DENTRO del sheet con el
+mapa siempre detrás. La referencia fue un screen-recording real de Wanderlog Android
+del fundador (frames extraídos con ffmpeg) — no se le pidieron credenciales: capturas
+propias > ingeniería inversa con cuenta ajena.
+**Por qué:** el bug real "vuelvo del mapa y estoy al inicio del día" era desmontaje de
+DOM (`key={activeSection}` + AnimatePresence); y el fundador: "me gusta el estilo de
+Wanderlog y no lo uso porque se queda trabado — por eso estoy creando Tabi".
+**Descartado:** tercer nivel de altura del sheet (86% no aportaba sobre el medio con
+scroll); quitar ya el nav inferior (se decidirá con uso real).
+
+### D27 · Rondas O y P: gastos por persona y el mapa de verdad (2026-08-11)
+**Decisión (O):** cada gasto sabe de quién es (`paid_by`, NULL = dueño) y cada
+colaborador lleva SU presupuesto (`trip_member_budgets`, migración 036). "Mi gasto"
+mide contra tu fila; "Viaje entero" = total + desglose por persona con barras; el
+anillo grupal solo aparece si TODOS definieron presupuesto (sumar a medias mentiría).
+Selector "Es un gasto de…" con avatares en los editores de coste. De paso cayó un bug
+real: todo gasto personal de un colaborador contaba al viewer. Límite documentado: los
+compartidos pesan igual a todos (el esquema guarda cuántos reparten, no quiénes).
+**Decisión (P):** tras comparar dos vídeos reales (Wanderlog vs Tabi, "una puta
+mierda"): ruta gruesa continua del color del día (reversible por constante),
+navegación de puntos con flechas ‹ ›/swipe en la previa, mapa→itinerario aterriza en
+la tarjeta que mirabas (resaltada), carrusel de fotos aislado del gesto de cambiar
+punto, TODO Places en español (language es), y la previa jamás sobre el sheet (era una
+carrera de animación de ~300ms). Los marcadores con foto NO se tocaron (orden
+explícita del fundador).
+**Descartado (P):** círculos numerados estilo Wanderlog en vez de fotos (el fundador
+los quiere con foto); estilo de mapa silenciado sin POIs de Google (propuesto, no
+aprobado — puede volver).
