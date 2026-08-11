@@ -105,6 +105,9 @@ interface Props {
    *  sheet — única fuente en TripDetailView. */
   social?: TripSocial
   onVote?: (placeId: string, value: -1 | 0 | 1) => void
+  /** Ronda R (R2) — hora de cierre por parada, para el TodaySection embebido
+   *  en la pestaña Hoy ("{Lugar} cierra a las {hora}"). */
+  closingByPlaceId?: Record<string, number>
 }
 
 // Exportado: MapPanel usa la misma cifra para dar margen extra al fitBounds
@@ -121,7 +124,7 @@ const TRANSPORT: Record<TransportType, { label: string; icon: React.ElementType;
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 
-export function MobileMapDaySheet({ tripId, days, flights = [], onPlaceFocus, bottomOffset = 80, segmentDurations = {}, segmentModes = {}, tripDayEndMin = 1320, tripDayStartMin = 540, initialActiveId, onActiveChange, onOptimizeDay, onUndoOptimize, undoByDay = {}, canEdit = true, forceCollapsed = false, onOpenDirections, trip, items = {}, stays = [], initialWishlist = [], onAssignedToDay, onCurrencyChange, ownerId, members = [], viewerId = null, social, onVote }: Props) {
+export function MobileMapDaySheet({ tripId, days, flights = [], onPlaceFocus, bottomOffset = 80, segmentDurations = {}, segmentModes = {}, tripDayEndMin = 1320, tripDayStartMin = 540, initialActiveId, onActiveChange, onOptimizeDay, onUndoOptimize, undoByDay = {}, canEdit = true, forceCollapsed = false, onOpenDirections, trip, items = {}, stays = [], initialWishlist = [], onAssignedToDay, onCurrencyChange, ownerId, members = [], viewerId = null, social, onVote, closingByPlaceId }: Props) {
   const [sheetTab, setSheetTab] = useState<SheetTab>('itinerary')
   const firstId = useMemo(() => days.find(d => d.places.length > 0)?.id ?? days[0]?.id ?? '', [days])
   const [activeId, setActiveId] = useState(() =>
@@ -442,6 +445,7 @@ export function MobileMapDaySheet({ tripId, days, flights = [], onPlaceFocus, bo
                   segmentModes={segmentModes}
                   segmentDurations={segmentDurations}
                   onPlaceFocus={onPlaceFocus}
+                  closingByPlaceId={closingByPlaceId}
                 />
               </div>
             )}

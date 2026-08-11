@@ -1,6 +1,6 @@
 'use client'
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { BedDouble, Check, LocateFixed, MapPin, Navigation, PartyPopper } from 'lucide-react'
+import { BedDouble, Bell, BellOff, Check, LocateFixed, MapPin, Navigation, PartyPopper } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { type TripWithStatus } from '@/lib/trips/queries'
@@ -17,6 +17,8 @@ import {
 } from '@/lib/trips/schedule'
 import { useLiveGps } from '@/hooks/useLiveGps'
 import { useLiveFirstLeg } from '@/hooks/useLiveFirstLeg'
+import { useDayAlerts } from '@/hooks/useDayAlerts'
+import { requestNotificationPermission } from '@/lib/capacitor'
 import { getDayForecast, weatherMeta, type DayForecast } from '@/lib/weather/forecast'
 import { track } from '@/lib/analytics'
 import { tapLight, tapSuccess } from '@/lib/haptics'
@@ -49,9 +51,14 @@ interface Props {
   segmentModes: Record<string, TravelMode>
   segmentDurations: Record<string, number | null>
   onPlaceFocus?: (place: Place) => void
+  /** Ronda R (R2) — hora de cierre (min desde medianoche) por parada, misma
+   *  caché compartida (place_hours) que ya usa el aviso ámbar del
+   *  itinerario — para "{Lugar} cierra a las {hora}". Opcional: sin ella
+   *  (llamador que no la calcula), ese aviso simplemente no dispara nunca. */
+  closingByPlaceId?: Record<string, number>
 }
 
-export function TodaySection({ trip, itinerary, items, accommodations, flights, segmentModes, segmentDurations, onPlaceFocus }: Props) {
+export function TodaySection({ trip, itinerary, items, accommodations, flights, segmentModes, segmentDurations, onPlaceFocus, closingByPlaceId = {} }: Props) {
   const todayIso = localTodayIso()
   const dayIndex = itinerary.findIndex(d => d.date === todayIso)
   const todayDay = dayIndex >= 0 ? itinerary[dayIndex] : null
@@ -106,7 +113,15 @@ export function TodaySection({ trip, itinerary, items, accommodations, flights, 
   const toggleLiveGps = async () => {
     if (gps.enabled) { gps.disable(); return }
     const ok = await gps.enable()
-    if (!ok) toast.error('No se pudo acceder a tu ubicación — revisa el permiso de localización')
+    if (!ok) { toast.error('No se pudo acceder a tu ubicación — revisa el permiso de localización'); return }
+    // Ronda R (R2) — primera vez que se activa En vivo en este dispositivo
+    // (sin preferencia de Avisos guardada todavía): informa de que vienen
+    // encendidos por defecto, mockup aprobado.
+    try {
+      if (window.localStorage.getItem(`tabi:alerts:${trip.id}`) === null) {
+        toast('Avisos activados', { description: 'Te avisaremos cuando toque salir o un sitio esté por cerrar.' })
+      }
+    } catch { /* ignore */ }
   }
   const anchorPlace = useMemo(
     () => (todayDay ? firstLiveAnchorPlace(places, nowMin, visited) : null),
@@ -156,6 +171,60 @@ export function TodaySection({ trip, itinerary, items, accommodations, flights, 
   }, [arrivalOf])
 
   const pending = useMemo(() => places.filter(p => !visited.has(p.id)), [places, visited])
+
+  // Ronda R (R2) — Avisos del día: toggle persistido por viaje (mismo patrón
+  // que tabi:visited). Por defecto ON si nunca se ha tocado — el gate real
+  // es `alertsEnabled && gps.enabled` más abajo, así que en la práctica "se
+  // activa al activar En vivo" sin necesitar lógica de default aparte.
+  const alertsStorageKey = `tabi:alerts:${trip.id}`
+  const [alertsEnabled, setAlertsEnabled] = useState(true)
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem(alertsStorageKey)
+      setAlertsEnabled(saved === null ? true : saved === '1')
+    } catch { /* ignore */ }
+  }, [alertsStorageKey])
+  const toggleAlerts = async () => {
+    const next = !alertsEnabled
+    if (next) {
+      const granted = await requestNotificationPermission()
+      if (!granted) { toast.error('Activa las notificaciones en Ajustes del sistema para recibir avisos'); return }
+    }
+    setAlertsEnabled(next)
+    try { window.localStorage.setItem(alertsStorageKey, next ? '1' : '0') } catch { /* ignore */ }
+  }
+
+  // Trayecto HACIA cada parada pendiente para los avisos — mismo criterio
+  // que nextLegMin/nextLegMode de más abajo, generalizado a cualquier
+  // parada de la lista (no solo "la siguiente").
+  const travelMinTo = useCallback((placeId: string): number | undefined => {
+    if (anchorPlace?.id === placeId) return firstLeg.min ?? undefined
+    const idx = places.findIndex(p => p.id === placeId)
+    if (idx <= 0) return undefined
+    return effectiveSegmentDurations[`${places[idx - 1].id}-${placeId}`] ?? undefined
+  }, [anchorPlace, firstLeg.min, places, effectiveSegmentDurations])
+  const travelModeTo = useCallback((placeId: string): TravelMode => {
+    if (anchorPlace?.id === placeId) return anchorMode
+    const idx = places.findIndex(p => p.id === placeId)
+    if (idx <= 0) return 'WALKING'
+    return segmentModes[`${places[idx - 1].id}-${placeId}`] ?? 'WALKING'
+  }, [anchorPlace, anchorMode, places, segmentModes])
+
+  useDayAlerts({
+    tripId: trip.id,
+    todayIso,
+    pendingPlaces: pending,
+    nowMin,
+    arrivalOf: useCallback((id: string) => {
+      const p = pending.find(pp => pp.id === id)
+      return p ? arrivalOf(p) : null
+    }, [pending, arrivalOf]),
+    travelMinTo,
+    travelModeTo,
+    closingByPlaceId,
+    enabled: gps.enabled && alertsEnabled,
+  })
+
   const currentIdx = useMemo(
     () => pending.findIndex(p => {
       const arr = arrivalOf(p)
@@ -245,27 +314,47 @@ export function TodaySection({ trip, itinerary, items, accommodations, flights, 
                 {dateLabel}
                 <span className="font-sans text-sm font-semibold text-ink-muted normal-case"> · Día {todayDay.day_number}</span>
               </p>
-              {gps.enabled ? (
-                <button
-                  type="button"
-                  onClick={toggleLiveGps}
-                  className="flex-shrink-0 inline-flex items-center gap-1.5 text-[10.5px] font-semibold text-emerald-600 dark:text-emerald-400"
-                  title="GPS en vivo activado — toca para apagar"
-                >
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                  En vivo
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={toggleLiveGps}
-                  className="flex-shrink-0 inline-flex items-center gap-1 text-[10.5px] font-medium text-ink-faint hover:text-ink-muted transition-colors"
-                  title="Activar GPS en vivo: ancla la hora a tu posición real"
-                >
-                  <LocateFixed size={11} />
-                  Activar ubicación
-                </button>
-              )}
+              <div className="flex-shrink-0 flex items-center gap-2.5">
+                {gps.enabled ? (
+                  <button
+                    type="button"
+                    onClick={toggleLiveGps}
+                    className="inline-flex items-center gap-1.5 text-[10.5px] font-semibold text-emerald-600 dark:text-emerald-400"
+                    title="GPS en vivo activado — toca para apagar"
+                  >
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                    En vivo
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={toggleLiveGps}
+                    className="inline-flex items-center gap-1 text-[10.5px] font-medium text-ink-faint hover:text-ink-muted transition-colors"
+                    title="Activar GPS en vivo: ancla la hora a tu posición real"
+                  >
+                    <LocateFixed size={11} />
+                    Activar ubicación
+                  </button>
+                )}
+                {/* Ronda R (R2) — "Avisos": junto a En vivo, solo tiene
+                    sentido con GPS activado (los avisos exigen los dos a la
+                    vez). Notificaciones "Toca salir hacia X" / "X cierra a
+                    las Y" — locales, sin servidor. */}
+                {gps.enabled && (
+                  <button
+                    type="button"
+                    onClick={toggleAlerts}
+                    className={cn(
+                      'inline-flex items-center gap-1 text-[10.5px] font-medium transition-colors',
+                      alertsEnabled ? 'text-brand-500 font-semibold' : 'text-ink-faint hover:text-ink-muted',
+                    )}
+                    title={alertsEnabled ? 'Avisos activados — toca para apagar' : 'Avisar cuando toque salir o un sitio esté por cerrar'}
+                  >
+                    {alertsEnabled ? <Bell size={11} /> : <BellOff size={11} />}
+                    Avisos
+                  </button>
+                )}
+              </div>
             </div>
             {todayDay.title && <p className="text-sm text-ink-muted italic mt-0.5">{todayDay.title}</p>}
           </div>

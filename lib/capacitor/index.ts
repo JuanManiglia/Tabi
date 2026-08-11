@@ -254,8 +254,30 @@ export async function shareNative(text: string, url?: string): Promise<boolean> 
 }
 
 /**
+ * Ronda R (R2) — comprueba/pide el permiso de notificaciones DE FRENTE (no
+ * esperando al primer aviso, que es lo que hace notifyNative por dentro) —
+ * para el toggle "Avisos": si el usuario lo enciende y el permiso queda
+ * denegado, el toggle debe volver a off con un aviso claro, no quedarse
+ * encendido en falso esperando un aviso que nunca llegará. true en web
+ * (sin concepto de permiso de Capacitor — ahí los avisos degradan a toast).
+ */
+export async function requestNotificationPermission(): Promise<boolean> {
+  if (!isNativeApp()) return true
+  try {
+    const { LocalNotifications } = await import('@capacitor/local-notifications')
+    const perm = await LocalNotifications.checkPermissions()
+    if (perm.display === 'granted') return true
+    const ask = await LocalNotifications.requestPermissions()
+    return ask.display === 'granted'
+  } catch {
+    return false
+  }
+}
+
+/**
  * Local notification — appears on lock screen, no server required.
- * Use for turn-by-turn alerts when navigating an itinerary.
+ * Use for turn-by-turn alerts when navigating an itinerario, o avisos del
+ * día (Ronda R, R2).
  */
 export async function notifyNative(opts: { id?: number; title: string; body: string }): Promise<void> {
   if (!isNativeApp()) return

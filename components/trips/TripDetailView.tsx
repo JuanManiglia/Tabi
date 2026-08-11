@@ -578,7 +578,9 @@ export function TripDetailView({ trip, itinerary, initialStays, initialWishlist,
   }, [])
 
   // Cerrado (ese día / permanente) para el mapa móvil (el itinerario lo calcula aparte).
-  const { closedPlaceIds: mobileClosedIds, permanentlyClosedIds: mobilePermClosedIds } = useClosedPlaces(trip.id, itinerary, items)
+  // closingByPlaceId (Ronda R, R2) — misma caché compartida (place_hours),
+  // hilo hasta TodaySection (mobile y desktop) para "{Lugar} cierra a las {hora}".
+  const { closedPlaceIds: mobileClosedIds, permanentlyClosedIds: mobilePermClosedIds, closingByPlaceId: mobileClosingByPlaceId } = useClosedPlaces(trip.id, itinerary, items)
 
   return (
     <CurrencyContext.Provider value={tripCurrency}>
@@ -634,6 +636,7 @@ export function TripDetailView({ trip, itinerary, initialStays, initialWishlist,
               social={social}
               onVote={handleVote}
               online={online}
+              closingByPlaceId={mobileClosingByPlaceId}
             />
           </div>
         )}
@@ -735,6 +738,7 @@ export function TripDetailView({ trip, itinerary, initialStays, initialWishlist,
                 segmentModes={segmentModes}
                 segmentDurations={segmentDurations}
                 onPlaceFocus={handlePlaceFocus}
+                closingByPlaceId={mobileClosingByPlaceId}
               />
             )}
             {activeSection === 'stays' && (
@@ -1237,9 +1241,12 @@ interface MobileMapProps {
   /** Ronda R (R1b) — señal doble online/offline, única fuente en
    *  TripDetailView. Apaga el mapa móvil (y su sheet) con un estado gris. */
   online: boolean
+  /** Ronda R (R2) — hora de cierre por parada, para el TodaySection embebido
+   *  en la pestaña Hoy del sheet ("{Lugar} cierra a las {hora}"). */
+  closingByPlaceId: Record<string, number>
 }
 
-function MobileMapSection({ trip, itinerary, items, wishlistPlaces, onWishlistAdd, onPlaceAdded, onPlacePatched, focusRequest, onPlaceFocus, flights, closedPlaceIds, permanentlyClosedIds, activeDayId, onActiveDayChange, segmentModes, segmentDurations, onDurationsComputed, onOptimizeDay, onUndoOptimize, undoByDay, canEdit, directionsRequest, onOpenDirections, stays, initialWishlist, onAssignedToDay, onCurrencyChange, ownerId, members, viewerId, onActivePlaceChange, social, onVote, online }: MobileMapProps & { focusRequest: { place: Place; key: number } | null; onPlaceFocus: (place: Place) => void }) {
+function MobileMapSection({ trip, itinerary, items, wishlistPlaces, onWishlistAdd, onPlaceAdded, onPlacePatched, focusRequest, onPlaceFocus, flights, closedPlaceIds, permanentlyClosedIds, activeDayId, onActiveDayChange, segmentModes, segmentDurations, onDurationsComputed, onOptimizeDay, onUndoOptimize, undoByDay, canEdit, directionsRequest, onOpenDirections, stays, initialWishlist, onAssignedToDay, onCurrencyChange, ownerId, members, viewerId, onActivePlaceChange, social, onVote, online, closingByPlaceId }: MobileMapProps & { focusRequest: { place: Place; key: number } | null; onPlaceFocus: (place: Place) => void }) {
   const daysForMap = useMemo(
     () => itinerary.map(d => ({ ...d, places: items[d.id] ?? [] })),
     [itinerary, items],
@@ -1322,6 +1329,7 @@ function MobileMapSection({ trip, itinerary, items, wishlistPlaces, onWishlistAd
           viewerId={viewerId}
           social={social}
           onVote={onVote}
+          closingByPlaceId={closingByPlaceId}
         />
       )}
     </div>
