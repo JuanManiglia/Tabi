@@ -243,3 +243,27 @@ explícita del fundador).
 **Descartado (P):** círculos numerados estilo Wanderlog en vez de fotos (el fundador
 los quiere con foto); estilo de mapa silenciado sin POIs de Google (propuesto, no
 aprobado — puede volver).
+
+### D28 · Ronda Q: investigación profunda de Wanderlog → 8 mejoras (2026-08-11)
+**Decisión:** análisis legítimo de Wanderlog — patrones y números, jamás su código
+(propietario): 27 frames de dos vídeos reales del fundador + medidas del DOM público
+con headless (tipografía Source Sans 16-18px poco bold, primario #F75940 casi idéntico
+a nuestro coral, pills r20-24). El hallazgo clave: **no era el diseño, era la escala**
+— su texto es grande y calmado, el nuestro estaba comprimido y todo en bold. Las 8
+aprobadas: escala móvil (nombres 17px, secundarios 13.5/lh1.5, acciones 13/600, bold
+solo nombres e importes, pills glass 80%), carrusel con asomo en la mini-ficha,
+lightbox de fotos, fila "Abrir en" (Maps/Tripadvisor/Google, deep links gratis),
+frase social "La gente suele pasar ~X aquí" (solo con dato real IA/manual, nunca el
+default de categoría), reacciones 👍👎 visibles (los votos binarios de la 028 tal
+cual — sin inventar un ❤️ que el esquema no modela), resumen IA de reseñas "Aspectos
+destacados" en español (Haiku, caché compartida `place_review_summaries` migración
+037, patrón D22, TTL 90 días), y "Preguntar a la IA" promocionado a botón con
+contexto de día (el panel place-guide existente — no hay chat libre y no se
+construyó).
+**Por qué:** el fundador pidió "investiga más para no hacer este pequeño cambio nada
+más" tras la propuesta inicial de solo-tipografía; y antes había preguntado por
+"extraer el front" de Wanderlog — la respuesta fija: copiar patrones es legítimo,
+copiar código no (y además es inútil: bundle minificado de otro stack).
+**Descartado:** pestaña "Reservar" con opciones de reserva (afiliados — futuro con
+tracción); "Mencionado en artículos" (requiere índice editorial propio); chat IA libre
+(feature grande aparte, no pedida).

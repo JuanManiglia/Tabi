@@ -30,6 +30,7 @@ tags: [tabi, plan, roadmap]
 | Ronda N | **Móvil = mapa + sheet estilo Wanderlog** (referencia: vídeo real del fundador): FIX de secciones desmontadas (scroll/estado conservados), sheet a dos alturas, tarjetas grandes con acciones, mini-ficha rica, pestañas del viaje dentro del sheet | 2026-08-10 → 08-11 |
 | Ronda O | **Gastos por persona** (migración 036): paid_by + presupuesto individual por colaborador, desglose "Por persona", selector "Es un gasto de…" con avatares; bug real corregido (los personales ajenos contaban al viewer) | 2026-08-11 |
 | Ronda P | **El mapa de verdad** (comparativa con vídeos reales): ruta gruesa color del día, flechas/swipe entre puntos en la previa, aterrizaje mapa→itinerario en la tarjeta vista, gestos del carrusel aislados, Places en español, previa nunca sobre el sheet | 2026-08-11 |
+| Ronda Q | **Investigación profunda de Wanderlog** (27 frames + DOM medido) → escala tipográfica móvil, asomo en la previa, lightbox, "Abrir en", frase social de estancia, reacciones 👍👎, resumen IA de reseñas (migración 037, caché compartida), "Preguntar a la IA" con contexto | 2026-08-11 |
 
 Método de trabajo que funcionó: **diseño con grill → specs por rondas → agente ejecutor
 supervisado** (commit+deploy+informe por ronda, verificación visual pre-deploy,
