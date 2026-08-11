@@ -36,6 +36,10 @@ import { CurrencyContext } from '@/lib/context/CurrencyContext'
 import { CollaboratorsSection } from './CollaboratorsSection'
 import { type BudgetMember } from '@/lib/trips/budget'
 import { cn } from '@/lib/utils'
+import { useOnlineStatus } from '@/lib/offline/useOnlineStatus'
+import { saveTripSnapshot, getTripSnapshot } from '@/lib/offline/tripSnapshot'
+import { OfflineBanner } from './OfflineBanner'
+import { OfflineDisabledPanel } from './OfflineDisabledPanel'
 
 interface Props {
   trip: TripWithStatus
@@ -154,6 +158,9 @@ function useDayOptimizer(tripId: string, items: PlaceMap, setItems: React.Dispat
 }
 
 export function TripDetailView({ trip, itinerary, initialStays, initialWishlist, initialFlights, initialDiary, initialCollaborators, ownerProfile, placesLimit, myRole, viewerId }: Props) {
+  // Ronda R (R1b) — señal doble online/offline (ver useOnlineStatus), única
+  // fuente para el banner ámbar y la degradación del mapa/rutas/IA/búsqueda.
+  const online = useOnlineStatus()
   // Ronda I — un colaborador 'viewer' ve todo pero no muta el plan: nada de
   // drag, papeleras, editores, altas ni IA de escritura. SÍ conserva: añadir a
   // la lista de deseos (petición explícita) y votar/comentar (opinión, ya
@@ -331,6 +338,43 @@ export function TripDetailView({ trip, itinerary, initialStays, initialWishlist,
   // estado, las secciones lo reciben junto con su setter.
   const [stays, setStays]                 = useState<Accommodation[]>(initialStays)
   const [flights, setFlights]             = useState<Flight[]>(initialFlights)
+  // Ronda R (R1b) — "refresco silencioso en cada apertura online": guarda una
+  // foto del viaje TAL COMO SE VE AHORA (items live, no la prop congelada del
+  // primer render — mismo motivo que daysForMap más abajo) cada vez que algo
+  // relevante cambia mientras hay red. Best-effort (saveTripSnapshot nunca
+  // lanza) — un fallo de IndexedDB no debe afectar al camino online normal.
+  useEffect(() => {
+    if (!online) return
+    const liveDays: DayWithPlaces[] = itinerary.map(d => ({ ...d, places: items[d.id] ?? [] }))
+    saveTripSnapshot({
+      tripId: trip.id,
+      trip, itinerary: liveDays, stays, flights,
+      collaborators: initialCollaborators,
+      ownerProfile, viewerId, myRole, placesLimit,
+    })
+  }, [online, trip, itinerary, items, stays, flights, initialCollaborators, ownerProfile, viewerId, myRole, placesLimit])
+  // Ronda R (R1b) — al detectar offline, sustituye lo que se esté mostrando
+  // (props frescas SI hubo suerte, o HTML congelado servido por el service
+  // worker desde una visita anterior a ESTA URL exacta) por la snapshot más
+  // reciente de IndexedDB — puede ser más nueva que el HTML cacheado, porque
+  // la snapshot se actualiza en CUALQUIER visita online al viaje, no solo al
+  // navegar de cero a esta página. Solo toca items/stays/flights (ya son
+  // estado local mutable, ver arriba) — trip/itinerary en sí no se
+  // sustituyen: reescribir su flujo de props habría significado tocar medio
+  // archivo para un dato (título, fechas) que casi nunca cambia. Sin
+  // snapshot para este viaje, no hace nada — lo que ya esté en pantalla
+  // (SW-cache o el vacío) se queda tal cual.
+  useEffect(() => {
+    if (online) return
+    let cancelled = false
+    getTripSnapshot(trip.id).then(snap => {
+      if (cancelled || !snap) return
+      setItems(buildMap(snap.itinerary))
+      setStays(snap.stays)
+      setFlights(snap.flights)
+    })
+    return () => { cancelled = true }
+  }, [online, trip.id])
   // Tú + colaboradores aceptados — mismo criterio que getTripLedger (023) para
   // "quién cuenta como persona del viaje". Prefill del reparto de gasto en
   // hospedaje/transporte/reservas (Ronda G): "Sois N en este viaje".
@@ -543,6 +587,7 @@ export function TripDetailView({ trip, itinerary, initialStays, initialWishlist,
       {/* Content — offset by sidebar on desktop */}
       <div className="md:pl-[240px] min-h-screen bg-surface-muted">
         <TripDetailHeader trip={trip} canEdit={canEdit} />
+        {!online && <OfflineBanner />}
 
         {/* Mobile full-screen map — bypasses the padded content wrapper. Se
             monta UNA VEZ (al visitar la pestaña por primera vez) y queda viva
@@ -587,6 +632,7 @@ export function TripDetailView({ trip, itinerary, initialStays, initialWishlist,
               onActivePlaceChange={setMapActivePlace}
               social={social}
               onVote={handleVote}
+              online={online}
             />
           </div>
         )}
@@ -630,6 +676,7 @@ export function TripDetailView({ trip, itinerary, initialStays, initialWishlist,
               landingRequest={landingRequest}
               social={social}
               onVote={handleVote}
+              online={online}
             />
           </div>
         )}
@@ -912,6 +959,10 @@ interface ItineraryTabProps {
    *  TripDetailView, compartida con MobileMapSection. */
   social: TripSocial
   onVote: (placeId: string, value: -1 | 0 | 1) => void
+  /** Ronda R (R1b) — señal doble online/offline (useOnlineStatus), única
+   *  fuente en TripDetailView. Apaga el mapa (necesita red de verdad) con un
+   *  estado gris en vez de dejarlo intentar cargar Google Maps sin red. */
+  online: boolean
 }
 
 // Conflictos de horario: paradas que suelen cerrar el día planificado (ámbar) o
@@ -964,7 +1015,7 @@ function useClosedPlaces(tripId: string, itinerary: DayWithPlaces[], items: Plac
   return { closedPlaceIds, permanentlyClosedIds, closingByPlaceId }
 }
 
-function ItineraryTab({ trip, itinerary, items, setItems, onExpenseChange, ownerId, members, viewerId, onPlacePatched, accommodations, wishlistPlaces, onWishlistAdd, isLive, focusRequest, onPlaceFocus, flights, placesLimit, onNavigate, activeDayId, onActiveDayChange, segmentModes, onSegmentModeChange, segmentDurations, onDurationsComputed, onOptimizeDay, onUndoOptimize, undoByDay, onManualReorder, canEdit, landingRequest, social, onVote }: ItineraryTabProps) {
+function ItineraryTab({ trip, itinerary, items, setItems, onExpenseChange, ownerId, members, viewerId, onPlacePatched, accommodations, wishlistPlaces, onWishlistAdd, isLive, focusRequest, onPlaceFocus, flights, placesLimit, onNavigate, activeDayId, onActiveDayChange, segmentModes, onSegmentModeChange, segmentDurations, onDurationsComputed, onOptimizeDay, onUndoOptimize, undoByDay, onManualReorder, canEdit, landingRequest, social, onVote, online }: ItineraryTabProps) {
   const isDesktop = useIsDesktop()
   const [segmentTransit,   setSegmentTransit]   = useState<Record<string, DirectionStep[]>>({})
   // Sincronización mapa → itinerario: al clicar un pin, se resalta su parada
@@ -1089,27 +1140,31 @@ function ItineraryTab({ trip, itinerary, items, setItems, onExpenseChange, owner
       {isDesktop && (
         // -mr-6 rompe el padding del contenedor para que el mapa vaya a sangre
         // hasta el borde derecho (estilo Wanderlog), no como tarjeta flotante.
-        <div className="hidden md:block flex-1 min-w-0 sticky top-0 h-screen -mt-[var(--hero-h,0px)] -mr-6">
-          <MapPanel
-            tripId={trip.id}
-            days={daysForMap}
-            places={allPlaces}
-            defaultCenter={defaultCenter}
-            onPlaceAdded={handlePlaceAdded}
-            focusRequest={focusRequest}
-            segmentModes={segmentModes}
-            onDurationsComputed={onDurationsComputed}
-            onTransitStepsComputed={handleTransitStepsComputed}
-            wishlistPlaces={wishlistPlaces}
-            onWishlistAdd={onWishlistAdd}
-            onItinerarySelect={setMapSelectedId}
-            closedPlaceIds={closedPlaceIds}
-            permanentlyClosedIds={permanentlyClosedIds}
-            onPlacePatched={onPlacePatched}
-            canEdit={canEdit}
-            social={social}
-            onVote={onVote}
-          />
+        <div className="hidden md:flex flex-1 min-w-0 sticky top-0 h-screen -mt-[var(--hero-h,0px)] -mr-6 items-center justify-center p-6">
+          {online ? (
+            <MapPanel
+              tripId={trip.id}
+              days={daysForMap}
+              places={allPlaces}
+              defaultCenter={defaultCenter}
+              onPlaceAdded={handlePlaceAdded}
+              focusRequest={focusRequest}
+              segmentModes={segmentModes}
+              onDurationsComputed={onDurationsComputed}
+              onTransitStepsComputed={handleTransitStepsComputed}
+              wishlistPlaces={wishlistPlaces}
+              onWishlistAdd={onWishlistAdd}
+              onItinerarySelect={setMapSelectedId}
+              closedPlaceIds={closedPlaceIds}
+              permanentlyClosedIds={permanentlyClosedIds}
+              onPlacePatched={onPlacePatched}
+              canEdit={canEdit}
+              social={social}
+              onVote={onVote}
+            />
+          ) : (
+            <OfflineDisabledPanel label="El mapa vuelve al recuperar conexión" className="w-full h-full" />
+          )}
         </div>
       )}
     </div>
@@ -1175,9 +1230,12 @@ interface MobileMapProps {
    *  TripDetailView, compartida con ItineraryTab. */
   social: TripSocial
   onVote: (placeId: string, value: -1 | 0 | 1) => void
+  /** Ronda R (R1b) — señal doble online/offline, única fuente en
+   *  TripDetailView. Apaga el mapa móvil (y su sheet) con un estado gris. */
+  online: boolean
 }
 
-function MobileMapSection({ trip, itinerary, items, wishlistPlaces, onWishlistAdd, onPlaceAdded, onPlacePatched, focusRequest, onPlaceFocus, flights, closedPlaceIds, permanentlyClosedIds, activeDayId, onActiveDayChange, segmentModes, segmentDurations, onDurationsComputed, onOptimizeDay, onUndoOptimize, undoByDay, canEdit, directionsRequest, onOpenDirections, stays, initialWishlist, onAssignedToDay, onCurrencyChange, ownerId, members, viewerId, onActivePlaceChange, social, onVote }: MobileMapProps & { focusRequest: { place: Place; key: number } | null; onPlaceFocus: (place: Place) => void }) {
+function MobileMapSection({ trip, itinerary, items, wishlistPlaces, onWishlistAdd, onPlaceAdded, onPlacePatched, focusRequest, onPlaceFocus, flights, closedPlaceIds, permanentlyClosedIds, activeDayId, onActiveDayChange, segmentModes, segmentDurations, onDurationsComputed, onOptimizeDay, onUndoOptimize, undoByDay, canEdit, directionsRequest, onOpenDirections, stays, initialWishlist, onAssignedToDay, onCurrencyChange, ownerId, members, viewerId, onActivePlaceChange, social, onVote, online }: MobileMapProps & { focusRequest: { place: Place; key: number } | null; onPlaceFocus: (place: Place) => void }) {
   const daysForMap = useMemo(
     () => itinerary.map(d => ({ ...d, places: items[d.id] ?? [] })),
     [itinerary, items],
@@ -1200,29 +1258,37 @@ function MobileMapSection({ trip, itinerary, items, wishlistPlaces, onWishlistAd
 
   return (
     <div className="md:hidden fixed inset-0 z-10 top-0">
-      <MapPanel
-        tripId={trip.id}
-        days={daysForMap}
-        places={allPlaces}
-        defaultCenter={defaultCenter}
-        onPlaceAdded={onPlaceAdded}
-        focusRequest={focusRequest}
-        segmentModes={segmentModes}
-        onDurationsComputed={onDurationsComputed}
-        wishlistPlaces={wishlistPlaces}
-        onWishlistAdd={onWishlistAdd}
-        onPlacePanelOpenChange={setPlaceCardOpen}
-        onPreviewOpenChange={setPreviewOpen}
-        onActivePlaceChange={onActivePlaceChange}
-        onSearchOpenChange={setSearchOpen}
-        closedPlaceIds={closedPlaceIds}
-        permanentlyClosedIds={permanentlyClosedIds}
-        onPlacePatched={onPlacePatched}
-        canEdit={canEdit}
-        directionsRequest={directionsRequest}
-        social={social}
-        onVote={onVote}
-      />
+      {online ? (
+        <MapPanel
+          tripId={trip.id}
+          days={daysForMap}
+          places={allPlaces}
+          defaultCenter={defaultCenter}
+          onPlaceAdded={onPlaceAdded}
+          focusRequest={focusRequest}
+          segmentModes={segmentModes}
+          onDurationsComputed={onDurationsComputed}
+          wishlistPlaces={wishlistPlaces}
+          onWishlistAdd={onWishlistAdd}
+          onPlacePanelOpenChange={setPlaceCardOpen}
+          onPreviewOpenChange={setPreviewOpen}
+          onActivePlaceChange={onActivePlaceChange}
+          onSearchOpenChange={setSearchOpen}
+          closedPlaceIds={closedPlaceIds}
+          permanentlyClosedIds={permanentlyClosedIds}
+          onPlacePatched={onPlacePatched}
+          canEdit={canEdit}
+          directionsRequest={directionsRequest}
+          social={social}
+          onVote={onVote}
+        />
+      ) : (
+        // El mapa se apaga, pero el sheet de abajo sigue vivo — su pestaña
+        // Itinerario lee de `items`/`days`, ya en memoria, sin red.
+        <div className="absolute inset-0 flex items-center justify-center p-6 pb-[50vh]">
+          <OfflineDisabledPanel label="El mapa vuelve al recuperar conexión" className="w-full" />
+        </div>
+      )}
       {!placeCardOpen && !searchOpen && (
         <MobileMapDaySheet
           tripId={trip.id}

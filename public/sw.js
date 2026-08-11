@@ -14,7 +14,9 @@
 //      exactamente lo que necesita la APK (server.url → /launch).
 //   2. /api/, dominios de Supabase y /auth/ NUNCA se cachean — siempre red
 //      directa. Los datos del viaje para lectura offline los resuelve la
-//      snapshot de IndexedDB (R1b), no este service worker.
+//      snapshot de IndexedDB (R1b), no este service worker. Única excepción:
+//      /api/place-photo con miniatura pequeña — es un proxy de IMAGEN público
+//      e inmutable, no datos de sesión (ver el fetch handler más abajo).
 //
 // SW_VERSION: bump A MANO cuando cambie la lógica de este archivo. Sin build
 // step, Next no puede inyectar aquí el commit SHA — un string desactualizado
@@ -22,11 +24,13 @@
 // versión nueva (el navegador re-descarga y compara sw.js byte a byte en
 // cada visita; si cambia, activa la nueva versión igual, esto solo afecta al
 // naming de las cachés para el barrido de `activate`).
-const SW_VERSION = 'r1a-1'
+const SW_VERSION = 'r1b-1'
 const SHELL_CACHE   = `tabi-shell-${SW_VERSION}`
 const STATIC_CACHE  = `tabi-static-${SW_VERSION}`
 const RUNTIME_CACHE = `tabi-runtime-${SW_VERSION}`
-const KNOWN_CACHES = [SHELL_CACHE, STATIC_CACHE, RUNTIME_CACHE]
+// Ronda R (R1b) — miniaturas de foto de tarjeta, LRU de 50 (ver fetch handler).
+const PHOTO_CACHE = `tabi-photos-${SW_VERSION}`
+const KNOWN_CACHES = [SHELL_CACHE, STATIC_CACHE, RUNTIME_CACHE, PHOTO_CACHE]
 
 // Únicos archivos que sí es seguro precachear a ciegas: URLs ESTABLES sin
 // hash de contenido, así que no se quedan huérfanas en el próximo deploy.
@@ -57,11 +61,18 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     (async () => {
+      // Lista blanca, no lista negra: cualquier caché que NO sea una de las
+      // 3 actuales se borra, sea de una versión vieja de este mismo SW o del
+      // next-pwa/workbox que reemplazó (Ronda R, adición de team-lead tras
+      // ver el hallazgo del CacheFirst de 24h sobre Supabase) — sus nombres
+      // eran "start-url", "supabase-api-cache" y el precache de workbox
+      // (algo como "workbox-precache-v2-<origin>/"). Filtrar solo por
+      // prefijo "tabi-" dejaba esas cachés huérfanas para siempre en
+      // cualquier móvil que ya tuviera el SW viejo registrado — nunca se
+      // habrían borrado solas.
       const names = await caches.keys()
       await Promise.all(
-        names
-          .filter((n) => n.startsWith('tabi-') && !KNOWN_CACHES.includes(n))
-          .map((n) => caches.delete(n))
+        names.filter((n) => !KNOWN_CACHES.includes(n)).map((n) => caches.delete(n))
       )
       await self.clients.claim()
     })()
@@ -71,9 +82,26 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   const { request } = event
   if (request.method !== 'GET') return
-  if (isNeverCache(request.url)) return // red directa siempre, sin excepción
 
   const url = new URL(request.url)
+
+  // Ronda R (R1b) — miniaturas de tarjeta ("Fotos: miniaturas... vía el SW,
+  // runtime cache limitado ~50 LRU; las grandes no"): /api/place-photo es un
+  // proxy de imagen público e inmutable por name+width (la propia ruta ya
+  // manda Cache-Control: immutable, ver app/api/place-photo/route.ts) — nada
+  // de datos de sesión, así que se excluye del bloqueo genérico de /api/ de
+  // abajo. Solo width pequeño (miniatura de tarjeta, w<=400 — ver los
+  // photoProxyUrl(..., 320/400) de app/actions/ai.ts); las fotos grandes
+  // (hero, galería) se dejan pasar sin tocar, dependen del caché HTTP normal.
+  if (url.pathname === '/api/place-photo') {
+    const w = parseInt(url.searchParams.get('w') ?? '400', 10)
+    if (Number.isFinite(w) && w <= 400) {
+      event.respondWith(cacheFirst(request, PHOTO_CACHE, 50))
+    }
+    return
+  }
+
+  if (isNeverCache(request.url)) return // red directa siempre, sin excepción
   if (url.origin !== self.location.origin) return // recursos de terceros: sin tocar
 
   // Navegaciones de PÁGINA COMPLETA (mode: 'navigate') — network-first con
