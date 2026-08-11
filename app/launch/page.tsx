@@ -21,6 +21,19 @@ export default function LaunchPage() {
     try { sessionStorage.setItem('tabi-intro-shown', '1') } catch { /* modo privado */ }
     // Entramos a la app. El middleware manda a /login si no hay sesión.
     router.replace('/trips')
+    // Ronda R (R1a) — red de seguridad offline: router.replace() es un
+    // soft-nav (fetch RSC interno de Next) que el service worker NO
+    // intercepta a propósito (mismo pathname que una navegación completa,
+    // pero payload distinto — cachearlo mal rompería la hidratación, ver
+    // public/sw.js). Sin red, ese fetch simplemente falla y nos quedaríamos
+    // congelados aquí — el mismo bug de splash que motivó esta pantalla,
+    // solo que un paso más adelante. Si en 2.5s seguimos en /launch, forzamos
+    // una navegación COMPLETA (window.location), que el service worker SÍ
+    // sirve desde caché con network-first + fallback.
+    const t = setTimeout(() => {
+      if (window.location.pathname === '/launch') window.location.replace('/trips')
+    }, 2500)
+    return () => clearTimeout(t)
   }, [router])
 
   return (

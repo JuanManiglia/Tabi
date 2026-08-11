@@ -1,18 +1,13 @@
-const withPWA = require('next-pwa')({
-  dest: 'public',
-  disable: process.env.NODE_ENV === 'development',
-  runtimeCaching: [
-    {
-      urlPattern: /^https:\/\/.*\.supabase\.co\/rest\/.*/,
-      handler: 'CacheFirst',
-      options: {
-        cacheName: 'supabase-api-cache',
-        expiration: { maxAgeSeconds: 60 * 60 * 24 },
-      },
-    },
-  ],
-})
-
+// Ronda R (R1a) — next-pwa DESENCHUFADO. Generaba public/sw.js con workbox en
+// cada `next build` (incluida la build de producción en Vercel, donde
+// `disable` es false) — así que si lo dejábamos wrapeando nextConfig,
+// pisaría el service worker artesanal en el próximo deploy. Motivo de fondo
+// para quitarlo del todo: su runtimeCaching hacía CacheFirst sobre TODA la
+// REST de Supabase (datos de sesión/viaje cacheados a ciegas 24h) — justo lo
+// que R1a evita a mano. La dependencia sigue en package.json sin usarse (npm
+// local roto, no se toca el lockfile); si algún día se arregla npm, se puede
+// desinstalar limpio.
+//
 // Security headers applied to every route. CSP is intentionally permissive on
 // connect/img/script because the app loads Google Maps, Supabase, Unsplash and
 // uses Next inline runtime; tighten further only with testing. frame-ancestors
@@ -59,4 +54,4 @@ const nextConfig = {
     ]
   },
 }
-module.exports = withPWA(nextConfig)
+module.exports = nextConfig

@@ -36,8 +36,10 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 
-# PWA
-/public/sw.js
+# PWA — Ronda R (R1a): public/sw.js pasó de artefacto generado por next-pwa
+# (workbox en cada build) a código fuente escrito a mano, así que ya NO se
+# ignora — se versiona como cualquier otro archivo. workbox-*.js/worker-*.js
+# siguen ignorados por si algún día vuelve una build tool que los regenere.
 /public/workbox-*.js
 /public/worker-*.js
 /public/sw.js.map
