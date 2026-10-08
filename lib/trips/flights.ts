@@ -26,6 +26,11 @@ export interface Flight {
   /** De quién es este gasto NO compartido (Ronda O, migración 036) — null =
    *  del dueño del viaje. Mismo significado que en `places`. */
   paid_by: string | null
+  /** Ronda S (migración 039) — ids de quienes participan en este gasto
+   *  compartido (expense_split_members, parent_type='flight'). undefined/[]
+   *  = sin filas → reparto dinámico entre los miembros actuales del viaje
+   *  (ver lib/trips/budget.ts). Best-effort: pre-039 queda undefined. */
+  split_member_ids?: string[] | null
 }
 
 /** Transports departing on `dayDate` — surfaced inline in that day's itinerary. */

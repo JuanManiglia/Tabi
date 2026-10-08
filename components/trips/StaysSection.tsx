@@ -11,6 +11,7 @@ import { createAccommodation, updateAccommodation, deleteAccommodation, type Acc
 import { parseAccommodationEmail, searchHotelSuggestions, type HotelSuggestion } from '@/app/actions/ai'
 import { SharedCostField } from './SharedCostField'
 import { CostEditor } from './CostEditor'
+import { normalizeSplitMemberIds } from './SplitMembersPicker'
 import { type BudgetMember } from '@/lib/trips/budget'
 
 interface Props {
@@ -56,11 +57,11 @@ export function StaysSection({ tripId, stays, setStays, tripPeopleCount, canEdit
 
   // Edición de coste/reparto desde la tarjeta (Ronda H) — optimista con
   // revert si falla; el mensaje de error ya viene legible (Bug D).
-  const handleCostChange = async (stayId: string, cost: number | null, isShared: boolean, splitCount: number, paidBy: string | null) => {
+  const handleCostChange = async (stayId: string, cost: number | null, isShared: boolean, splitCount: number, paidBy: string | null, splitMemberIds: string[] | null) => {
     const prev = stays.find(s => s.id === stayId) ?? null
-    setStays(list => list.map(s => s.id === stayId ? { ...s, cost, is_shared: isShared, split_count: splitCount, paid_by: paidBy } : s))
+    setStays(list => list.map(s => s.id === stayId ? { ...s, cost, is_shared: isShared, split_count: splitCount, paid_by: paidBy, split_member_ids: splitMemberIds } : s))
     try {
-      await updateAccommodation(stayId, tripId, { cost, isShared, splitCount, paidBy })
+      await updateAccommodation(stayId, tripId, { cost, isShared, splitCount, paidBy, splitMemberIds })
     } catch (err) {
       if (prev) setStays(list => list.map(s => s.id === stayId ? prev : s))
       toast.error(err instanceof Error ? err.message : 'No se pudo guardar')
@@ -87,7 +88,7 @@ export function StaysSection({ tripId, stays, setStays, tripPeopleCount, canEdit
             stay={stay}
             tripPeopleCount={tripPeopleCount}
             onDelete={() => handleDelete(stay.id)}
-            onCostChange={(cost, isShared, splitCount, paidBy) => handleCostChange(stay.id, cost, isShared, splitCount, paidBy)}
+            onCostChange={(cost, isShared, splitCount, paidBy, splitMemberIds) => handleCostChange(stay.id, cost, isShared, splitCount, paidBy, splitMemberIds)}
             canEdit={canEdit}
             ownerId={ownerId}
             members={members}
@@ -113,6 +114,8 @@ export function StaysSection({ tripId, stays, setStays, tripPeopleCount, canEdit
           open={sheetOpen}
           tripId={tripId}
           tripPeopleCount={tripPeopleCount}
+          members={members}
+          viewerId={viewerId}
           onClose={() => setSheet(false)}
           onCreated={handleCreated}
         />
@@ -127,7 +130,7 @@ function StayCard({ stay, tripPeopleCount, onDelete, onCostChange, canEdit, owne
   stay: Accommodation
   tripPeopleCount: number
   onDelete: () => void
-  onCostChange: (cost: number | null, isShared: boolean, splitCount: number, paidBy: string | null) => Promise<void>
+  onCostChange: (cost: number | null, isShared: boolean, splitCount: number, paidBy: string | null, splitMemberIds: string[] | null) => Promise<void>
   canEdit: boolean
   ownerId: string
   members: BudgetMember[]
@@ -135,9 +138,9 @@ function StayCard({ stay, tripPeopleCount, onDelete, onCostChange, canEdit, owne
 }) {
   const n = nights(stay)
   const [savingCost, setSavingCost] = useState(false)
-  const handleCost = async (cost: number | null, isShared: boolean, splitCount: number, paidBy: string | null) => {
+  const handleCost = async (cost: number | null, isShared: boolean, splitCount: number, paidBy: string | null, splitMemberIds: string[] | null) => {
     setSavingCost(true)
-    await onCostChange(cost, isShared, splitCount, paidBy)
+    await onCostChange(cost, isShared, splitCount, paidBy, splitMemberIds)
     setSavingCost(false)
   }
   return (
@@ -177,6 +180,7 @@ function StayCard({ stay, tripPeopleCount, onDelete, onCostChange, canEdit, owne
                 ownerId={ownerId}
                 members={members}
                 viewerId={viewerId}
+                splitMemberIds={stay.split_member_ids}
               />
             </div>
             <AttachmentList tripId={stay.trip_id} parentType="accommodation" parentId={stay.id} />
@@ -203,10 +207,12 @@ const EMPTY_FORM = {
   checkInTime: '', checkOutTime: '', confirmationNo: '', cost: '',
 }
 
-function AddStaySheet({ open, tripId, tripPeopleCount, onClose, onCreated }: {
+function AddStaySheet({ open, tripId, tripPeopleCount, members, viewerId, onClose, onCreated }: {
   open: boolean
   tripId: string
   tripPeopleCount: number
+  members?: BudgetMember[]
+  viewerId?: string | null
   onClose: () => void
   onCreated: (stay: Accommodation) => void
 }) {
@@ -218,6 +224,7 @@ function AddStaySheet({ open, tripId, tripPeopleCount, onClose, onCreated }: {
   const [placeLng,  setPlaceLng] = useState<number | null>(null)
   const [isShared,  setIsShared] = useState(false)
   const [splitCount, setSplitCount] = useState(2)
+  const [splitMemberIds, setSplitMemberIds] = useState<string[] | null>(null)
   const [saving,    setSaving]   = useState(false)
   const [mounted,   setMounted]  = useState(false)
 
@@ -273,6 +280,7 @@ function AddStaySheet({ open, tripId, tripPeopleCount, onClose, onCreated }: {
         cost:           form.cost ? parseFloat(form.cost) : null,
         isShared,
         splitCount,
+        splitMemberIds: isShared ? normalizeSplitMemberIds(splitMemberIds, members ?? []) : null,
       }
       const stay = await createAccommodation(input)
       onCreated(stay)
@@ -283,6 +291,7 @@ function AddStaySheet({ open, tripId, tripPeopleCount, onClose, onCreated }: {
       setPlaceLng(null)
       setIsShared(false)
       setSplitCount(2)
+      setSplitMemberIds(null)
       toast.success('Alojamiento añadido')
     } catch {
       toast.error('No se pudo guardar')
@@ -397,6 +406,10 @@ function AddStaySheet({ open, tripId, tripPeopleCount, onClose, onCreated }: {
                     splitCount={splitCount}
                     tripPeopleCount={tripPeopleCount}
                     onChange={(shared, count) => { setIsShared(shared); setSplitCount(count) }}
+                    members={members}
+                    viewerId={viewerId}
+                    splitMemberIds={splitMemberIds}
+                    onSplitMembersChange={setSplitMemberIds}
                   />
                 </>
               )}

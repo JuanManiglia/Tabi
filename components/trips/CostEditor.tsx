@@ -8,7 +8,8 @@ import { useIsDesktop } from '@/lib/hooks/useIsDesktop'
 import { useCurrency, currencySymbol } from '@/lib/context/CurrencyContext'
 import { SharedCostField } from './SharedCostField'
 import { PaidBySelector } from './PaidBySelector'
-import { type BudgetMember } from '@/lib/trips/budget'
+import { normalizeSplitMemberIds } from './SplitMembersPicker'
+import { effectiveSplitCount, shareOf, type BudgetMember } from '@/lib/trips/budget'
 
 interface Props {
   cost: number | null
@@ -17,7 +18,7 @@ interface Props {
   /** 1 + colaboradores aceptados — prefill del reparto al marcar "Gasto compartido". */
   tripPeopleCount: number
   saving?: boolean
-  onSave: (cost: number | null, isShared: boolean, splitCount: number, paidBy: string | null) => void
+  onSave: (cost: number | null, isShared: boolean, splitCount: number, paidBy: string | null, splitMemberIds: string[] | null) => void
   /** Clase del trigger cuando SÍ hay coste — cada tarjeta mantiene su propio tamaño. */
   className?: string
   label?: string
@@ -34,6 +35,9 @@ interface Props {
   ownerId?: string
   members?: BudgetMember[]
   viewerId?: string | null
+  /** Ronda S (migración 039) — participantes ya guardados (undefined/[] =
+   *  sin filas, reparto dinámico entre los miembros actuales del viaje). */
+  splitMemberIds?: string[] | null
 }
 
 const fmt = (n: number) => n.toLocaleString('es-ES', { maximumFractionDigits: 2 })
@@ -47,7 +51,7 @@ const fmt = (n: number) => n.toLocaleString('es-ES', { maximumFractionDigits: 2 
  * pantallas estrechas — por eso el sheet móvil escapa del todo con un portal
  * en vez de intentar reposicionarse dentro de la tarjeta.
  */
-export function CostEditor({ cost, isShared, splitCount, tripPeopleCount, saving, onSave, className, label = 'Coste total', readOnly, paidBy, ownerId, members = [], viewerId }: Props) {
+export function CostEditor({ cost, isShared, splitCount, tripPeopleCount, saving, onSave, className, label = 'Coste total', readOnly, paidBy, ownerId, members = [], viewerId, splitMemberIds }: Props) {
   const currency = useCurrency()
   const symbol   = currencySymbol(currency)
   const [open,    setOpen]    = useState(false)
@@ -55,9 +59,13 @@ export function CostEditor({ cost, isShared, splitCount, tripPeopleCount, saving
   const [shared,  setShared]  = useState(false)
   const [split,   setSplit]   = useState(2)
   const [paidByState, setPaidByState] = useState<string | null>(null)
+  // Ronda S — participantes del picker "Entre algunos" (null = "Todo el
+  // grupo", reparto dinámico) — mismo estado/criterio que ExpenseSheet.
+  const [editSplitIds, setEditSplitIds] = useState<string[] | null>(null)
   const [mounted, setMounted] = useState(false)
   const wrapRef  = useRef<HTMLDivElement>(null)
   const isDesktop = useIsDesktop()
+  const useMemberPicker = members.length >= 2
 
   useEffect(() => { setMounted(true) }, [])
 
@@ -70,7 +78,15 @@ export function CostEditor({ cost, isShared, splitCount, tripPeopleCount, saving
     // dueño, si nunca se guardó ninguno). Gasto NUEVO (sin coste todavía):
     // por defecto, quien lo está creando ahora mismo.
     setPaidByState(cost != null ? (paidBy ?? ownerId ?? null) : (viewerId ?? ownerId ?? null))
-  }, [open, cost, isShared, splitCount, paidBy, ownerId, viewerId])
+    // Ronda S — modo inicial del picker: filas reales que NO cubren a todos
+    // los miembros actuales → "Entre algunos" con esas filas; si no → "Todo
+    // el grupo" (null), mismo criterio que ExpenseSheet.
+    setEditSplitIds(
+      splitMemberIds && splitMemberIds.length > 0 && splitMemberIds.length < members.length
+        ? splitMemberIds
+        : null,
+    )
+  }, [open, cost, isShared, splitCount, paidBy, ownerId, viewerId, splitMemberIds, members.length])
 
   // Click-outside solo aplica al popover anclado — el sheet móvil se cierra con su propio overlay.
   useEffect(() => {
@@ -82,11 +98,21 @@ export function CostEditor({ cost, isShared, splitCount, tripPeopleCount, saving
 
   const save = () => {
     const value = amount.trim() ? parseFloat(amount) : null
-    onSave(value, value != null && shared, shared ? split : 1, paidByState)
+    // Ronda S — con el picker, N = "Todo el grupo" (members.length) o "Entre
+    // algunos" (marcados); si no, el contador `split` de siempre.
+    const effectiveSplit = useMemberPicker ? (editSplitIds ? editSplitIds.length : members.length) : split
+    onSave(
+      value, value != null && shared, shared ? effectiveSplit : 1, paidByState,
+      shared && useMemberPicker ? normalizeSplitMemberIds(editSplitIds, members) : null,
+    )
     setOpen(false)
   }
 
-  const myShare = cost != null && isShared ? cost / Math.max(1, splitCount) : null
+  // Chip "÷N · tu parte" — Ronda S: N dinámico (effectiveSplitCount) y la
+  // parte REAL del viewer (shareOf), no cost/splitCount fijo para cualquiera.
+  const costedNow = { cost, is_shared: isShared, split_count: splitCount, paid_by: paidBy ?? null, split_member_ids: splitMemberIds ?? null }
+  const effCount = cost != null && isShared ? effectiveSplitCount(costedNow, members) : null
+  const myShare  = cost != null && isShared ? shareOf(costedNow, viewerId ?? null, members) : null
 
   // Ronda I — nada que tocar y nada que crear: sin coste, un viewer no ve
   // siquiera el "+ coste" (no hay affordance de alta para quien no puede escribir).
@@ -111,6 +137,10 @@ export function CostEditor({ cost, isShared, splitCount, tripPeopleCount, saving
         splitCount={split}
         tripPeopleCount={tripPeopleCount}
         onChange={(s, c) => { setShared(s); setSplit(c) }}
+        members={members}
+        viewerId={viewerId}
+        splitMemberIds={editSplitIds}
+        onSplitMembersChange={setEditSplitIds}
       />
       {/* "Es un gasto de…" — Ronda O: TODO igual que hoy si es compartido
           (÷splitCount), el picker se oculta (no aplica). */}
@@ -142,7 +172,7 @@ export function CostEditor({ cost, isShared, splitCount, tripPeopleCount, saving
 
         {myShare != null && (
           <span className="inline-flex items-center text-[10.5px] font-semibold text-brand-500 bg-brand-50 dark:bg-brand-400/10 px-1.5 py-0.5 rounded-full whitespace-nowrap">
-            ÷{splitCount} · tu parte: {symbol} {fmt(myShare)}
+            ÷{effCount} · tu parte: {symbol} {fmt(myShare)}
           </span>
         )}
 

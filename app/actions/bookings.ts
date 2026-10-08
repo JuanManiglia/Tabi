@@ -26,6 +26,12 @@ export type TripBooking = {
   /** De quién es este gasto NO compartido (Ronda O, migración 036) — null =
    *  del dueño del viaje. Mismo significado que en `places`. */
   paid_by: string | null
+  /** Ronda S (migración 039) — ids de quienes participan en este gasto
+   *  compartido (expense_split_members, parent_type='trip_booking').
+   *  undefined/[] = sin filas → reparto dinámico entre los miembros
+   *  actuales del viaje (ver lib/trips/budget.ts). Best-effort: pre-039
+   *  queda undefined y todo sigue como hoy. */
+  split_member_ids?: string[] | null
 }
 
 export async function getTripBookings(tripId: string): Promise<{ available: boolean; bookings: TripBooking[] }> {
@@ -36,7 +42,29 @@ export async function getTripBookings(tripId: string): Promise<{ available: bool
     .eq('trip_id', tripId)
     .order('booking_date', { ascending: true, nullsFirst: false })
   if (error) return { available: false, bookings: [] } // pre-migración
-  return { available: true, bookings: (data ?? []) as TripBooking[] }
+  const bookings = (data ?? []) as TripBooking[]
+
+  // Ronda S — participantes del reparto (migración 039), en una consulta
+  // APARTE y best-effort: si expense_split_members no existe todavía, esto
+  // falla solo y las reservas quedan con split_member_ids undefined — el
+  // reparto cae al de siempre (ver computeBudgetTotals). Mismo patrón que
+  // lib/trips/places.ts (Ronda R7).
+  try {
+    const splitByBookingId = new Map<string, string[]>()
+    const { data: splitRows } = await (supabase as any)
+      .from('expense_split_members')
+      .select('parent_id, user_id')
+      .eq('trip_id', tripId)
+      .eq('parent_type', 'trip_booking')
+    for (const row of (splitRows ?? []) as { parent_id: string; user_id: string }[]) {
+      const list = splitByBookingId.get(row.parent_id) ?? []
+      list.push(row.user_id)
+      splitByBookingId.set(row.parent_id, list)
+    }
+    for (const b of bookings) b.split_member_ids = splitByBookingId.get(b.id) ?? undefined
+  } catch { /* pre-migración 039 — sin participantes, como hoy */ }
+
+  return { available: true, bookings }
 }
 
 export async function createTripBooking(input: {
@@ -51,6 +79,10 @@ export async function createTripBooking(input: {
   cost?: number | null
   isShared?: boolean
   splitCount?: number
+  /** Ronda S (migración 039) — participantes del reparto, si se usó el
+   *  picker de checkboxes. undefined = sin participantes concretos (reparto
+   *  dinámico de siempre); best-effort, igual que updatePlaceExpense. */
+  splitMemberIds?: string[] | null
 }): Promise<TripBooking | null> {
   const title = input.title.trim()
   if (!title) return null
@@ -72,7 +104,23 @@ export async function createTripBooking(input: {
     })
     .select('*')
     .single()
-  return error ? null : (data as TripBooking)
+  if (error) return null
+  const booking = data as TripBooking
+
+  // Ronda S — participantes del reparto (migración 039), best-effort y APARTE
+  // del insert principal (que ya tuvo éxito): si expense_split_members no
+  // existe todavía, esto falla solo y la reserva queda con el reparto de
+  // siempre (÷N dinámico entre todos, ver computeBudgetTotals).
+  if (input.splitMemberIds && input.splitMemberIds.length > 0 && input.isShared) {
+    try {
+      await (supabase as any).from('expense_split_members').insert(
+        input.splitMemberIds.map(userId => ({ parent_type: 'trip_booking', parent_id: booking.id, trip_id: input.tripId, user_id: userId })),
+      )
+      booking.split_member_ids = input.splitMemberIds
+    } catch { /* pre-migración 039 */ }
+  }
+
+  return booking
 }
 
 /** Edición mínima desde la tarjeta (Ronda H): coste + reparto — el resto de
@@ -80,7 +128,16 @@ export async function createTripBooking(input: {
 export async function updateTripBooking(
   bookingId: string,
   tripId: string,
-  input: { cost: number | null; isShared: boolean; splitCount: number; paidBy?: string | null },
+  input: {
+    cost: number | null
+    isShared: boolean
+    splitCount: number
+    paidBy?: string | null
+    /** Ronda S (migración 039) — mismo contrato que updatePlaceExpense:
+     *  undefined = no tocar filas existentes; null/[] = borrarlas (vuelve al
+     *  reparto dinámico de siempre); array = subconjunto concreto. */
+    splitMemberIds?: string[] | null
+  },
 ): Promise<void> {
   const supabase = await createClient()
   const { error } = await (supabase as any)
@@ -94,6 +151,21 @@ export async function updateTripBooking(
   // Error PLANO con solo el mensaje (lección Bug D / updatePlaceDuration) —
   // el PostgrestError crudo no sobrevive limpio el límite de la server action.
   if (error) throw new Error(error.message)
+
+  // Ronda S — participantes del reparto (migración 039), APARTE de la
+  // escritura principal (que ya tuvo éxito): best-effort, mismo patrón que
+  // updatePlaceExpense (delete + insert solo si hay subconjunto).
+  if (input.splitMemberIds !== undefined) {
+    try {
+      const sb = supabase as any
+      await sb.from('expense_split_members').delete().eq('parent_type', 'trip_booking').eq('parent_id', bookingId)
+      if (input.isShared && input.splitMemberIds && input.splitMemberIds.length > 0) {
+        await sb.from('expense_split_members').insert(
+          input.splitMemberIds.map(userId => ({ parent_type: 'trip_booking', parent_id: bookingId, trip_id: tripId, user_id: userId })),
+        )
+      }
+    } catch { /* pre-migración 039 — el reparto sigue siendo dinámico entre todos, como hoy */ }
+  }
 }
 
 export async function deleteTripBooking(bookingId: string, tripId: string): Promise<boolean> {

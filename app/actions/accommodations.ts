@@ -20,6 +20,10 @@ export type AccommodationInput = {
   splitCount?: number
   /** Ronda O — de quién es el gasto (null = del dueño del viaje). */
   paidBy?: string | null
+  /** Ronda S (migración 039) — participantes del reparto, si se usó el
+   *  picker de checkboxes. undefined = sin participantes concretos (reparto
+   *  dinámico de siempre); best-effort, igual que updatePlaceExpense. */
+  splitMemberIds?: string[] | null
 }
 
 export async function createAccommodation(input: AccommodationInput): Promise<Accommodation> {
@@ -46,8 +50,23 @@ export async function createAccommodation(input: AccommodationInput): Promise<Ac
     .select()
     .single()
   if (error) throw error
+  const accommodation = data as unknown as Accommodation
+
+  // Ronda S — participantes del reparto (migración 039), APARTE del insert
+  // principal (que ya tuvo éxito) y best-effort: si expense_split_members no
+  // existe todavía, falla solo y el alojamiento queda con el reparto de
+  // siempre (÷N dinámico entre todos, ver computeBudgetTotals).
+  if (input.splitMemberIds && input.splitMemberIds.length > 0 && input.isShared) {
+    try {
+      await (supabase as any).from('expense_split_members').insert(
+        input.splitMemberIds.map(userId => ({ parent_type: 'accommodation', parent_id: accommodation.id, trip_id: input.tripId, user_id: userId })),
+      )
+      accommodation.split_member_ids = input.splitMemberIds
+    } catch { /* pre-migración 039 */ }
+  }
+
   revalidatePath(`/trips/${input.tripId}`)
-  return data as unknown as Accommodation
+  return accommodation
 }
 
 export async function updateAccommodation(id: string, tripId: string, input: Partial<AccommodationInput>): Promise<void> {
@@ -74,6 +93,22 @@ export async function updateAccommodation(id: string, tripId: string, input: Par
   // Error PLANO con solo el mensaje — el PostgrestError crudo no sobrevive
   // limpio el límite de la server action (lección Bug D / updatePlaceDuration).
   if (error) throw new Error(error.message)
+
+  // Ronda S — participantes del reparto (migración 039), APARTE de la
+  // escritura principal (que ya tuvo éxito): best-effort, mismo patrón que
+  // updatePlaceExpense (delete + insert solo si hay subconjunto).
+  if (input.splitMemberIds !== undefined) {
+    try {
+      const sb = supabase as any
+      await sb.from('expense_split_members').delete().eq('parent_type', 'accommodation').eq('parent_id', id)
+      if (input.isShared && input.splitMemberIds && input.splitMemberIds.length > 0) {
+        await sb.from('expense_split_members').insert(
+          input.splitMemberIds.map(userId => ({ parent_type: 'accommodation', parent_id: id, trip_id: tripId, user_id: userId })),
+        )
+      }
+    } catch { /* pre-migración 039 — el reparto sigue siendo dinámico entre todos, como hoy */ }
+  }
+
   revalidatePath(`/trips/${tripId}`)
 }
 

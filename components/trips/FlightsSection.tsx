@@ -19,6 +19,7 @@ import { parseFlightEmail, type ParsedFlight, searchCitySuggestions, type CitySu
 import { AttachmentList } from './AttachmentList'
 import { SharedCostField } from './SharedCostField'
 import { CostEditor } from './CostEditor'
+import { normalizeSplitMemberIds } from './SplitMembersPicker'
 import { type BudgetMember } from '@/lib/trips/budget'
 
 interface Props {
@@ -69,11 +70,11 @@ export function FlightsSection({ tripId, flights, setFlights, tripPeopleCount, c
 
   // Edición de coste/reparto desde la tarjeta (Ronda H) — optimista con
   // revert si falla; el mensaje de error ya viene legible (Bug D).
-  const handleCostChange = async (flightId: string, cost: number | null, isShared: boolean, splitCount: number, paidBy: string | null) => {
+  const handleCostChange = async (flightId: string, cost: number | null, isShared: boolean, splitCount: number, paidBy: string | null, splitMemberIds: string[] | null) => {
     const prev = flights.find(f => f.id === flightId) ?? null
-    setFlights(list => list.map(f => f.id === flightId ? { ...f, cost, is_shared: isShared, split_count: splitCount, paid_by: paidBy } : f))
+    setFlights(list => list.map(f => f.id === flightId ? { ...f, cost, is_shared: isShared, split_count: splitCount, paid_by: paidBy, split_member_ids: splitMemberIds } : f))
     try {
-      await updateFlight(flightId, tripId, { cost, isShared, splitCount, paidBy })
+      await updateFlight(flightId, tripId, { cost, isShared, splitCount, paidBy, splitMemberIds })
     } catch (err) {
       if (prev) setFlights(list => list.map(f => f.id === flightId ? prev : f))
       toast.error(err instanceof Error ? err.message : 'No se pudo guardar')
@@ -99,7 +100,7 @@ export function FlightsSection({ tripId, flights, setFlights, tripPeopleCount, c
             flight={flight}
             tripPeopleCount={tripPeopleCount}
             onDelete={() => handleDelete(flight.id)}
-            onCostChange={(cost, isShared, splitCount, paidBy) => handleCostChange(flight.id, cost, isShared, splitCount, paidBy)}
+            onCostChange={(cost, isShared, splitCount, paidBy, splitMemberIds) => handleCostChange(flight.id, cost, isShared, splitCount, paidBy, splitMemberIds)}
             canEdit={canEdit}
             ownerId={ownerId}
             members={members}
@@ -123,6 +124,8 @@ export function FlightsSection({ tripId, flights, setFlights, tripPeopleCount, c
           open={sheetOpen}
           tripId={tripId}
           tripPeopleCount={tripPeopleCount}
+          members={members}
+          viewerId={viewerId}
           onClose={() => setSheet(false)}
           onCreated={handleCreated}
         />
@@ -137,16 +140,16 @@ function FlightCard({ flight, tripPeopleCount, onDelete, onCostChange, canEdit, 
   flight: Flight
   tripPeopleCount: number
   onDelete: () => void
-  onCostChange: (cost: number | null, isShared: boolean, splitCount: number, paidBy: string | null) => Promise<void>
+  onCostChange: (cost: number | null, isShared: boolean, splitCount: number, paidBy: string | null, splitMemberIds: string[] | null) => Promise<void>
   canEdit: boolean
   ownerId: string
   members: BudgetMember[]
   viewerId: string | null
 }) {
   const [savingCost, setSavingCost] = useState(false)
-  const handleCost = async (cost: number | null, isShared: boolean, splitCount: number, paidBy: string | null) => {
+  const handleCost = async (cost: number | null, isShared: boolean, splitCount: number, paidBy: string | null, splitMemberIds: string[] | null) => {
     setSavingCost(true)
-    await onCostChange(cost, isShared, splitCount, paidBy)
+    await onCostChange(cost, isShared, splitCount, paidBy, splitMemberIds)
     setSavingCost(false)
   }
   const depDate  = fmtDate(flight.departure_date)
@@ -225,6 +228,7 @@ function FlightCard({ flight, tripPeopleCount, onDelete, onCostChange, canEdit, 
                 ownerId={ownerId}
                 members={members}
                 viewerId={viewerId}
+                splitMemberIds={flight.split_member_ids}
               />
             </div>
 
@@ -279,10 +283,12 @@ function parsedToForm(p: ParsedFlight): FormState {
   }
 }
 
-function AddFlightSheet({ open, tripId, tripPeopleCount, onClose, onCreated }: {
+function AddFlightSheet({ open, tripId, tripPeopleCount, members, viewerId, onClose, onCreated }: {
   open: boolean
   tripId: string
   tripPeopleCount: number
+  members?: BudgetMember[]
+  viewerId?: string | null
   onClose: () => void
   onCreated: (f: Flight) => void
 }) {
@@ -294,6 +300,7 @@ function AddFlightSheet({ open, tripId, tripPeopleCount, onClose, onCreated }: {
   const [form,      setForm]     = useState<FormState>(EMPTY_FORM)
   const [isShared,  setIsShared] = useState(false)
   const [splitCount, setSplitCount] = useState(2)
+  const [splitMemberIds, setSplitMemberIds] = useState<string[] | null>(null)
   const [saving,    setSaving]   = useState(false)
   const [mounted,   setMounted]  = useState(false)
 
@@ -302,7 +309,7 @@ function AddFlightSheet({ open, tripId, tripPeopleCount, onClose, onCreated }: {
   const resetAll = () => {
     setMode('email'); setEmail(''); setParsed([]); setParsedIdx(0)
     setForm(EMPTY_FORM)
-    setIsShared(false); setSplitCount(2)
+    setIsShared(false); setSplitCount(2); setSplitMemberIds(null)
   }
 
   const setField = (k: keyof FormState) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
@@ -350,6 +357,7 @@ function AddFlightSheet({ open, tripId, tripPeopleCount, onClose, onCreated }: {
         notes:            form.notes.trim()            || null,
         isShared,
         splitCount,
+        splitMemberIds: isShared ? normalizeSplitMemberIds(splitMemberIds, members ?? []) : null,
       }
       const flight = await createFlight(input)
       onCreated(flight)
@@ -548,6 +556,10 @@ function AddFlightSheet({ open, tripId, tripPeopleCount, onClose, onCreated }: {
                     splitCount={splitCount}
                     tripPeopleCount={tripPeopleCount}
                     onChange={(shared, count) => { setIsShared(shared); setSplitCount(count) }}
+                    members={members}
+                    viewerId={viewerId}
+                    splitMemberIds={splitMemberIds}
+                    onSplitMembersChange={setSplitMemberIds}
                   />
                   <Field label="Notas">
                     <input type="text" value={form.notes} onChange={setField('notes')} placeholder="Equipaje incluido, asiento…" />

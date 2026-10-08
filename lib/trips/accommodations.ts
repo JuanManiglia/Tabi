@@ -21,6 +21,12 @@ export interface Accommodation {
   /** De quién es este gasto NO compartido (Ronda O, migración 036) — null =
    *  del dueño del viaje. Mismo significado que en `places`. */
   paid_by: string | null
+  /** Ronda S (migración 039) — ids de quienes participan en este gasto
+   *  compartido (expense_split_members, parent_type='accommodation').
+   *  undefined/[] = sin filas → reparto dinámico entre los miembros
+   *  actuales del viaje (ver lib/trips/budget.ts). Best-effort: pre-039
+   *  queda undefined y todo sigue como hoy. */
+  split_member_ids?: string[] | null
 }
 
 /** Returns the accommodation where the user slept on the night before `dayDate`. */

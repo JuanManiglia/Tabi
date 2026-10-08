@@ -10,6 +10,7 @@ import { track } from '@/lib/analytics'
 import { AttachmentList } from './AttachmentList'
 import { SharedCostField } from './SharedCostField'
 import { CostEditor } from './CostEditor'
+import { normalizeSplitMemberIds } from './SplitMembersPicker'
 import { type BudgetMember } from '@/lib/trips/budget'
 
 // Reservas del viaje sobre la tabla trip_bookings, repartidas en dos sitios:
@@ -60,6 +61,7 @@ export function BookingsSection({ tripId, mode = 'general', tripPeopleCount, can
   const [cost, setCost] = useState('')
   const [isShared, setIsShared] = useState(false)
   const [splitCount, setSplitCount] = useState(2)
+  const [splitMemberIds, setSplitMemberIds] = useState<string[] | null>(null)
 
   const reload = useCallback(async () => {
     try {
@@ -85,6 +87,7 @@ export function BookingsSection({ tripId, mode = 'general', tripPeopleCount, can
       cost:           cost.trim() ? parseFloat(cost) : null,
       isShared,
       splitCount,
+      splitMemberIds: isShared ? normalizeSplitMemberIds(splitMemberIds, members) : null,
     })
     setSaving(false)
     if (!created) { toast.error('No se pudo guardar. ¿Está aplicada la migración 026?'); return }
@@ -92,7 +95,7 @@ export function BookingsSection({ tripId, mode = 'general', tripPeopleCount, can
     track('booking_created', { kind })
     setAdding(false)
     setTitle(''); setDate(''); setTime(''); setEndDate(''); setLocation(''); setConfirmationNo(''); setCost('')
-    setIsShared(false); setSplitCount(2)
+    setIsShared(false); setSplitCount(2); setSplitMemberIds(null)
     toast.success('Reserva añadida')
   }
 
@@ -104,11 +107,11 @@ export function BookingsSection({ tripId, mode = 'general', tripPeopleCount, can
 
   // Edición de coste/reparto desde la tarjeta (Ronda H) — optimista con
   // revert si falla; el mensaje de error ya viene legible (Bug D).
-  const handleCostChange = async (bookingId: string, cost: number | null, isShared: boolean, splitCount: number, paidBy: string | null) => {
+  const handleCostChange = async (bookingId: string, cost: number | null, isShared: boolean, splitCount: number, paidBy: string | null, splitMemberIds: string[] | null) => {
     const prev = bookings.find(b => b.id === bookingId) ?? null
-    setBookings(list => list.map(b => b.id === bookingId ? { ...b, cost, is_shared: isShared, split_count: splitCount, paid_by: paidBy } : b))
+    setBookings(list => list.map(b => b.id === bookingId ? { ...b, cost, is_shared: isShared, split_count: splitCount, paid_by: paidBy, split_member_ids: splitMemberIds } : b))
     try {
-      await updateTripBooking(bookingId, tripId, { cost, isShared, splitCount, paidBy })
+      await updateTripBooking(bookingId, tripId, { cost, isShared, splitCount, paidBy, splitMemberIds })
     } catch (err) {
       if (prev) setBookings(list => list.map(b => b.id === bookingId ? prev : b))
       toast.error(err instanceof Error ? err.message : 'No se pudo guardar')
@@ -167,7 +170,7 @@ export function BookingsSection({ tripId, mode = 'general', tripPeopleCount, can
               booking={b}
               tripPeopleCount={tripPeopleCount}
               onDelete={() => remove(b)}
-              onCostChange={(cost, isShared, splitCount, paidBy) => handleCostChange(b.id, cost, isShared, splitCount, paidBy)}
+              onCostChange={(cost, isShared, splitCount, paidBy, splitMemberIds) => handleCostChange(b.id, cost, isShared, splitCount, paidBy, splitMemberIds)}
               canEdit={canEdit}
               ownerId={ownerId}
               members={members}
@@ -261,6 +264,10 @@ export function BookingsSection({ tripId, mode = 'general', tripPeopleCount, can
                 splitCount={splitCount}
                 tripPeopleCount={tripPeopleCount}
                 onChange={(shared, count) => { setIsShared(shared); setSplitCount(count) }}
+                members={members}
+                viewerId={viewerId}
+                splitMemberIds={splitMemberIds}
+                onSplitMembersChange={setSplitMemberIds}
               />
 
               <div className="flex gap-2">
@@ -293,7 +300,7 @@ function BookingCard({ booking, tripPeopleCount, onDelete, onCostChange, canEdit
   booking: TripBooking
   tripPeopleCount: number
   onDelete: () => void
-  onCostChange: (cost: number | null, isShared: boolean, splitCount: number, paidBy: string | null) => Promise<void>
+  onCostChange: (cost: number | null, isShared: boolean, splitCount: number, paidBy: string | null, splitMemberIds: string[] | null) => Promise<void>
   canEdit: boolean
   ownerId: string
   members: BudgetMember[]
@@ -302,9 +309,9 @@ function BookingCard({ booking, tripPeopleCount, onDelete, onCostChange, canEdit
   const cfg  = KINDS[booking.kind] ?? KINDS.other
   const Icon = cfg.icon
   const [savingCost, setSavingCost] = useState(false)
-  const handleCost = async (cost: number | null, isShared: boolean, splitCount: number, paidBy: string | null) => {
+  const handleCost = async (cost: number | null, isShared: boolean, splitCount: number, paidBy: string | null, splitMemberIds: string[] | null) => {
     setSavingCost(true)
-    await onCostChange(cost, isShared, splitCount, paidBy)
+    await onCostChange(cost, isShared, splitCount, paidBy, splitMemberIds)
     setSavingCost(false)
   }
   return (
@@ -348,6 +355,7 @@ function BookingCard({ booking, tripPeopleCount, onDelete, onCostChange, canEdit
                 ownerId={ownerId}
                 members={members}
                 viewerId={viewerId}
+                splitMemberIds={booking.split_member_ids}
               />
             </div>
             <AttachmentList tripId={booking.trip_id} parentType="booking" parentId={booking.id} />

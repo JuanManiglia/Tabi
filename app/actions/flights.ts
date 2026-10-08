@@ -21,6 +21,10 @@ export interface FlightInput {
   notes?: string | null
   isShared?: boolean
   splitCount?: number
+  /** Ronda S (migración 039) — participantes del reparto, si se usó el
+   *  picker de checkboxes. undefined = sin participantes concretos (reparto
+   *  dinámico de siempre); best-effort, igual que updatePlaceExpense. */
+  splitMemberIds?: string[] | null
 }
 
 export async function createFlight(input: FlightInput): Promise<Flight> {
@@ -71,6 +75,19 @@ export async function createFlight(input: FlightInput): Promise<Flight> {
     else data.transport_type = type // reflect choice in this session even if column missing
   }
 
+  // Ronda S — participantes del reparto (migración 039), APARTE del insert
+  // principal (que ya tuvo éxito) y best-effort: si expense_split_members no
+  // existe todavía, falla solo y el vuelo queda con el reparto de siempre
+  // (÷N dinámico entre todos, ver computeBudgetTotals).
+  if (input.splitMemberIds && input.splitMemberIds.length > 0 && input.isShared) {
+    try {
+      await sb.from('expense_split_members').insert(
+        input.splitMemberIds.map(userId => ({ parent_type: 'flight', parent_id: data.id, trip_id: input.tripId, user_id: userId })),
+      )
+      data.split_member_ids = input.splitMemberIds
+    } catch { /* pre-migración 039 */ }
+  }
+
   revalidatePath(`/trips/${input.tripId}`)
   return data as Flight
 }
@@ -80,7 +97,16 @@ export async function createFlight(input: FlightInput): Promise<Flight> {
 export async function updateFlight(
   flightId: string,
   tripId: string,
-  input: { cost: number | null; isShared: boolean; splitCount: number; paidBy?: string | null },
+  input: {
+    cost: number | null
+    isShared: boolean
+    splitCount: number
+    paidBy?: string | null
+    /** Ronda S (migración 039) — mismo contrato que updatePlaceExpense:
+     *  undefined = no tocar filas existentes; null/[] = borrarlas (vuelve al
+     *  reparto dinámico de siempre); array = subconjunto concreto. */
+    splitMemberIds?: string[] | null
+  },
 ): Promise<void> {
   const supabase = await createClient()
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -95,6 +121,23 @@ export async function updateFlight(
   // Error PLANO con solo el mensaje (lección Bug D / updatePlaceDuration) —
   // el PostgrestError crudo no sobrevive limpio el límite de la server action.
   if (error) throw new Error(error.message)
+
+  // Ronda S — participantes del reparto (migración 039), APARTE de la
+  // escritura principal (que ya tuvo éxito): best-effort, mismo patrón que
+  // updatePlaceExpense (delete + insert solo si hay subconjunto).
+  if (input.splitMemberIds !== undefined) {
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const sb = supabase as any
+      await sb.from('expense_split_members').delete().eq('parent_type', 'flight').eq('parent_id', flightId)
+      if (input.isShared && input.splitMemberIds && input.splitMemberIds.length > 0) {
+        await sb.from('expense_split_members').insert(
+          input.splitMemberIds.map(userId => ({ parent_type: 'flight', parent_id: flightId, trip_id: tripId, user_id: userId })),
+        )
+      }
+    } catch { /* pre-migración 039 — el reparto sigue siendo dinámico entre todos, como hoy */ }
+  }
+
   revalidatePath(`/trips/${tripId}`)
 }
 
