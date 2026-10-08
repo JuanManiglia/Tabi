@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest'
 import { computeBudgetTotals, effectiveSplitCount, shareOf, splitModeOf, groupCostOf, type BudgetMember } from '../budget'
 import { type Place, type DayWithPlaces } from '../places'
+import { type Flight } from '../flights'
+import { type TripBooking } from '@/app/actions/bookings'
 
 // Ronda O — gastos personales por colaborador (migración 036: paid_by en las
 // 4 tablas + trip_member_budgets). Estos tests cubren la atribución nueva
@@ -23,6 +25,27 @@ function makePlace(overrides: Partial<Place> = {}): Place {
 
 function makeDay(id: string, places: Place[]): DayWithPlaces {
   return { id, trip_id: 't1', day_number: 1, date: null, title: null, day_end_min: null, day_start_min: null, places }
+}
+
+function makeFlight(overrides: Partial<Flight> = {}): Flight {
+  return {
+    id: 'f1', trip_id: 't1', transport_type: 'flight',
+    airline: null, flight_number: null,
+    departure_airport: null, departure_city: null, departure_date: null, departure_time: null,
+    arrival_airport: null, arrival_city: null, arrival_date: null, arrival_time: null,
+    confirmation_no: null, cost: null, notes: null, sort_order: 0, created_at: '',
+    is_shared: false, split_count: 1, paid_by: null,
+    ...overrides,
+  }
+}
+
+function makeBooking(overrides: Partial<TripBooking> = {}): TripBooking {
+  return {
+    id: 'b1', trip_id: 't1', kind: 'car', title: 'Coche', booking_date: null, booking_time: null,
+    end_date: null, location: null, confirmation_no: null, cost: null, notes: null,
+    is_shared: false, split_count: 1, paid_by: null,
+    ...overrides,
+  }
 }
 
 const MEMBERS: BudgetMember[] = [
@@ -300,5 +323,21 @@ describe('computeBudgetTotals — Ronda S2, modo "Por persona" (migración 040)'
       expect(p.compartidos).toBe(300 + 910) // 900/3 del hotel + 910 entero del vuelo
       expect(p.total).toBe(1210)
     }
+  })
+
+  it('byTransportType desglosa el presupuesto de Transporte por tipo (vuelos + shinkansen + ferry + coche de alquiler)', () => {
+    const flights: Flight[] = [
+      makeFlight({ id: 'vuelo', transport_type: 'flight', cost: 910, is_shared: true, split_mode: 'per_person' }),           // × 3 = 2.730
+      makeFlight({ id: 'tren', transport_type: 'shinkansen', cost: 120, is_shared: true, split_mode: 'per_person', split_member_ids: [OWNER_ID, BOB_ID] }), // × 2 = 240
+      makeFlight({ id: 'barco', transport_type: 'ferry', cost: 15, is_shared: true, split_mode: 'per_person' }),             // × 3 = 45
+    ]
+    const bookings: TripBooking[] = [
+      makeBooking({ id: 'coche', kind: 'car', cost: 300, is_shared: true, split_mode: 'group' }),                           // ÷3
+    ]
+    const day = makeDay('d1', [])
+    const totals = computeBudgetTotals([day], { d1: [] }, [], flights, bookings, OWNER_ID, MEMBERS_3, OWNER_ID)
+
+    expect(totals.byTransportType).toEqual({ flight: 2730, train: 0, shinkansen: 240, bus: 0, ferry: 45, car: 300 })
+    expect(totals.byTransportTypeMine).toEqual({ flight: 910, train: 0, shinkansen: 120, bus: 0, ferry: 15, car: 100 })
   })
 })

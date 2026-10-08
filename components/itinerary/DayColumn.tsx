@@ -2,13 +2,13 @@
 import { Fragment, useState, useRef, useEffect, useMemo } from 'react'
 import { useDroppable } from '@dnd-kit/core'
 import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable'
-import { AlertTriangle, BedDouble, ChevronDown, Clock, Footprints, Map as MapIcon, MapPin, Route, Undo2, Plane, TrainFront, TrainFrontTunnel, Bus, ArrowRight, Utensils, Sparkles, FileText } from 'lucide-react'
+import { AlertTriangle, BedDouble, ChevronDown, Clock, Footprints, Map as MapIcon, MapPin, Route, Undo2, ArrowRight, Utensils, Sparkles, FileText } from 'lucide-react'
 import { useDocumentDayCount } from '@/lib/trips/useDocumentDayCount'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { type DayWithPlaces, type Place, type PlaceCategory } from '@/lib/trips/places'
 import { type Accommodation, getStayForDay, getCheckInForDay, getCheckOutForDay, getNightStayForDay } from '@/lib/trips/accommodations'
-import { type Flight, type TransportType, getTransportForDay } from '@/lib/trips/flights'
+import { type Flight, type TransportType, TRANSPORT_CONFIG, getTransportForDay } from '@/lib/trips/flights'
 import { type TravelMode, DAY_COLORS, gmapsDayUrl } from '@/lib/trips/routes'
 import { type SegmentRoute } from '@/lib/offline/segmentRoutes'
 import { buildGoogleMapsUrl } from '@/lib/maps/gmapsDirections'
@@ -743,15 +743,8 @@ export function DayColumn({
 
 // ─── Transport banner (derived from the Transporte section, shown on its date) ──
 
-const TRANSPORT_META: Record<TransportType, { label: string; icon: React.ElementType; tile: string; color: string }> = {
-  flight:     { label: 'Vuelo',      icon: Plane,            tile: 'bg-sky-100 dark:bg-sky-500/15',     color: 'text-sky-600 dark:text-sky-300' },
-  train:      { label: 'Tren',       icon: TrainFront,       tile: 'bg-emerald-100 dark:bg-emerald-500/15', color: 'text-emerald-600 dark:text-emerald-300' },
-  shinkansen: { label: 'Shinkansen', icon: TrainFrontTunnel, tile: 'bg-rose-100 dark:bg-rose-500/15',   color: 'text-rose-600 dark:text-rose-300' },
-  bus:        { label: 'Bus',        icon: Bus,              tile: 'bg-amber-100 dark:bg-amber-500/15', color: 'text-amber-600 dark:text-amber-300' },
-}
-
 function TransportBanner({ flight }: { flight: Flight }) {
-  const meta = TRANSPORT_META[(flight.transport_type as TransportType) ?? 'flight'] ?? TRANSPORT_META.flight
+  const meta = TRANSPORT_CONFIG[(flight.transport_type as TransportType) ?? 'flight'] ?? TRANSPORT_CONFIG.flight
   const Icon = meta.icon
   const from = flight.departure_airport || flight.departure_city
   const to   = flight.arrival_airport || flight.arrival_city

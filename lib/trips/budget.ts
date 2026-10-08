@@ -1,6 +1,6 @@
 import { type DayWithPlaces, type Place } from './places'
 import { type Accommodation } from './accommodations'
-import { type Flight } from './flights'
+import { type Flight, type TransportType } from './flights'
 import { type TripBooking, type BookingKind } from '@/app/actions/bookings'
 
 // Matemática del presupuesto (Ronda G/H2) — antes solo sumaba `places`; ahora
@@ -173,6 +173,21 @@ export interface BudgetTotals {
    *  ownerId === viewerId). Ya se calculaba internamente para `myTotal`; se
    *  expone para que BudgetTab muestre "Personal" como lo mío en vista "Mi gasto". */
   myPersonalTotal: number
+  /** Ronda S2 — desglose de la categoría Transporte por tipo: cada vuelo
+   *  (flights.transport_type, 'flight' si es NULL) + reservas kind 'car'
+   *  bajo la clave 'car' ("Coche de alquiler" — ya vivía en la categoría
+   *  Transporte, ver BOOKING_CATEGORY). Coste ÍNTEGRO (groupCostOf), vista
+   *  "Viaje entero". */
+  byTransportType: Record<TransportType | 'car', number>
+  /** Igual que `byTransportType` pero solo mi parte de cada gasto (mineOf), vista "Mi gasto". */
+  byTransportTypeMine: Record<TransportType | 'car', number>
+}
+
+/** Acumulador vacío de `byTransportType`/`byTransportTypeMine` — todas las
+ *  claves a 0 para que BudgetTab solo tenga que filtrar las > 0, sin
+ *  preocuparse de claves ausentes. */
+function emptyTransportBreakdown(): Record<TransportType | 'car', number> {
+  return { flight: 0, train: 0, shinkansen: 0, bus: 0, ferry: 0, car: 0 }
 }
 
 function foldPersonalGroup(
@@ -244,6 +259,24 @@ export function computeBudgetTotals(
   for (const f of flights)   addCat('transport', f)
   for (const b of bookings)  addCat(BOOKING_CATEGORY[b.kind] ?? 'custom', b)
 
+  // Ronda S2 — sub-desglose de la categoría Transporte por tipo (vuelos por
+  // transport_type + reservas kind 'car' bajo su propia clave) — mismo
+  // criterio íntegro/mío que byCategory, pero sin fundir vuelos con coche de
+  // alquiler en un único número (BudgetTab los pinta por separado).
+  const byTransportType = emptyTransportBreakdown()
+  const byTransportTypeMine = emptyTransportBreakdown()
+  for (const f of flights) {
+    if (f.cost == null || f.cost <= 0) continue
+    const t: TransportType = (f.transport_type as TransportType) ?? 'flight'
+    byTransportType[t]     += groupCostOf(f, members)
+    byTransportTypeMine[t] += mineOf(f, ownerId, viewerId, members)
+  }
+  for (const b of bookings) {
+    if (b.kind !== 'car' || b.cost == null || b.cost <= 0) continue
+    byTransportType.car     += groupCostOf(b, members)
+    byTransportTypeMine.car += mineOf(b, ownerId, viewerId, members)
+  }
+
   // Por día: places (como siempre) + estancias en su check-in y vuelos/
   // reservas cuya fecha coincide con la del día — mismo emparejamiento por
   // fecha que getCheckInForDay/getTransportForDay. Se acumulan las dos
@@ -279,5 +312,5 @@ export function computeBudgetTotals(
     return { memberId: m.id, personal, compartidos, total: personal + compartidos }
   })
 
-  return { ...acc, totalSpent, myTotal, byCategory, byCategoryMine, byDay, byDayMine, porPersona, myPersonalTotal }
+  return { ...acc, totalSpent, myTotal, byCategory, byCategoryMine, byDay, byDayMine, porPersona, myPersonalTotal, byTransportType, byTransportTypeMine }
 }

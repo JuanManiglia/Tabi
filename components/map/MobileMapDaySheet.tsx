@@ -1,10 +1,10 @@
 'use client'
 import { Fragment, useState, useMemo, useEffect } from 'react'
 import { motion } from 'framer-motion'
-import { Clock, MapPin, StickyNote, Wallet, Navigation, Check, Plane, TrainFront, TrainFrontTunnel, Bus, ArrowRight, Star, Footprints, Route, Undo2 } from 'lucide-react'
+import { Clock, MapPin, StickyNote, Wallet, Navigation, Check, ArrowRight, Star, Footprints, Route, Undo2 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { type DayWithPlaces, type Place } from '@/lib/trips/places'
-import { type Flight, type TransportType, getTransportForDay } from '@/lib/trips/flights'
+import { type Flight, type TransportType, TRANSPORT_CONFIG, getTransportForDay } from '@/lib/trips/flights'
 import { type TripWithStatus } from '@/lib/trips/queries'
 import { type Accommodation } from '@/lib/trips/accommodations'
 import { type PlaceMap } from '@/components/itinerary/ItineraryBoard'
@@ -125,12 +125,6 @@ interface Props {
 export const MEDIO_RATIO = 0.55
 const EASE_OUT = [0.23, 1, 0.32, 1] as const
 
-const TRANSPORT: Record<TransportType, { label: string; icon: React.ElementType; tile: string; color: string }> = {
-  flight:     { label: 'Vuelo',      icon: Plane,            tile: 'bg-sky-100 dark:bg-sky-500/15',     color: 'text-sky-600 dark:text-sky-300' },
-  train:      { label: 'Tren',       icon: TrainFront,       tile: 'bg-emerald-100 dark:bg-emerald-500/15', color: 'text-emerald-600 dark:text-emerald-300' },
-  shinkansen: { label: 'Shinkansen', icon: TrainFrontTunnel, tile: 'bg-rose-100 dark:bg-rose-500/15',   color: 'text-rose-600 dark:text-rose-300' },
-  bus:        { label: 'Bus',        icon: Bus,              tile: 'bg-amber-100 dark:bg-amber-500/15', color: 'text-amber-600 dark:text-amber-300' },
-}
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 
@@ -595,7 +589,7 @@ export function MobileMapDaySheet({ tripId, days, flights = [], onPlaceFocus, bo
 }
 
 function TransportRow({ flight }: { flight: Flight }) {
-  const meta = TRANSPORT[(flight.transport_type as TransportType) ?? 'flight'] ?? TRANSPORT.flight
+  const meta = TRANSPORT_CONFIG[(flight.transport_type as TransportType) ?? 'flight'] ?? TRANSPORT_CONFIG.flight
   const Icon = meta.icon
   const from = flight.departure_airport || flight.departure_city
   const to   = flight.arrival_airport || flight.arrival_city

@@ -1,12 +1,12 @@
 'use client'
 import { useState, useEffect, useCallback } from 'react'
-import { PencilLine, Check, Wallet, BadgePercent } from 'lucide-react'
+import { PencilLine, Check, Wallet, BadgePercent, Car } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { type TripWithStatus } from '@/lib/trips/queries'
 import { type DayWithPlaces } from '@/lib/trips/places'
 import { type Accommodation } from '@/lib/trips/accommodations'
-import { type Flight } from '@/lib/trips/flights'
+import { type Flight, type TransportType, TRANSPORT_CONFIG } from '@/lib/trips/flights'
 import { type PlaceMap } from '@/components/itinerary/ItineraryBoard'
 import { CATEGORY_CONFIG } from '@/components/itinerary/categoryConfig'
 import { updateTripCurrency } from '@/app/actions/trips'
@@ -85,6 +85,17 @@ const TAX_FREE_RATES: Record<string, { rate: number; name: string }> = {
   'Dinamarca':        { rate: 0.25, name: 'Dinamarca' },
 }
 
+// Ronda S2 — orden fijo del sub-desglose de Transporte bajo "Por categoría"
+// (byTransportType/byTransportTypeMine, lib/trips/budget.ts); 'car' no vive
+// en TRANSPORT_CONFIG (es un BookingKind, no un TransportType) así que su
+// icono/etiqueta se resuelve aparte, mismo estilo que BookingsSection.
+const TRANSPORT_BREAKDOWN_KEYS: Array<TransportType | 'car'> = ['flight', 'train', 'shinkansen', 'bus', 'ferry', 'car']
+
+function transportBreakdownMeta(key: TransportType | 'car') {
+  if (key === 'car') return { label: 'Coche de alquiler', icon: Car, color: 'text-amber-600 dark:text-amber-300' }
+  return TRANSPORT_CONFIG[key]
+}
+
 export function BudgetTab({ trip, itinerary, items, stays, flights, onCurrencyChange, canEdit, ownerId, members, viewerId }: Props) {
   const currency  = useCurrency()
   const symbol    = currencySymbol(currency)
@@ -128,6 +139,7 @@ export function BudgetTab({ trip, itinerary, items, stays, flights, onCurrencyCh
   const {
     personalTotal, groupTotal, myGroupShare, totalSpent, myTotal, porPersona, myPersonalTotal,
     byCategory, byCategoryMine, byDay: byDayTotals, byDayMine: byDayMineTotals,
+    byTransportType, byTransportTypeMine,
   } = computeBudgetTotals(itinerary, items, stays, flights, bookings, ownerId, members, viewerId)
 
   // Mi presupuesto es PERSONAL (cada uno lleva el suyo, Ronda O) — por
@@ -168,6 +180,13 @@ export function BudgetTab({ trip, itinerary, items, stays, flights, onCurrencyCh
   const activeByCategory = view === 'mine' ? byCategoryMine : byCategory
   const sortedCats = Object.entries(activeByCategory).sort((a, b) => b[1] - a[1])
   const maxCat     = sortedCats[0]?.[1] ?? 1
+
+  // Ronda S2 — sub-desglose de la fila Transporte (vuelos por tipo + coche de
+  // alquiler), coherente con la vista activa (mine/trip). Solo los > 0.
+  const activeTransportBreakdown = view === 'mine' ? byTransportTypeMine : byTransportType
+  const transportBreakdownEntries = TRANSPORT_BREAKDOWN_KEYS
+    .map(key => ({ key, amount: activeTransportBreakdown[key] }))
+    .filter(e => e.amount > 0)
 
   // Tax Free: shopping expenses + first destination with known VAT rate
   const shoppingTotal = allPlaces
@@ -489,6 +508,23 @@ export function BudgetTab({ trip, itinerary, items, stays, flights, onCurrencyCh
                       style={{ width: `${barPct}%` }}
                     />
                   </div>
+                  {/* Ronda S2 — sub-desglose de Transporte por tipo (vuelos
+                      por transport_type + coche de alquiler), colapsado bajo
+                      su propia barra — solo los tipos con gasto > 0. */}
+                  {cat === 'transport' && transportBreakdownEntries.length > 0 && (
+                    <div className="ml-8 flex flex-wrap items-center gap-x-3 gap-y-1">
+                      {transportBreakdownEntries.map(({ key, amount }) => {
+                        const meta = transportBreakdownMeta(key)
+                        const Icon = meta.icon
+                        return (
+                          <span key={key} className="inline-flex items-center gap-1 text-[11px] text-ink-faint">
+                            <Icon size={10} className={meta.color} />
+                            {meta.label} {symbol} {fmt(amount)}
+                          </span>
+                        )
+                      })}
+                    </div>
+                  )}
                 </div>
               )
             })}

@@ -2,18 +2,11 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react'
 import { createPortal } from 'react-dom'
 import { AnimatePresence, motion } from 'framer-motion'
-import { Plane, TrainFront, TrainFrontTunnel, Bus, Plus, X, Trash2, ArrowRight, Loader2, Sparkles, ChevronRight, MapPin } from 'lucide-react'
+import { Plane, Plus, X, Trash2, ArrowRight, Loader2, Sparkles, ChevronRight, MapPin } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/Button'
-import { type Flight, type TransportType } from '@/lib/trips/flights'
-
-const TRANSPORT: Record<TransportType, { label: string; icon: React.ElementType; tile: string; color: string }> = {
-  flight:     { label: 'Vuelo',      icon: Plane,            tile: 'bg-sky-100 dark:bg-sky-500/15',     color: 'text-sky-600 dark:text-sky-300' },
-  train:      { label: 'Tren',       icon: TrainFront,       tile: 'bg-emerald-100 dark:bg-emerald-500/15', color: 'text-emerald-600 dark:text-emerald-300' },
-  shinkansen: { label: 'Shinkansen', icon: TrainFrontTunnel, tile: 'bg-rose-100 dark:bg-rose-500/15',   color: 'text-rose-600 dark:text-rose-300' },
-  bus:        { label: 'Bus',        icon: Bus,              tile: 'bg-amber-100 dark:bg-amber-500/15', color: 'text-amber-600 dark:text-amber-300' },
-}
+import { type Flight, type TransportType, TRANSPORT_CONFIG } from '@/lib/trips/flights'
 import { createFlight, updateFlight, deleteFlight, type FlightInput } from '@/app/actions/flights'
 import { parseFlightEmail, type ParsedFlight, searchCitySuggestions, type CitySuggestion } from '@/app/actions/ai'
 import { AttachmentList } from './AttachmentList'
@@ -184,7 +177,7 @@ function FlightCard({ flight, tripPeopleCount, onDelete, onCostChange, canEdit, 
   const arrDate  = fmtDate(flight.arrival_date)
   const arrTime  = fmtTime(flight.arrival_time)
   const sameDay  = flight.departure_date === flight.arrival_date
-  const cfg      = TRANSPORT[(flight.transport_type as TransportType) ?? 'flight'] ?? TRANSPORT.flight
+  const cfg      = TRANSPORT_CONFIG[(flight.transport_type as TransportType) ?? 'flight'] ?? TRANSPORT_CONFIG.flight
   const Icon     = cfg.icon
 
   return (
@@ -495,8 +488,8 @@ function AddFlightSheet({ open, tripId, tripPeopleCount, members, viewerId, onCl
                 <>
                   {/* Transport type */}
                   <div className="flex gap-2">
-                    {(Object.keys(TRANSPORT) as TransportType[]).map(t => {
-                      const c = TRANSPORT[t]
+                    {(Object.keys(TRANSPORT_CONFIG) as TransportType[]).map(t => {
+                      const c = TRANSPORT_CONFIG[t]
                       const Icon = c.icon
                       const active = form.transportType === t
                       return (

@@ -331,13 +331,11 @@ export interface ParsedFlight {
   arrivalTime: string | null
   confirmationNo: string | null
   cost: number | null
-  /** Ronda R (R8) — 'flight'|'train'|'bus'|'shinkansen' (mismo TransportType
-   *  que usa FlightsSection); null si el modelo no pudo determinarlo (el
-   *  llamador cae a 'flight' como antes). El esquema no tiene un tipo
-   *  'ferry' propio todavía — un ferry/barco detectado se clasifica como
-   *  'bus' (transporte de superficie genérico), la categoría existente más
-   *  cercana; documentado como decisión, no como bug. */
-  transportType: 'flight' | 'train' | 'bus' | 'shinkansen' | null
+  /** Ronda R (R8) + Ronda S2 — mismo TransportType que usa FlightsSection
+   *  ('ferry' propio desde la Ronda S2, antes se clasificaba como 'bus');
+   *  null si el modelo no pudo determinarlo (el llamador cae a 'flight' como
+   *  antes). */
+  transportType: 'flight' | 'train' | 'bus' | 'shinkansen' | 'ferry' | null
 }
 
 const EMPTY_FLIGHT: ParsedFlight = {
@@ -367,10 +365,11 @@ Rules:
 - Dates as YYYY-MM-DD
 - "airline" doubles as the operator/carrier name for non-flight segments (e.g. "JR East", "Renfe", "Eurolines")
 - "departureAirport"/"arrivalAirport" double as station/terminal names for non-flight segments (e.g. "Tokyo Station", "Shinjuku Bus Terminal") — they are NOT limited to 3-letter airport codes
-- transportType: classify each segment as exactly one of "flight", "train", "bus", "shinkansen":
+- transportType: classify each segment as exactly one of "flight", "train", "bus", "shinkansen", "ferry":
   - "shinkansen": bullet/high-speed train — signals like "Shinkansen", "Nozomi", "Hikari", "Kodama", "bullet train", "TGV", "AVE", "ICE" high-speed
   - "train": any other rail — a train number, "JR", "Renfe", "Amtrak", station names, "platform"/"andén"/"track"
-  - "bus": bus, coach, OR ferry/boat/ship (no dedicated ferry type exists yet — classify ferries as "bus", the closest surface-transport category)
+  - "ferry": ferry, boat, ship — signals like "ferry", "ferry port", "ferry terminal", "boat", "ship", ship/line operator names
+  - "bus": bus or coach
   - "flight": airline + flight number + airport codes (IATA/ICAO), "boarding pass", "gate"
   - If genuinely ambiguous or absent, use "flight" (existing default)
 
