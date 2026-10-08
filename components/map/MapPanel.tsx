@@ -14,7 +14,8 @@ import { ExpenseSheet } from '@/components/itinerary/ExpenseSheet'
 import { type BudgetMember } from '@/lib/trips/budget'
 import { useCurrency, currencySymbol } from '@/lib/context/CurrencyContext'
 import { addToWishlist } from '@/app/actions/wishlist'
-import { type PlaceLocation, type DirectionStep } from '@/app/actions/routes'
+import { type PlaceLocation, type DirectionStep, type Fare, type SegmentStepsMap } from '@/app/actions/routes'
+import { saveSegmentRoute } from '@/lib/offline/segmentRoutes'
 import { cachedComputeRoute } from '@/lib/maps/routeClientCache'
 import { cacheGet, cacheSet } from '@/lib/cache/clientStore'
 import { categoryFromGoogleTypes } from '@/lib/trips/placeCategories'
@@ -111,7 +112,7 @@ interface Props {
   directionsRequest?: { placeId: string; key: number } | null
   segmentModes: Record<string, TravelMode>
   onDurationsComputed: (durations: Record<string, number>) => void
-  onTransitStepsComputed?: (steps: Record<string, DirectionStep[]>) => void
+  onTransitStepsComputed?: (steps: SegmentStepsMap) => void
   wishlistPlaces?: Place[]
   onWishlistAdd?: (place: Place) => void
   /** Notifies when the rich place panel opens/closes, so the mobile day sheet
@@ -1195,6 +1196,7 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
             emphasized={emphasizedDayIndex < 0 || i === emphasizedDayIndex}
             places={day.places}
             segmentModes={segmentModes}
+            tripId={tripId}
             onDurationsComputed={onDurationsComputed}
             onTransitStepsComputed={onTransitStepsComputed}
             selectedPlaceId={selectedItineraryId}
@@ -1221,6 +1223,7 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
 
       {/* ── Directions panel + highlighted polyline ────────────────────── */}
       <DirectionsPanel
+        tripId={tripId}
         destination={directionsDest}
         previousPlace={previousPlaceInDay}
         userLocation={userLocation}
@@ -2023,7 +2026,7 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
 
 // ─── Day route layer ──────────────────────────────────────────────────────────
 
-type RouteSegment = { path: google.maps.LatLngLiteral[]; durationMin: number | null; fallback: boolean; steps?: DirectionStep[] }
+type RouteSegment = { path: google.maps.LatLngLiteral[]; durationMin: number | null; fallback: boolean; steps?: DirectionStep[]; fare?: Fare | null }
 
 function TransitOverlay() {
   const map = useMap()
@@ -2060,7 +2063,7 @@ function HighlightedRoute({ path }: { path: google.maps.LatLngLiteral[] }) {
   return null
 }
 
-function DayRouteLayer({ dayIndex, active, emphasized, places, segmentModes, onDurationsComputed, onTransitStepsComputed, selectedPlaceId, onPlaceClick }: {
+function DayRouteLayer({ dayIndex, active, emphasized, places, segmentModes, tripId, onDurationsComputed, onTransitStepsComputed, selectedPlaceId, onPlaceClick }: {
   dayIndex: number
   /** false = aún no le toca calcular rutas (cola escalonada) — pinta línea recta */
   active: boolean
@@ -2068,8 +2071,11 @@ function DayRouteLayer({ dayIndex, active, emphasized, places, segmentModes, onD
   emphasized: boolean
   places: Place[]
   segmentModes: Record<string, TravelMode>
+  /** F5 — string estable (D17): solo se usa para escribir en el store de
+   *  trayectos offline, nunca entra en deps de efectos del mapa. */
+  tripId: string
   onDurationsComputed: (durations: Record<string, number>) => void
-  onTransitStepsComputed?: (steps: Record<string, DirectionStep[]>) => void
+  onTransitStepsComputed?: (steps: SegmentStepsMap) => void
   selectedPlaceId?: string | null
   onPlaceClick?: (place: Place) => void
 }) {
@@ -2106,11 +2112,18 @@ function DayRouteLayer({ dayIndex, active, emphasized, places, segmentModes, onD
         const dest:   PlaceLocation = { lat: to.lat!,   lng: to.lng!,   googlePlaceId: to.google_place_id   }
 
         const result = await cachedComputeRoute(origin, dest, mode)
-        if (result) return {
-          path: result.path as google.maps.LatLngLiteral[],
-          durationMin: result.durationMin,
-          fallback: false,
-          steps: result.steps,
+        if (result) {
+          // F5 — best-effort, nunca lanza: lo que ya pagamos en Directions se
+          // guarda para que el tramo siga mostrando línea/sentido/tarifa sin
+          // red. Conoce from.id/to.id/mode aquí mismo, por tramo.
+          void saveSegmentRoute(tripId, from.id, to.id, mode, result)
+          return {
+            path: result.path as google.maps.LatLngLiteral[],
+            durationMin: result.durationMin,
+            fallback: false,
+            steps: result.steps,
+            fare: result.fare ?? null,
+          }
         }
 
         // Preferred mode failed — use WALKING for a street-following fallback path
@@ -2128,18 +2141,18 @@ function DayRouteLayer({ dayIndex, active, emphasized, places, segmentModes, onD
       setSegments(results)
       setComputing(false)
       const durations: Record<string, number> = {}
-      const transitSteps: Record<string, DirectionStep[]> = {}
+      const stepsMap: SegmentStepsMap = {}
       results.forEach((r, i) => {
         const key = `${ordered[i].id}-${ordered[i + 1].id}`
         if (!r.fallback && r.durationMin != null) durations[key] = r.durationMin
-        if (r.steps) transitSteps[key] = r.steps
+        if (r.steps) stepsMap[key] = { steps: r.steps, fare: r.fare ?? null }
       })
       onDurationsRef.current(durations)
-      if (Object.keys(transitSteps).length > 0) onTransitRef.current?.(transitSteps)
+      if (Object.keys(stepsMap).length > 0) onTransitRef.current?.(stepsMap)
     })()
 
     return () => { cancelled = true; setComputing(false) }
-  }, [map, active, ordered, segmentModes])
+  }, [map, active, ordered, segmentModes, tripId])
 
   return (
     <>

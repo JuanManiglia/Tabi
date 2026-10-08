@@ -11,8 +11,13 @@ import { type TravelMode, TRAVEL_MODE_CONFIG } from '@/lib/trips/routes'
 import { type RouteResult, type PlaceLocation } from '@/app/actions/routes'
 import { withRouteCache } from '@/lib/maps/routeClientCache'
 import { computeRouteClient } from '@/lib/maps/computeRouteClient'
+import { buildGoogleMapsUrl } from '@/lib/maps/gmapsDirections'
+import { saveSegmentRoute } from '@/lib/offline/segmentRoutes'
+import { useCurrency } from '@/lib/context/CurrencyContext'
+import { TransitStepsCard } from '@/components/itinerary/TransitStepsCard'
 
 interface Props {
+  tripId: string
   destination: Place | null
   previousPlace: Place | null
   userLocation: { lat: number; lng: number } | null
@@ -28,30 +33,8 @@ const EASE = [0.23, 1, 0.32, 1] as const
 const fmtDur = (m: number) =>
   m >= 60 ? `${Math.floor(m / 60)}h${m % 60 > 0 ? ` ${m % 60}min` : ''}` : `${m} min`
 
-const MAPS_TRAVELMODE: Record<TravelMode, string> = {
-  WALKING:      'walking',
-  DRIVING:      'driving',
-  TRANSIT:      'transit',
-  TRANSIT_RAIL: 'transit',
-  SHINKANSEN:   'transit',
-  BICYCLING:    'bicycling',
-}
-
-function buildGoogleMapsUrl(dest: Place, mode: TravelMode, origin: Place | null): string {
-  const params = new URLSearchParams({
-    api: '1',
-    destination: dest.google_place_id ? `place_id:${dest.google_place_id}` : `${dest.lat},${dest.lng}`,
-    travelmode: MAPS_TRAVELMODE[mode],
-  })
-  if (dest.google_place_id) params.set('destination_place_id', dest.google_place_id)
-  if (origin?.lat != null && origin?.lng != null) {
-    params.set('origin', origin.google_place_id ? `place_id:${origin.google_place_id}` : `${origin.lat},${origin.lng}`)
-    if (origin.google_place_id) params.set('origin_place_id', origin.google_place_id)
-  }
-  return `https://www.google.com/maps/dir/?${params.toString()}`
-}
-
-export function DirectionsPanel({ destination, previousPlace, userLocation, defaultMode = 'WALKING', onClose, onRouteComputed }: Props) {
+export function DirectionsPanel({ tripId, destination, previousPlace, userLocation, defaultMode = 'WALKING', onClose, onRouteComputed }: Props) {
+  const tripCurrency = useCurrency()
   const [originType, setOriginType] = useState<OriginType>(userLocation ? 'gps' : 'previous')
   const [mode, setMode]             = useState<TravelMode>(defaultMode)
   const [loading, setLoading]       = useState(false)
@@ -122,6 +105,13 @@ export function DirectionsPanel({ destination, previousPlace, userLocation, defa
           )
         }
         onRouteComputed(r, origin, mode)
+        // F5 — el origen "parada anterior" es el único que corresponde a un
+        // tramo real del itinerario (el GPS no es una parada persistida);
+        // guardarlo en el store es lo que deja "Ver ruta sin red" funcionando
+        // después. Best-effort — saveSegmentRoute nunca lanza.
+        if (r && originType === 'previous' && previousPlace?.id && destination?.id) {
+          void saveSegmentRoute(tripId, previousPlace.id, destination.id, mode, r)
+        }
       } catch {
         if (cancelled) return
         setError('Error al calcular ruta')
@@ -131,7 +121,7 @@ export function DirectionsPanel({ destination, previousPlace, userLocation, defa
       }
     })()
     return () => { cancelled = true }
-  }, [destLat, destLng, destPlaceId, originType, userLat, userLng, prevLat, prevLng, prevPlaceId, mode, onRouteComputed, routesLib])
+  }, [destLat, destLng, destPlaceId, originType, userLat, userLng, prevLat, prevLng, prevPlaceId, mode, onRouteComputed, routesLib, tripId, previousPlace?.id, destination?.id])
 
   const content = (
     <AnimatePresence>
@@ -313,48 +303,17 @@ export function DirectionsPanel({ destination, previousPlace, userLocation, defa
                   </div>
 
                   {result.steps && result.steps.length > 0 && (
-                    <ol className="space-y-1 mt-2 rounded-xl bg-surface-subtle/60 border border-ink/[0.06] divide-y divide-ink/[0.05]">
-                      {result.steps.map((step, i) => (
-                        <li key={i} className="px-3 py-2 flex items-start gap-2.5">
-                          {step.kind === 'transit' ? (
-                            <>
-                              <span className="flex-shrink-0 mt-0.5 inline-flex items-center justify-center min-w-[28px] h-5 px-1.5 rounded text-[10.5px] font-bold text-white bg-brand-400">
-                                {step.line || '·'}
-                              </span>
-                              <div className="flex-1 min-w-0">
-                                <p className="text-[12px] text-ink leading-snug">
-                                  <span className="font-medium">{step.vehicleType}</span>
-                                  {step.headsign && <span className="text-ink-faint"> → {step.headsign}</span>}
-                                </p>
-                                <p className="text-[11px] text-ink-muted leading-snug mt-0.5">
-                                  Sube en <span className="text-ink">{step.departureStop}</span>
-                                  {step.departureTime && <span className="text-ink-faint"> · {step.departureTime}</span>}
-                                </p>
-                                <p className="text-[11px] text-ink-muted leading-snug">
-                                  Baja en <span className="text-ink">{step.arrivalStop}</span>
-                                  {step.arrivalTime && <span className="text-ink-faint"> · {step.arrivalTime}</span>}
-                                </p>
-                                <p className="text-[10.5px] text-ink-faint/70 mt-0.5">
-                                  {step.numStops} {step.numStops === 1 ? 'parada' : 'paradas'}
-                                </p>
-                              </div>
-                            </>
-                          ) : (
-                            <>
-                              <span className="flex-shrink-0 mt-0.5 inline-flex items-center justify-center w-7 h-5 rounded text-[10.5px] font-medium text-ink-muted bg-ink/[0.06]">
-                                {mode === 'DRIVING' ? '🚗' : mode === 'BICYCLING' ? '🚴' : '🚶'}
-                              </span>
-                              <div className="flex-1 min-w-0">
-                                <p className="text-[12px] text-ink-muted leading-snug">{step.instruction}</p>
-                                <p className="text-[10.5px] text-ink-faint/70 mt-0.5 tabular-nums">
-                                  {step.durationMin} min{step.distanceM > 0 && ` · ${step.distanceM < 1000 ? `${step.distanceM} m` : `${(step.distanceM / 1000).toFixed(1)} km`}`}
-                                </p>
-                              </div>
-                            </>
-                          )}
-                        </li>
-                      ))}
-                    </ol>
+                    <div className="mt-2">
+                      <TransitStepsCard
+                        steps={result.steps}
+                        fare={result.fare ?? null}
+                        tripCurrency={tripCurrency}
+                        savedAt={null}
+                        mode={mode}
+                        online
+                        gmapsUrl={destination ? buildGoogleMapsUrl(destination, mode, originType === 'gps' ? null : previousPlace) : undefined}
+                      />
+                    </div>
                   )}
                 </div>
               )}

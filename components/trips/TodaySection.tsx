@@ -1,6 +1,6 @@
 'use client'
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { BedDouble, Bell, BellOff, Check, LocateFixed, MapPin, Navigation, PartyPopper } from 'lucide-react'
+import { BedDouble, Bell, BellOff, Check, LocateFixed, MapPin, Navigation, PartyPopper, WifiOff } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { type TripWithStatus } from '@/lib/trips/queries'
@@ -22,6 +22,9 @@ import { requestNotificationPermission } from '@/lib/capacitor'
 import { getDayForecast, weatherMeta, type DayForecast } from '@/lib/weather/forecast'
 import { track } from '@/lib/analytics'
 import { tapLight, tapSuccess } from '@/lib/haptics'
+import { type SegmentRoute } from '@/lib/offline/segmentRoutes'
+import { fmtFare } from '@/lib/trips/segments'
+import { useCurrency } from '@/lib/context/CurrencyContext'
 
 // Modo Hoy — compañero de viaje mientras el viaje está EN CURSO: "¿dónde
 // estoy y qué toca ahora?" de un vistazo. Ronda M unifica esto con el MISMO
@@ -50,6 +53,12 @@ interface Props {
   flights: Flight[]
   segmentModes: Record<string, TravelMode>
   segmentDurations: Record<string, number | null>
+  /** F5 — línea/sentido/paradas/tarifa por tramo transit, única fuente en
+   *  TripDetailView: alimenta la línea resumen bajo la tarjeta "Siguiente". */
+  segmentRoutes?: Record<string, SegmentRoute>
+  /** F5 — señal online/offline única de TripDetailView; pill "guardado · sin
+   *  conexión" cuando el tramo de "Siguiente" viene del store. */
+  online?: boolean
   onPlaceFocus?: (place: Place) => void
   /** Ronda R (R2) — hora de cierre (min desde medianoche) por parada, misma
    *  caché compartida (place_hours) que ya usa el aviso ámbar del
@@ -58,7 +67,8 @@ interface Props {
   closingByPlaceId?: Record<string, number>
 }
 
-export function TodaySection({ trip, itinerary, items, accommodations, flights, segmentModes, segmentDurations, onPlaceFocus, closingByPlaceId = {} }: Props) {
+export function TodaySection({ trip, itinerary, items, accommodations, flights, segmentModes, segmentDurations, segmentRoutes = {}, online = true, onPlaceFocus, closingByPlaceId = {} }: Props) {
+  const tripCurrency = useCurrency()
   const todayIso = localTodayIso()
   const dayIndex = itinerary.findIndex(d => d.date === todayIso)
   const todayDay = dayIndex >= 0 ? itinerary[dayIndex] : null
@@ -258,6 +268,12 @@ export function TodaySection({ trip, itinerary, items, accommodations, flights, 
     : (currentPlace && nextPlace ? (segmentModes[`${currentPlace.id}-${nextPlace.id}`] ?? 'WALKING') : 'WALKING')
   const laterLegMin  = nextPlace && laterPlace ? minutesBetween(nextPlace, laterPlace) : null
   const laterLegMode: TravelMode = nextPlace && laterPlace ? (segmentModes[`${nextPlace.id}-${laterPlace.id}`] ?? 'WALKING') : 'WALKING'
+
+  // F5 — pasos transit del tramo actual→siguiente (el tramo ancla, GPS→primera
+  // parada, no es un segmento persistido: nadie lo guarda, así que no aplica aquí).
+  const nextSegKey = !nextIsGpsAnchor && currentPlace && nextPlace ? `${currentPlace.id}-${nextPlace.id}` : null
+  const nextRoute = nextSegKey ? segmentRoutes[nextSegKey] : undefined
+  const nextFirstTransit = nextRoute?.steps.find(s => s.kind === 'transit')
 
   // "Esta noche duermes en" — en un día de cambio de hotel, la noche pertenece
   // al hotel en el que se hace check-in hoy, no al que se deja por la mañana
@@ -502,6 +518,28 @@ export function TodaySection({ trip, itinerary, items, accommodations, flights, 
                   ) : null
                 })()}
               </div>
+              {/* F5 — línea/sentido/paradas/tarifa del tramo hacia "Siguiente",
+                  guardados en el dispositivo (segmentRoutes). */}
+              {nextFirstTransit && (
+                <div className="mt-3 pt-3 border-t border-ink/[0.08] flex items-center gap-2">
+                  {(() => {
+                    const Icon = TRAVEL_MODE_CONFIG.find(c => c.id === nextLegMode)?.icon
+                    return Icon ? <Icon size={13} className="text-ink-faint flex-shrink-0" /> : null
+                  })()}
+                  <p className="flex-1 min-w-0 text-[13px] text-ink-muted truncate">
+                    {nextFirstTransit.line || nextFirstTransit.lineName}
+                    {nextFirstTransit.headsign && ` hacia ${nextFirstTransit.headsign}`}
+                    {nextFirstTransit.numStops > 0 && ` · ${nextFirstTransit.numStops} ${nextFirstTransit.numStops === 1 ? 'parada' : 'paradas'}`}
+                    {nextRoute?.fare && ` · ${fmtFare(nextRoute.fare, tripCurrency, null)}`}
+                  </p>
+                  {!online && (
+                    <span className="inline-flex items-center gap-1 flex-shrink-0 text-[10.5px] font-semibold text-ink-faint px-2 py-0.5 rounded-full bg-ink/[0.06]">
+                      <WifiOff size={10} />
+                      guardado · sin conexión
+                    </span>
+                  )}
+                </div>
+              )}
             </button>
           )}
 

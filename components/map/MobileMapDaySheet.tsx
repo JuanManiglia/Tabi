@@ -23,6 +23,10 @@ import { WishlistSection } from '@/components/trips/WishlistSection'
 import { BudgetTab } from '@/components/trips/BudgetTab'
 import { ReactionRow } from '@/components/map/ReactionRow'
 import { type TripSocial, type VoteSummary } from '@/app/actions/social'
+import { TransitStepsCard } from '@/components/itinerary/TransitStepsCard'
+import { type SegmentRoute } from '@/lib/offline/segmentRoutes'
+import { fmtFare } from '@/lib/trips/segments'
+import { buildGoogleMapsUrl } from '@/lib/maps/gmapsDirections'
 
 // Pestañas del sheet (Ronda N, V2c, "prototipo real v1") — Itinerario es la
 // lista de siempre; Hoy/Deseos/Gastos reutilizan TAL CUAL los componentes de
@@ -63,6 +67,12 @@ interface Props {
   /** Modo de trayecto por tramo (`${fromId}-${toId}` → modo), hidratado de
    *  next_mode — de solo lectura aquí, el picker vive en la lista del itinerario. */
   segmentModes?: Record<string, TravelMode>
+  /** F5 — línea/sentido/paradas/tarifa por tramo transit, única fuente en
+   *  TripDetailView (antes el MapPanel móvil no alimentaba nada de esto). */
+  segmentRoutes?: Record<string, SegmentRoute>
+  /** F5 — señal online/offline única de TripDetailView; también hilo hasta el
+   *  TodaySection embebido en la pestaña Hoy del sheet. */
+  online?: boolean
   /** Fin del día por defecto del viaje (min desde medianoche) — cada día puede anularlo. */
   tripDayEndMin?: number
   /** Inicio del día por defecto del viaje (min desde medianoche) — cada día puede anularlo. */
@@ -124,8 +134,12 @@ const TRANSPORT: Record<TransportType, { label: string; icon: React.ElementType;
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 
-export function MobileMapDaySheet({ tripId, days, flights = [], onPlaceFocus, bottomOffset = 80, segmentDurations = {}, segmentModes = {}, tripDayEndMin = 1320, tripDayStartMin = 540, initialActiveId, onActiveChange, onOptimizeDay, onUndoOptimize, undoByDay = {}, canEdit = true, forceCollapsed = false, onOpenDirections, trip, items = {}, stays = [], initialWishlist = [], onAssignedToDay, onCurrencyChange, ownerId, members = [], viewerId = null, social, onVote, closingByPlaceId }: Props) {
+export function MobileMapDaySheet({ tripId, days, flights = [], onPlaceFocus, bottomOffset = 80, segmentDurations = {}, segmentModes = {}, segmentRoutes = {}, online = true, tripDayEndMin = 1320, tripDayStartMin = 540, initialActiveId, onActiveChange, onOptimizeDay, onUndoOptimize, undoByDay = {}, canEdit = true, forceCollapsed = false, onOpenDirections, trip, items = {}, stays = [], initialWishlist = [], onAssignedToDay, onCurrencyChange, ownerId, members = [], viewerId = null, social, onVote, closingByPlaceId }: Props) {
   const [sheetTab, setSheetTab] = useState<SheetTab>('itinerary')
+  const tripCurrency = useCurrency()
+  // F5 — qué conector tiene su "Detalles" (TransitStepsCard) desplegado; solo
+  // uno a la vez, igual que el picker de modo de SegmentConnector.
+  const [openDetailsKey, setOpenDetailsKey] = useState<string | null>(null)
   const firstId = useMemo(() => days.find(d => d.places.length > 0)?.id ?? days[0]?.id ?? '', [days])
   const [activeId, setActiveId] = useState(() =>
     initialActiveId && days.some(d => d.id === initialActiveId) ? initialActiveId : firstId,
@@ -422,6 +436,52 @@ export function MobileMapDaySheet({ tripId, days, flights = [], onPlaceFocus, bo
                           )}
                         </div>
                       )}
+                      {/* F5 — resumen de línea/sentido/paradas/tarifa + "Detalles"
+                          (TransitStepsCard compact): antes esto solo existía en
+                          escritorio porque el MapPanel móvil no alimentaba
+                          segmentRoutes en absoluto. */}
+                      {next && segKey && (() => {
+                        const route = segmentRoutes[segKey]
+                        const firstTransit = route?.steps.find(s => s.kind === 'transit')
+                        if (!route || !firstTransit) return null
+                        const detailsOpen = openDetailsKey === segKey
+                        return (
+                          <div className="pl-10 pb-1.5">
+                            <div className="flex items-center gap-1.5 text-[13.5px] leading-[1.5] text-ink-muted">
+                              <span className="truncate">
+                                {firstTransit.line || firstTransit.lineName}
+                                {firstTransit.headsign && ` · hacia ${firstTransit.headsign}`}
+                                {firstTransit.numStops > 0 && ` · ${firstTransit.numStops} ${firstTransit.numStops === 1 ? 'parada' : 'paradas'}`}
+                                {route.fare && ` · ${fmtFare(route.fare, tripCurrency, null)}`}
+                              </span>
+                              <button
+                                onClick={(e) => { e.stopPropagation(); setOpenDetailsKey(k => (k === segKey ? null : segKey)) }}
+                                className="ml-auto flex-shrink-0 inline-flex items-center gap-1 text-[13px] font-semibold text-ink-muted hover:text-ink transition-colors"
+                              >
+                                {detailsOpen ? 'Ocultar' : 'Detalles'}
+                              </button>
+                            </div>
+                            {detailsOpen && (
+                              <div className="mt-1.5">
+                                <TransitStepsCard
+                                  steps={route.steps}
+                                  fare={route.fare}
+                                  tripCurrency={tripCurrency}
+                                  savedAt={route.savedAt}
+                                  mode={segMode ?? 'TRANSIT'}
+                                  online={online}
+                                  gmapsUrl={
+                                    p.lat != null && p.lng != null && next.lat != null && next.lng != null
+                                      ? buildGoogleMapsUrl(next, segMode ?? 'TRANSIT', p)
+                                      : undefined
+                                  }
+                                  compact
+                                />
+                              </div>
+                            )}
+                          </div>
+                        )
+                      })()}
                     </Fragment>
                   )
                 })
@@ -444,6 +504,8 @@ export function MobileMapDaySheet({ tripId, days, flights = [], onPlaceFocus, bo
                   flights={flights}
                   segmentModes={segmentModes}
                   segmentDurations={segmentDurations}
+                  segmentRoutes={segmentRoutes}
+                  online={online}
                   onPlaceFocus={onPlaceFocus}
                   closingByPlaceId={closingByPlaceId}
                 />

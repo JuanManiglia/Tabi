@@ -15,9 +15,7 @@
 //   - ESCRITURAS offline: fuera de alcance a propósito (v1 es lectura pura,
 //     sin colas ni sync — ver mensaje de Ronda R).
 
-const DB_NAME = 'tabi-offline'
-const DB_VERSION = 1
-const STORE = 'trip-snapshots'
+import { openOfflineDb, TRIP_SNAPSHOT_STORE as STORE } from './db'
 
 export interface TripSnapshot {
   tripId: string
@@ -39,24 +37,11 @@ export interface TripSnapshot {
   documents?: import('@/app/actions/attachments').TripAttachment[]
 }
 
-function openDb(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
-    if (typeof indexedDB === 'undefined') { reject(new Error('IndexedDB no disponible')); return }
-    const req = indexedDB.open(DB_NAME, DB_VERSION)
-    req.onupgradeneeded = () => {
-      const db = req.result
-      if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE, { keyPath: 'tripId' })
-    }
-    req.onsuccess = () => resolve(req.result)
-    req.onerror = () => reject(req.error)
-  })
-}
-
 /** Best-effort — un dispositivo sin IndexedDB (raro) o una cuota agotada no
  *  debe romper nada en el camino ONLINE normal, así que nunca lanza. */
 export async function saveTripSnapshot(snapshot: Omit<TripSnapshot, 'savedAt'>): Promise<void> {
   try {
-    const db = await openDb()
+    const db = await openOfflineDb()
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(STORE, 'readwrite')
       tx.objectStore(STORE).put({ ...snapshot, savedAt: Date.now() } satisfies TripSnapshot)
@@ -88,7 +73,7 @@ export async function saveDocumentsSnapshot(tripId: string, documents: TripSnaps
 
 export async function getTripSnapshot(tripId: string): Promise<TripSnapshot | null> {
   try {
-    const db = await openDb()
+    const db = await openOfflineDb()
     const snapshot = await new Promise<TripSnapshot | null>((resolve, reject) => {
       const tx = db.transaction(STORE, 'readonly')
       const req = tx.objectStore(STORE).get(tripId)

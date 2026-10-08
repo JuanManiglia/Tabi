@@ -20,6 +20,7 @@ import { type Accommodation } from '@/lib/trips/accommodations'
 import { type Flight } from '@/lib/trips/flights'
 import { type TravelMode } from '@/lib/trips/routes'
 import { type BudgetMember } from '@/lib/trips/budget'
+import { type SegmentRoute } from '@/lib/offline/segmentRoutes'
 import { reorderPlaces, type AdjustedDuration } from '@/app/actions/places'
 import { DayColumn } from './DayColumn'
 import { DaySuggestions } from './DaySuggestions'
@@ -45,7 +46,8 @@ interface Props {
   setItems: React.Dispatch<React.SetStateAction<PlaceMap>>
   segmentModes: Record<string, TravelMode>
   segmentDurations: Record<string, number | null>
-  segmentTransit?: Record<string, import('@/app/actions/routes').DirectionStep[]>
+  /** F5 — línea/sentido/paradas/tarifa por tramo transit (reemplaza al antiguo `segmentTransit`). */
+  segmentRoutes?: Record<string, SegmentRoute>
   onSegmentModeChange: (fromId: string, toId: string, mode: TravelMode) => void
   onPlaceFocus?: (place: Place) => void
   onExpenseChange?: (placeId: string, cost: number | null, isShared: boolean, splitCount: number, paidBy: string | null) => void
@@ -81,6 +83,9 @@ interface Props {
   /** Ronda I — false para un colaborador 'viewer': apaga drag (sensores vacíos)
    *  y toda mutación de la tarjeta/día (papelera, editores, altas, IA). */
   canEdit: boolean
+  /** F5 — señal online/offline única de TripDetailView: el conector del día
+   *  la pasa a TransitStepsCard ("Sin conexión · guardado en el móvil"). */
+  online?: boolean
 }
 
 // AdjustedDuration siempre viene de un camino con IA (estimateDurationsAI /
@@ -107,7 +112,7 @@ const applyDurationChange = (items: PlaceMap, placeId: string, minutes: number |
   return next
 }
 
-export function ItineraryBoard({ days, tripId, tripTitle, destination, items, setItems, segmentModes, segmentDurations, segmentTransit, onSegmentModeChange, onPlaceFocus, onExpenseChange, ownerId, members, viewerId, accommodations, wishlistPlaces, flights, closedPlaceIds, permanentlyClosedIds, closingByPlaceId, suggestionsByDay, onNavigateSection, highlightedPlaceId, tripDayEndMin, tripDayStartMin, onOptimizeDay, onUndoOptimize, undoByDay, onManualReorder, canEdit }: Props) {
+export function ItineraryBoard({ days, tripId, tripTitle, destination, items, setItems, segmentModes, segmentDurations, segmentRoutes, onSegmentModeChange, onPlaceFocus, onExpenseChange, ownerId, members, viewerId, accommodations, wishlistPlaces, flights, closedPlaceIds, permanentlyClosedIds, closingByPlaceId, suggestionsByDay, onNavigateSection, highlightedPlaceId, tripDayEndMin, tripDayStartMin, onOptimizeDay, onUndoOptimize, undoByDay, onManualReorder, canEdit, online }: Props) {
   const handlePlaceDeleted = useCallback((dayId: string, placeId: string) => {
     setItems(prev => ({ ...prev, [dayId]: (prev[dayId] ?? []).filter(p => p.id !== placeId) }))
   }, [setItems])
@@ -255,7 +260,8 @@ export function ItineraryBoard({ days, tripId, tripTitle, destination, items, se
             destination={destination}
             segmentModes={segmentModes}
             segmentDurations={segmentDurations}
-            segmentTransit={segmentTransit}
+            segmentRoutes={segmentRoutes}
+            online={online}
             onPlaceAdded={handlePlaceAdded}
             onPlaceDeleted={handlePlaceDeleted}
             onSegmentModeChange={onSegmentModeChange}

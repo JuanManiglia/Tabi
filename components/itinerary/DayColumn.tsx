@@ -10,6 +10,8 @@ import { type DayWithPlaces, type Place, type PlaceCategory } from '@/lib/trips/
 import { type Accommodation, getStayForDay, getCheckInForDay, getCheckOutForDay, getNightStayForDay } from '@/lib/trips/accommodations'
 import { type Flight, type TransportType, getTransportForDay } from '@/lib/trips/flights'
 import { type TravelMode, DAY_COLORS, gmapsDayUrl } from '@/lib/trips/routes'
+import { type SegmentRoute } from '@/lib/offline/segmentRoutes'
+import { buildGoogleMapsUrl } from '@/lib/maps/gmapsDirections'
 import { createPlace, estimateDurationsAI, type AdjustedDuration } from '@/app/actions/places'
 import { updateDayTitle, updateDayEndOverride, updateDayStartOverride } from '@/app/actions/trips'
 import { estimateArrivals, computeDaySummary, buildApproxDurations, mergeSegmentDurations, firstLiveAnchorPlace, fmtHM, parseHM, lateArrival } from '@/lib/trips/schedule'
@@ -38,7 +40,10 @@ interface Props {
   destination: string
   segmentModes: Record<string, TravelMode>
   segmentDurations: Record<string, number | null>
-  segmentTransit?: Record<string, import('@/app/actions/routes').DirectionStep[]>
+  /** F5 — línea/sentido/paradas/tarifa por tramo transit (reemplaza al antiguo `segmentTransit`). */
+  segmentRoutes?: Record<string, SegmentRoute>
+  /** F5 — señal online/offline única de TripDetailView (TransitStepsCard). */
+  online?: boolean
   onPlaceAdded: (dayId: string, place: Place) => void
   onPlaceDeleted: (dayId: string, placeId: string) => void
   onSegmentModeChange: (fromId: string, toId: string, mode: TravelMode) => void
@@ -79,7 +84,7 @@ interface Props {
 
 export function DayColumn({
   day, dayIndex, places, tripId, tripTitle, destination,
-  segmentModes, segmentDurations, segmentTransit,
+  segmentModes, segmentDurations, segmentRoutes, online,
   onPlaceAdded, onPlaceDeleted, onSegmentModeChange, onOptimizeDay, onUndoOptimize, canUndoOptimize, onPlaceFocus, onExpenseChange, ownerId, members, viewerId, onDurationsAdjusted, onDurationChange,
   accommodations, wishlistPlaces, flights, allTripPlaces, closedPlaceIds, permanentlyClosedIds, closingByPlaceId, highlightedPlaceId, tripDayEndMin, tripDayStartMin,
   allDays, allItems, canEdit,
@@ -559,7 +564,11 @@ export function DayColumn({
                         mode={segmentModes[segKey] ?? 'WALKING'}
                         durationMin={effectiveSegmentDurations[segKey] ?? null}
                         isEstimate={segmentDurations[segKey] == null && effectiveSegmentDurations[segKey] != null}
-                        transitSteps={segmentTransit?.[segKey]}
+                        transitSteps={segmentRoutes?.[segKey]?.steps}
+                        fare={segmentRoutes?.[segKey]?.fare}
+                        savedAt={segmentRoutes?.[segKey]?.savedAt}
+                        online={online}
+                        gmapsUrl={buildGoogleMapsUrl(place, segmentModes[segKey] ?? 'WALKING', prevPlace)}
                         onModeChange={mode => onSegmentModeChange(prevPlace.id, place.id, mode)}
                         note={place.segment_note}
                         toPlaceId={place.id}
