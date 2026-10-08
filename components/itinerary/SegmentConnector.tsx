@@ -5,7 +5,10 @@ import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { type TravelMode, TRAVEL_MODE_CONFIG } from '@/lib/trips/routes'
 import { updateSegmentNote } from '@/app/actions/places'
-import { type DirectionStep } from '@/app/actions/routes'
+import { type DirectionStep, type Fare } from '@/app/actions/routes'
+import { TransitStepsCard } from './TransitStepsCard'
+import { fmtFare } from '@/lib/trips/segments'
+import { useCurrency } from '@/lib/context/CurrencyContext'
 
 interface Props {
   mode: TravelMode
@@ -14,6 +17,14 @@ interface Props {
    *  ruta real calculada — se muestra con "~" y en estilo más apagado. */
   isEstimate?: boolean
   transitSteps?: DirectionStep[]
+  /** F5 — tarifa guardada para este tramo (null = Google no la devolvió). */
+  fare?: Fare | null
+  /** F5 — epoch ms de cuándo se guardó este tramo; null = recién calculado. */
+  savedAt?: number | null
+  /** F5 — señal online/offline única de TripDetailView. */
+  online?: boolean
+  /** F5 — deep link "Abrir en Google Maps" ya construido por DayColumn. */
+  gmapsUrl?: string
   onModeChange: (mode: TravelMode) => void
   note?: string | null
   toPlaceId?: string
@@ -37,14 +48,16 @@ export const MODE_VERB: Record<TravelMode, string> = {
   BICYCLING:    'en bici',
 }
 
-export function SegmentConnector({ mode, durationMin, isEstimate, transitSteps, onModeChange, note, toPlaceId, tripId, onRouteFocus, onInsertHere, canEdit = true }: Props) {
+export function SegmentConnector({ mode, durationMin, isEstimate, transitSteps, fare, savedAt, online, gmapsUrl, onModeChange, note, toPlaceId, tripId, onRouteFocus, onInsertHere, canEdit = true }: Props) {
   const [editing,    setEditing]    = useState(false)
   const [noteValue,  setNoteValue]  = useState(note ?? '')
   const [saving,     setSaving]     = useState(false)
   const [pickerOpen, setPickerOpen] = useState(false)
   const [stepsOpen,  setStepsOpen]  = useState(false)
+  const tripCurrency = useCurrency()
   const hasNote    = noteValue.trim().length > 0
   const hasTransit = (mode === 'TRANSIT' || mode === 'TRANSIT_RAIL' || mode === 'SHINKANSEN') && transitSteps && transitSteps.length > 0
+  const firstTransitStep = transitSteps?.find(s => s.kind === 'transit')
 
   const saveNote = async () => {
     setEditing(false)
@@ -89,6 +102,16 @@ export function SegmentConnector({ mode, durationMin, isEstimate, transitSteps, 
                 {isEstimate && '~'}{fmtDur(durationMin)} {MODE_VERB[mode]}
               </span>
             )}
+          </span>
+        )}
+
+        {/* F5 — resumen de línea/sentido/tarifa tras la duración, truncado
+            para no reventar la fila en días con muchas paradas. */}
+        {hasTransit && firstTransitStep && (
+          <span className="truncate max-w-[170px] inline-block text-ink-faint/80">
+            {firstTransitStep.line || firstTransitStep.lineName}
+            {firstTransitStep.headsign && ` · hacia ${firstTransitStep.headsign}`}
+            {fare && ` · ${fmtFare(fare, tripCurrency, null)}`}
           </span>
         )}
 
@@ -145,52 +168,19 @@ export function SegmentConnector({ mode, durationMin, isEstimate, transitSteps, 
         )}
       </div>
 
-      {/* Transit details panel */}
+      {/* Transit details panel — F5: componente compartido con DirectionsPanel. */}
       {hasTransit && stepsOpen && (
-        <div className="mt-1.5 mb-1 rounded-xl bg-surface-subtle/60 border border-ink/[0.06] overflow-hidden">
-          <ol className="divide-y divide-ink/[0.05]">
-            {transitSteps!.map((step, i) => (
-              <li key={i} className="px-3 py-2 flex items-start gap-2.5">
-                {step.kind === 'transit' ? (
-                  <>
-                    <span className="flex-shrink-0 mt-0.5 inline-flex items-center justify-center min-w-[28px] h-5 px-1.5 rounded text-[10.5px] font-bold text-white bg-brand-400">
-                      {step.line || '·'}
-                    </span>
-                    <div className="flex-1 min-w-0">
-                      <p className="text-[12px] text-ink leading-snug">
-                        <span className="font-medium">{step.vehicleType}</span>
-                        {step.headsign && <span className="text-ink-faint"> → {step.headsign}</span>}
-                      </p>
-                      <p className="text-[11px] text-ink-muted leading-snug mt-0.5">
-                        Sube en <span className="text-ink">{step.departureStop}</span>
-                        {step.departureTime && <span className="text-ink-faint"> · {step.departureTime}</span>}
-                      </p>
-                      <p className="text-[11px] text-ink-muted leading-snug">
-                        Baja en <span className="text-ink">{step.arrivalStop}</span>
-                        {step.arrivalTime && <span className="text-ink-faint"> · {step.arrivalTime}</span>}
-                      </p>
-                      <p className="text-[10.5px] text-ink-faint/70 mt-0.5">
-                        {step.numStops} {step.numStops === 1 ? 'parada' : 'paradas'}
-                        {step.agency && <> · {step.agency}</>}
-                      </p>
-                    </div>
-                  </>
-                ) : (
-                  <>
-                    <span className="flex-shrink-0 mt-0.5 inline-flex items-center justify-center w-7 h-5 rounded text-[10.5px] font-medium text-ink-muted bg-ink/[0.06]">
-                      🚶
-                    </span>
-                    <div className="flex-1 min-w-0">
-                      <p className="text-[12px] text-ink-muted leading-snug">{step.instruction}</p>
-                      <p className="text-[10.5px] text-ink-faint/70 mt-0.5 tabular-nums">
-                        {step.durationMin} min{step.distanceM > 0 && ` · ${(step.distanceM / 1000).toFixed(1)} km`}
-                      </p>
-                    </div>
-                  </>
-                )}
-              </li>
-            ))}
-          </ol>
+        <div className="mt-1.5 mb-1">
+          <TransitStepsCard
+            steps={transitSteps!}
+            fare={fare ?? null}
+            tripCurrency={tripCurrency}
+            savedAt={savedAt ?? null}
+            mode={mode}
+            online={online ?? true}
+            gmapsUrl={gmapsUrl}
+            compact
+          />
         </div>
       )}
 

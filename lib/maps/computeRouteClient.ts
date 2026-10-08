@@ -44,12 +44,17 @@ export async function computeRouteClient(
       return {
         kind: 'transit',
         line:          td.line?.short_name || td.line?.name || '',
+        lineName:      td.line?.name,
         vehicleType:   td.line?.vehicle?.name || td.line?.vehicle?.type?.toString() || 'Transporte',
+        lineColor:     td.line?.color,
         agency:        td.line?.agencies?.[0]?.name,
         departureStop: td.departure_stop?.name ?? '',
         arrivalStop:   td.arrival_stop?.name ?? '',
         departureTime: td.departure_time?.text,
         arrivalTime:   td.arrival_time?.text,
+        // JS API: departure_time.value es un Date; REST da segundos — se
+        // normaliza aquí para que departureEpoch siempre sean segundos.
+        departureEpoch: td.departure_time?.value ? Math.floor(td.departure_time.value.getTime() / 1000) : undefined,
         numStops:      td.num_stops ?? 0,
         headsign:      td.headsign,
         distanceM,
@@ -64,5 +69,9 @@ export async function computeRouteClient(
     }
   })
 
-  return { path, durationMin: Math.round((leg.duration?.value ?? 0) / 60), steps }
+  // F5 — tarifa del tramo (JS API: route.fare = { currency, value, text }),
+  // mismo shape que la REST API.
+  const fare = route.fare ? { value: route.fare.value, currency: route.fare.currency, text: route.fare.text } : undefined
+
+  return { path, durationMin: Math.round((leg.duration?.value ?? 0) / 60), steps, fare }
 }

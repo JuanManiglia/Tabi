@@ -8,7 +8,11 @@ import { computeRoute, type RouteResult, type PlaceLocation } from '@/app/action
 
 const NS = 'route'
 const TTL_STATIC  = 30 * 24 * 60 * 60 * 1000 // 30 days for walk/drive/bike
-const TTL_TRANSIT = 10 * 60 * 1000           // 10 min for transit (times move)
+// F5 — 10 min obligaba a refacturar transit cada apertura del mapa; la
+// frescura REAL ahora la lleva el store de trayectos offline (savedAt +
+// segmentFreshness), así que esta caché de localStorage solo necesita evitar
+// llamadas repetidas dentro de la misma sesión, no modelar "cuánto vale".
+const TTL_TRANSIT = 24 * 60 * 60 * 1000      // 24h for transit (times move, but the offline store tracks real freshness)
 const MAX_PATH_POINTS = 140                  // bound localStorage footprint
 
 type Mode = 'WALKING' | 'BICYCLING' | 'TRANSIT' | 'TRANSIT_RAIL' | 'DRIVING' | 'SHINKANSEN'
@@ -22,8 +26,9 @@ export function routeKey(origin: PlaceLocation, dest: PlaceLocation, mode: strin
 }
 
 /** Evenly down-sample a polyline so cached entries stay small. Geometry stays
- *  visually identical for map rendering. */
-function decimate<T>(path: T[], max = MAX_PATH_POINTS): T[] {
+ *  visually identical for map rendering. Exportada — F5: lib/offline/segmentRoutes.ts
+ *  la reusa para decimar el path antes de guardarlo en IndexedDB. */
+export function decimate<T>(path: T[], max = MAX_PATH_POINTS): T[] {
   if (path.length <= max) return path
   const step = path.length / max
   const out: T[] = []

@@ -20,8 +20,13 @@ export type PlaceLocation = { lat: number; lng: number; googlePlaceId?: string |
 export type TransitStep = {
   /** Short line name shown on the vehicle, e.g. "L1", "M6", "120" */
   line: string
+  /** Nombre largo de la línea, e.g. "JR Nara Line" — F5: TransitStepsCard lo
+   *  usa en el chip de cabecera cuando `line` (short_name) viene vacío. */
+  lineName?: string
   /** "Bus", "Metro", "Tren", "Tranvía"... */
   vehicleType: string
+  /** Color hex de la línea (td.line.color) para el chip — F5. */
+  lineColor?: string
   /** "RENFE", "Metro de Madrid"... */
   agency?: string
   departureStop: string
@@ -30,10 +35,17 @@ export type TransitStep = {
   departureTime?: string
   /** "08:51" */
   arrivalTime?: string
+  /** Epoch en SEGUNDOS (departure_time.value) — F5: decide si "Salida HH:MM"
+   *  se muestra tal cual o como "(al guardar)" según cuánto hace que se guardó. */
+  departureEpoch?: number
   numStops: number
   /** Per-step Google instructions, plain text */
   headsign?: string
 }
+
+/** F5 — tarifa del tramo (routes[0].fare). Solo algunos países la devuelven
+ *  (Japón sí); el resto deja `fare` ausente/null. */
+export type Fare = { value: number; currency: string; text: string }
 
 export type WalkStep = {
   kind: 'walk'
@@ -50,7 +62,15 @@ export type RouteResult = {
   durationMin: number
   /** Only populated when mode === 'TRANSIT' */
   steps?: DirectionStep[]
+  /** F5 — tarifa del tramo si Google la devuelve (routes[0].fare); null si Google
+   *  respondió pero sin tarifa (país no soportado), undefined si no aplica (no-transit). */
+  fare?: Fare | null
 }
+
+/** F5 — payload compartido por DayRouteLayer/DirectionsPanel hacia el callback
+ *  `onTransitStepsComputed`/`onRouteComputed`: solo lo necesario para alimentar
+ *  `segmentRoutes` (pasos + tarifa), sin la geometría del path. */
+export type SegmentStepsMap = Record<string, Pick<RouteResult, 'steps' | 'fare'>>
 
 // Use place_id when available — Google snaps to the correct transit stop
 function locationParam(loc: PlaceLocation): string {
@@ -162,6 +182,13 @@ async function computeRouteUncached(
 
   const result: RouteResult = { path, durationMin: Math.round(leg.duration.value / 60) }
 
+  // F5 — tarifa del tramo completo (Google la da a nivel de ruta, no de paso).
+  // Solo algunos países la devuelven (Japón sí); el resto no incluye `fare`.
+  if (data.routes[0].fare) {
+    const f = data.routes[0].fare
+    result.fare = { value: f.value, currency: f.currency, text: f.text }
+  }
+
   // Steps are produced for every mode now — walking, driving and cycling also
   // benefit from a turn-by-turn list. Transit steps preserve the line / stop
   // / time metadata; other modes fall through to a plain instruction row.
@@ -173,12 +200,15 @@ async function computeRouteUncached(
       return {
         kind: 'transit',
         line:          td.line?.short_name || td.line?.name || '',
+        lineName:      td.line?.name,
         vehicleType:   td.line?.vehicle?.name || td.line?.vehicle?.type || 'Transporte',
+        lineColor:     td.line?.color,
         agency:        td.line?.agencies?.[0]?.name,
         departureStop: td.departure_stop?.name ?? '',
         arrivalStop:   td.arrival_stop?.name ?? '',
         departureTime: td.departure_time?.text,
         arrivalTime:   td.arrival_time?.text,
+        departureEpoch: td.departure_time?.value,
         numStops:      td.num_stops ?? 0,
         headsign:      td.headsign,
         distanceM,
@@ -232,6 +262,7 @@ interface DirectionsStep {
     line?: {
       short_name?: string
       name?: string
+      color?: string
       vehicle?: { name?: string; type?: string }
       agencies?: Array<{ name: string }>
     }
