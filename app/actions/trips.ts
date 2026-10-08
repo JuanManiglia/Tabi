@@ -166,7 +166,7 @@ export async function cloneTrip(sourceTripId: string): Promise<void> {
     sb.from('trips').select('title, cover_url, start_date, end_date, currency, budget, notes, template_description, is_template').eq('id', sourceTripId).single(),
     sb.from('trip_destinations').select('city, country, lat, lng, sort_order').eq('trip_id', sourceTripId).order('sort_order'),
     sb.from('trip_days').select('id, day_number, date, title').eq('trip_id', sourceTripId).order('day_number'),
-    sb.from('places').select('trip_day_id, title, category, notes, address, lat, lng, google_place_id, photo_url, start_time, end_time, duration_min, duration_source, cost, is_shared, split_count, segment_note, sort_order, starred, next_mode, split_mode').eq('trip_id', sourceTripId).order('sort_order'),
+    sb.from('places').select('trip_day_id, title, category, notes, address, lat, lng, google_place_id, photo_url, start_time, end_time, duration_min, duration_source, cost, is_shared, split_count, segment_note, sort_order, starred, next_mode').eq('trip_id', sourceTripId).order('sort_order'),
     sb.from('accommodations').select('name, address, lat, lng, check_in_date, check_out_date, check_in_time, check_out_time, confirmation_no, cost, notes').eq('trip_id', sourceTripId),
     sb.from('flights').select('airline, flight_number, departure_airport, departure_city, departure_date, departure_time, arrival_airport, arrival_city, arrival_date, arrival_time, confirmation_no, cost, notes, sort_order').eq('trip_id', sourceTripId).order('sort_order'),
   ])
@@ -213,7 +213,7 @@ export async function exportTripData(tripId: string): Promise<TripExportData> {
     sb.from('trips').select('title, cover_url, start_date, end_date, currency, budget, notes, template_description').eq('id', tripId).single(),
     sb.from('trip_destinations').select('city, country, lat, lng, sort_order').eq('trip_id', tripId).order('sort_order'),
     sb.from('trip_days').select('id, day_number, date, title').eq('trip_id', tripId).order('day_number'),
-    sb.from('places').select('trip_day_id, title, category, notes, address, lat, lng, google_place_id, photo_url, start_time, end_time, duration_min, duration_source, cost, is_shared, split_count, segment_note, sort_order, starred, next_mode, split_mode').eq('trip_id', tripId).order('sort_order'),
+    sb.from('places').select('trip_day_id, title, category, notes, address, lat, lng, google_place_id, photo_url, start_time, end_time, duration_min, duration_source, cost, is_shared, split_count, segment_note, sort_order, starred, next_mode').eq('trip_id', tripId).order('sort_order'),
     sb.from('accommodations').select('name, address, lat, lng, check_in_date, check_out_date, check_in_time, check_out_time, confirmation_no, cost, notes').eq('trip_id', tripId),
     sb.from('flights').select('airline, flight_number, departure_airport, departure_city, departure_date, departure_time, arrival_airport, arrival_city, arrival_date, arrival_time, confirmation_no, cost, notes, sort_order').eq('trip_id', tripId).order('sort_order'),
   ])

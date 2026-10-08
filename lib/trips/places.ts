@@ -84,7 +84,12 @@ export async function getTripItinerary(tripId: string): Promise<DayWithPlaces[]>
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const { data: places, error: placesError } = await (supabase
     .from('places')
-    .select('id, trip_id, trip_day_id, title, category, notes, address, lat, lng, google_place_id, photo_url, start_time, end_time, duration_min, duration_source, cost, is_shared, split_count, segment_note, sort_order, starred, next_mode, paid_by, split_mode')
+    // Hotfix Ronda S — select('*') en vez de la lista explícita: con la lista,
+    // una columna que todavía no exista en producción (p. ej. split_mode antes
+    // de aplicar la 040) tumbaba TODO el itinerario ("Algo salió mal cargando
+    // tus viajes"). Con '*' la columna simplemente no viene y el código degrada
+    // (splitModeOf deriva el modo de is_shared). Realtime ya entrega filas enteras.
+    .select('*')
     .eq('trip_id', tripId)
     .order('sort_order') as any) as { data: Place[] | null; error: { message: string } | null }
 
