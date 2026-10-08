@@ -10,6 +10,8 @@ import { type TravelMode, DAY_COLORS } from '@/lib/trips/routes'
 import { effectiveDwellMin } from '@/lib/trips/schedule'
 import { createPlace, updatePlaceNotes, updatePlaceExpense, togglePlaceStarred, updatePlaceDuration, refreshPlacePhoto } from '@/app/actions/places'
 import { DurationEditor } from '@/components/itinerary/DurationEditor'
+import { ExpenseSheet } from '@/components/itinerary/ExpenseSheet'
+import { type BudgetMember } from '@/lib/trips/budget'
 import { useCurrency, currencySymbol } from '@/lib/context/CurrencyContext'
 import { addToWishlist } from '@/app/actions/wishlist'
 import { type PlaceLocation, type DirectionStep } from '@/app/actions/routes'
@@ -149,6 +151,13 @@ interface Props {
    *  aplicada o no hay sesión — la ficha simplemente no pinta la fila. */
   social?: TripSocial
   onVote?: (placeId: string, value: -1 | 0 | 1) => void
+  /** Ronda S — dueño del viaje (fallback de paid_by), miembros seleccionables
+   *  y quién mira — mismos props que ExpenseSheet/PlaceItem, para que el
+   *  botón "Coste" de la ficha abra el MISMO editor de reparto (en vez del
+   *  mini-editor que convertía cualquier gasto en personal del dueño). */
+  ownerId?: string
+  members?: BudgetMember[]
+  viewerId?: string | null
 }
 
 export function MapPanel(props: Props) {
@@ -286,7 +295,7 @@ async function fetchPlaceEnrichment(
   }
 }
 
-function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focusRequest, directionsRequest, segmentModes, onDurationsComputed, onTransitStepsComputed, wishlistPlaces, onWishlistAdd, onPlacePanelOpenChange, onPreviewOpenChange, onActivePlaceChange, onSearchOpenChange, onItinerarySelect, closedPlaceIds, permanentlyClosedIds, onPlacePatched, canEdit = true, social, onVote }: Props) {
+function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focusRequest, directionsRequest, segmentModes, onDurationsComputed, onTransitStepsComputed, wishlistPlaces, onWishlistAdd, onPlacePanelOpenChange, onPreviewOpenChange, onActivePlaceChange, onSearchOpenChange, onItinerarySelect, closedPlaceIds, permanentlyClosedIds, onPlacePatched, canEdit = true, social, onVote, ownerId, members = [], viewerId }: Props) {
   const [selected, setSelected]           = useState<SelectedPlace | null>(null)
   // Fuente de verdad para estancia/⭐ de una parada GUARDADA: SIEMPRE los datos
   // vivos de `places` (mismo `items` que alimenta el resto del itinerario) en
@@ -378,8 +387,13 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
   const [visited, setVisited]         = useState(false)
   const [noteEditing, setNoteEditing] = useState(false)
   const [noteVal, setNoteVal]         = useState('')
-  const [costEditing, setCostEditing] = useState(false)
-  const [costVal, setCostVal]         = useState('')
+  // Ronda S — la ficha ya NO tiene su propio mini-editor de coste (bug real:
+  // guardaba SIEMPRE is_shared=false/split_count=1/paid_by perdido, ver
+  // Diagnóstico #3). El botón "Coste" abre el MISMO ExpenseSheet que
+  // PlaceItem, con los valores reales de `livePlace` (fuente única, nunca un
+  // espejo local — D18) y los guarda con onPlacePatched (D17/D18) + revert.
+  const [expenseSheetOpen, setExpenseSheetOpen] = useState(false)
+  const [savingExpense, setSavingExpense]       = useState(false)
   const [foodOpen, setFoodOpen]       = useState(false)
   const [foodCenter, setFoodCenter]   = useState<{ lat: number; lng: number } | null>(null)
   const [guide, setGuide]             = useState('')
@@ -433,9 +447,8 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
     if (!selected?.savedPlaceId) return
     const sp = places.find(p => p.id === selected.savedPlaceId)
     setVisited(typeof window !== 'undefined' && window.localStorage.getItem(`tabi:visited:${selected.savedPlaceId}`) === '1')
-    setNoteEditing(false); setCostEditing(false)
+    setNoteEditing(false); setExpenseSheetOpen(false)
     setNoteVal(sp?.notes ?? '')
-    setCostVal(sp?.cost != null ? String(sp.cost) : '')
   }, [selected?.savedPlaceId]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const toggleVisited = () => {
@@ -450,13 +463,28 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
     try { await updatePlaceNotes(id, noteVal.trim(), tripId); toast.success('Nota guardada') }
     catch { toast.error('No se pudo guardar la nota') }
   }
-  const saveCost = async () => {
+  // Ronda S — mismo patrón que PlaceItem.handleSheetSave: patchea `items` en
+  // el padre (onPlacePatched, D17/D18) ANTES de escribir, revert con el
+  // valor previo si falla. `livePlace` (no `selected`) es la fuente de
+  // verdad — mismo motivo que liveStarred/liveDurationMin más arriba.
+  const handleSaveExpense = async (cost: number | null, shared: boolean, count: number, paidBy: string | null, splitIds: string[] | null) => {
     const id = selected?.savedPlaceId
     if (!id) return
-    const c = costVal ? parseFloat(costVal) : null
-    setCostEditing(false)
-    try { await updatePlaceExpense(id, c, false, 1, tripId); toast.success('Coste guardado') }
-    catch { toast.error('No se pudo guardar el coste') }
+    setSavingExpense(true)
+    const prev = livePlace
+      ? { cost: livePlace.cost, is_shared: livePlace.is_shared, split_count: livePlace.split_count, paid_by: livePlace.paid_by, split_member_ids: livePlace.split_member_ids }
+      : null
+    onPlacePatched?.(id, { cost, is_shared: shared, split_count: count, paid_by: paidBy, split_member_ids: splitIds })
+    try {
+      await updatePlaceExpense(id, cost, shared, count, tripId, paidBy, splitIds)
+      setExpenseSheetOpen(false)
+    } catch (e) {
+      if (prev) onPlacePatched?.(id, prev)
+      const msg = e instanceof Error ? e.message : 'error desconocido'
+      toast.error(`No se pudo guardar el gasto: ${msg}`)
+    } finally {
+      setSavingExpense(false)
+    }
   }
   const [selectedDayId, setSelectedDayId] = useState<string>(days[0]?.id ?? '')
   const [searchOpen, setSearchOpen]       = useState(false)
@@ -1322,6 +1350,26 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
         onCreated={() => setPhotoSpotReloadKey(k => k + 1)}
       />
 
+      {/* Ronda S — botón "Coste" de la ficha: mismo editor que PlaceItem, con
+          los valores vivos de `livePlace` (nunca un espejo local, D18). */}
+      {selected?.savedPlaceId && (
+        <ExpenseSheet
+          open={expenseSheetOpen}
+          placeTitle={selected.name}
+          initialCost={livePlace?.cost ?? null}
+          initialIsShared={livePlace?.is_shared ?? false}
+          initialSplitCount={livePlace?.split_count ?? 1}
+          saving={savingExpense}
+          onClose={() => setExpenseSheetOpen(false)}
+          onSave={handleSaveExpense}
+          paidBy={livePlace?.paid_by}
+          ownerId={ownerId}
+          members={members}
+          viewerId={viewerId}
+          initialSplitMemberIds={livePlace?.split_member_ids}
+        />
+      )}
+
       {/* ── Rich detail panel (mobile: centered card · desktop: right side rail) ──── */}
       <AnimatePresence>
         {selected && (
@@ -1812,25 +1860,28 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
                     </button>
                     {canEdit ? (
                       <button
-                        onClick={() => { setNoteEditing(v => !v); setCostEditing(false) }}
+                        onClick={() => { setNoteEditing(v => !v) }}
                         className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[12px] font-medium bg-surface-subtle text-ink-muted hover:text-ink transition-colors"
                       >
                         <StickyNote size={13} />
                         {noteVal ? 'Nota' : '+ Nota'}
                       </button>
                     ) : null}
+                    {/* Ronda S — "Coste" abre el MISMO ExpenseSheet que
+                        PlaceItem (reparto dinámico/participantes/paid_by) en
+                        vez del mini-editor que perdía is_shared/paid_by. */}
                     {canEdit ? (
                       <button
-                        onClick={() => { setCostEditing(v => !v); setNoteEditing(false) }}
+                        onClick={() => setExpenseSheetOpen(true)}
                         className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[12px] font-medium bg-surface-subtle text-ink-muted hover:text-ink transition-colors"
                       >
                         <Wallet size={13} />
-                        {costVal ? `${symbol} ${costVal}` : '+ Costo'}
+                        {livePlace?.cost != null ? `${symbol} ${livePlace.cost}` : '+ Coste'}
                       </button>
-                    ) : costVal ? (
+                    ) : livePlace?.cost != null ? (
                       <span className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[12px] font-medium bg-surface-subtle text-ink-muted">
                         <Wallet size={13} />
-                        {symbol} {costVal}
+                        {symbol} {livePlace.cost}
                       </span>
                     ) : null}
                   </div>
@@ -1849,24 +1900,6 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
                   )}
                   {(!canEdit || !noteEditing) && noteVal && (
                     <p className="text-[12.5px] text-ink-muted italic leading-snug">{noteVal}</p>
-                  )}
-
-                  {/* Cost editor */}
-                  {canEdit && costEditing && (
-                    <div className="flex items-center gap-2">
-                      <span className="text-[13px] text-ink-faint">{symbol}</span>
-                      <input
-                        type="number" min="0" step="0.01"
-                        value={costVal}
-                        onChange={e => setCostVal(e.target.value)}
-                        autoFocus
-                        placeholder="0"
-                        className="flex-1 text-[13px] text-ink bg-surface-subtle border border-brand-400/30 rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-brand-400/30"
-                      />
-                      <button onClick={saveCost} className="px-3 py-2 bg-brand-400 text-white text-[12px] font-semibold rounded-xl hover:bg-brand-500 transition-colors">
-                        Guardar
-                      </button>
-                    </div>
                   )}
 
                   <button

@@ -1172,6 +1172,9 @@ function ItineraryTab({ trip, itinerary, items, setItems, onExpenseChange, owner
               canEdit={canEdit}
               social={social}
               onVote={onVote}
+              ownerId={ownerId}
+              members={members}
+              viewerId={viewerId}
             />
           ) : (
             <OfflineDisabledPanel label="El mapa vuelve al recuperar conexión" className="w-full h-full" />
@@ -1295,6 +1298,9 @@ function MobileMapSection({ trip, itinerary, items, wishlistPlaces, onWishlistAd
           directionsRequest={directionsRequest}
           social={social}
           onVote={onVote}
+          ownerId={ownerId}
+          members={members}
+          viewerId={viewerId}
         />
       ) : (
         // El mapa se apaga, pero el sheet de abajo sigue vivo — su pestaña
