@@ -9,7 +9,7 @@ tags: [tabi, supabase, schema, rls]
 # Esquema de Backend (Supabase)
 
 > [!note] Estado
-> Migraciones **001–034** aplicadas en producción (las recientes se aplican a mano en
+> Migraciones **001–040** aplicadas en producción (las recientes se aplican a mano en
 > el SQL Editor y se registran en `supabase/migrations/`).
 
 ## Modelo de datos (núcleo)
@@ -61,6 +61,7 @@ Funciones (`003_fix_rls_recursion.sql`): `is_trip_owner`, `is_trip_admin`,
 | SELECT del viaje y todo su contenido | owner + colaborador aceptado (+ público si `is_public` en share) |
 | INSERT/UPDATE/DELETE del plan (places, days, stays, flights, bookings, notas, checklist, diario…) | owner + editor |
 | **Excepción wishlist** (034) | INSERT en `places` con `trip_day_id IS NULL` → cualquier colaborador aceptado |
+| Participantes del reparto (039) | SELECT cualquier miembro; INSERT/DELETE owner + editor |
 | Votos y comentarios (028) | cualquier colaborador aceptado (opinar ≠ editar) |
 | Invitar / expulsar colaboradores | owner + admin (ni editores) |
 
@@ -83,3 +84,9 @@ Funciones (`003_fix_rls_recursion.sql`): `is_trip_owner`, `is_trip_admin`,
 | 032 | `duration_source` + **`place_dwell`** (caché global de estancias) |
 | 033 | `is_shared`/`split_count` en stays/flights/bookings |
 | 034 | Excepción wishlist para viewers en `places_insert` |
+| 035 | `users_select_shared`: perfil legible entre miembros de un mismo viaje |
+| 036 | `paid_by` en las 4 tablas con coste + `trip_member_budgets` (presupuesto por persona) |
+| 037 | `place_review_summaries` (caché IA compartida de reseñas) |
+| 038 | `trip_attachments.trip_day_id` + `doc_type` (sección Documentos) |
+| 039 | `places.added_by` + `expense_split_members` (participantes del reparto) |
+| 040 | `split_mode` ('personal'\|'group'\|'per_person') en places/accommodations/flights/trip_bookings |

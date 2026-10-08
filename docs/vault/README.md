@@ -32,7 +32,7 @@ La tesis: **tan bonito como Wanderlog, pero rápido**.
 ## 03 — TRD
 - [[TRD]] — stack, decisiones técnicas, modelo de costes de APIs, preguntas abiertas
 - [[Arquitectura]] — diagramas de sistema y secuencia, responsabilidades por componente
-- [[Esquema-Backend]] — modelo de datos (ER), migraciones 001–034, modelo RLS de roles
+- [[Esquema-Backend]] — modelo de datos (ER), migraciones 001–040, modelo RLS de roles
 - [[Motor-de-Tiempos]] — deep-dive del subsistema diferencial: estancias, llegadas, GPS en vivo, sugeridor
 
 ## 04 — Diseño
@@ -54,7 +54,7 @@ La tesis: **tan bonito como Wanderlog, pero rápido**.
 | Nativa | Capacitor (cascarón sobre la web en Vercel); RN solo con tracción | [[Decision-Log]] |
 | Tipografía | **Se mantiene Playfair (serif)** — decisión del fundador | [[Diseno-UX-UI]] |
 | Tiempos | Estancia por lugar (manual > IA cacheada > categoría) + cronograma encadenado | [[Motor-de-Tiempos]] |
-| Gastos | Todo entra al presupuesto (lugares+hotel+transporte+reservas) con reparto ÷N; el presupuesto mide **mi** gasto | [[Decision-Log]] |
+| Gastos | Todo entra al presupuesto (lugares+hotel+transporte+reservas) con tres modos: Personal / Del grupo (÷N dinámico) / Por persona (precio por cabeza); el presupuesto mide **mi** gasto | [[Decision-Log]] |
 | Roles | owner / admin / editor / viewer; lector = ver + wishlist + opinar | [[Esquema-Backend]] |
 | Monetización | Freemium 3 tiers ($0 / $4.99 / $29) diseñado; Stripe cuando haya ~10 early adopters | [[PRD]] |
 | Estado compartido | Fuente única en `TripDetailView`; callbacks estables (lección del bucle infinito) | [[Arquitectura]] |

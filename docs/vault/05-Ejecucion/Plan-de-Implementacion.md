@@ -32,6 +32,7 @@ tags: [tabi, plan, roadmap]
 | Ronda P | **El mapa de verdad** (comparativa con vídeos reales): ruta gruesa color del día, flechas/swipe entre puntos en la previa, aterrizaje mapa→itinerario en la tarjeta vista, gestos del carrusel aislados, Places en español, previa nunca sobre el sheet | 2026-08-11 |
 | Ronda Q | **Investigación profunda de Wanderlog** (27 frames + DOM medido) → escala tipográfica móvil, asomo en la previa, lightbox, "Abrir en", frase social de estancia, reacciones 👍👎, resumen IA de reseñas (migración 037, caché compartida), "Preguntar a la IA" con contexto | 2026-08-11 |
 | Ronda R | **Lista para Japón**: modo offline (SW artesanal + snapshot IndexedDB; reemplazó un next-pwa roto que cacheaba Supabase 24h), avisos del día, sección Documentos (migración 038), transporte por email, porqués IA, autor de deseos + reparto por participantes (migración 039). R4 mapa silenciado = consola de Google (pendiente del fundador) | 2026-08-11 |
+| Ronda S | **Reparto de gastos real + trayectos sin conexión** (D30): modos Personal / Del grupo (÷N dinámico, "Entre algunos") / Por persona (precio por cabeza, migración 040 `split_mode`), mismo editor en paradas/hospedaje/transporte/reservas y ficha del mapa; tipo ferry y desglose de transporte en el presupuesto; F5: tarifa y sentido de Google, trayectos guardados en IndexedDB, tarjeta "Trayectos del viaje · sin conexión". Mockups de F1/F2/F6 pendientes de aprobar. Método nuevo: Fable planifica y verifica, Sonnet construye | 2026-10-08 |
 
 Método de trabajo que funcionó: **diseño con grill → specs por rondas → agente ejecutor
 supervisado** (commit+deploy+informe por ronda, verificación visual pre-deploy,
@@ -45,8 +46,8 @@ despliega sin OK explícito del fundador.
 ### Ahora (antes/durante el viaje de noviembre)
 1. **Rodaje de campo — Japón nov 2026** *(definition of done: un día completo guiado
    solo por Modo Hoy + GPS en vivo sin abrir otra app)*. Los fallos de terreno definen rondas.
-2. Flecos menores: `parseFlightEmail` con tipo de transporte; unificar distancia de
-   TodaySection con el [[Motor-de-Tiempos]]; v1.1 IA redacta el porqué de las sugerencias.
+2. Ronda S pendiente de aprobar: F1 nombre local + modo Enseñar, F2 Traducir, F6 gasto
+   rápido + presupuesto diario + conversor (mockups en el artifact de la Ronda S).
 
 ### Después (con las señales acordadas)
 3. **Gamificación F1** (badges/niveles/XP/Pro temporal) → F2 photo spots ampliados.

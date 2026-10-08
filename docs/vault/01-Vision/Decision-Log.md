@@ -290,3 +290,36 @@ deploy único para ahorrar minutos de Actions.
 Map IDs de Cloud (vector) y los styles JSON inline no aplican; se estila desde la
 consola de Google (acción del fundador, pendiente). Tipo 'ferry' propio (migración
 futura si se pide). Filtrado del chip de documentos por día (pulido futuro).
+
+### D30 · Ronda S: reparto de gastos real y trayectos sin conexión (2026-10-08)
+**Decisión (G, reparto):** tres modos de reparto explícitos en paradas, hospedaje,
+transporte y reservas — **Personal** (lo paga uno, `paid_by`), **Del grupo** (un
+total que se divide entre los miembros ACTUALES del viaje, N dinámico; "Entre
+algunos" guarda un subconjunto en `expense_split_members`) y **Por persona** (precio
+por cabeza: cada participante suma el importe entero; total del viaje = importe × n).
+Migración 040 (`split_mode` en las 4 tablas; NULL = comportamiento anterior). Defaults
+al crear: transporte y entradas/tours → Por persona; hospedaje y coche → Del grupo;
+paradas → Personal. Un mismo `SplitModeSelector` en todos los editores, incluida la
+ficha del mapa (que antes convertía cualquier coste en personal del dueño). Tipo
+`ferry` propio en Transporte y desglose Vuelos/Shinkansen/Tren/Bus/Ferry/Coche dentro
+de la categoría Transporte del presupuesto.
+**Por qué:** la captura real del fundador: un vuelo de 910 € contaba solo al dueño y
+"Del grupo" lo habría dividido ÷3 — ninguno de los dos es lo que pasa con un billete
+("los vuelos tienen que sumarse a cada uno igual"). Además `split_count` se congelaba
+al guardar (÷2 para siempre aunque entrara un tercero) y el sheet guardaba filas de
+participantes para todos por defecto, lo que también congelaba el reparto.
+**Decisión (F5, trayectos):** Directions ya devolvía línea, sentido (`headsign`),
+paradas, horas y tarifa; ahora se parsea la tarifa y el color de línea, los pasos de
+transit viven UNA vez en `TripDetailView` (`segmentRoutes`; antes solo en escritorio,
+en móvil ni llegaban) y cada ruta calculada se guarda en IndexedDB (`segment-routes`,
+BD `tabi-offline` v2) con `savedAt` y etiqueta de frescura ("orientativo"). Tarjeta
+"Trayectos del viaje · sin conexión" en Transporte con "Guardar los que faltan"
+(pasa por la cuota `maps`). TTL de transit en localStorage 10 min → 24 h.
+**Proceso:** "planear y testear con Fable, construir con Sonnet": specs cerradas en
+scratchpad, agentes Sonnet para código y mockups, verificación independiente (tsc,
+vitest, capturas) antes de reportar. Inspiración legítima: patrones de BeJapón (modo
+Enseñar, traducir, trayectos con sentido y tarifa, gasto rápido); se aprobaron G y F5.
+**Descartado/limitado:** andén (Google no lo da); solo la salida que devolvió Google
+(no lista de próximas); "Apuntar en gastos" espera a F6; F1 (nombre local + Enseñar),
+F2 (Traducir) y F6 (gasto rápido) quedan como mockups aprobables en el artifact de la
+Ronda S.
