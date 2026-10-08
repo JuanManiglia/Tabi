@@ -71,12 +71,19 @@ export function BookingsSection({ tripId, mode = 'general', tripPeopleCount, can
   const [splitCount, setSplitCount] = useState(2)
   const [splitMemberIds, setSplitMemberIds] = useState<string[] | null>(null)
 
+  // Hotfix Ronda S — la sección pintaba NULL mientras cargaba y, si la
+  // server action no respondía (función fría, sesión caducada, red), se
+  // quedaba en blanco para siempre ("las reservas no abren"). Ahora: esqueleto
+  // visible al instante, timeout de 12 s y estado de error con "Reintentar".
+  const [loadError, setLoadError] = useState(false)
   const reload = useCallback(async () => {
+    setLoading(true); setLoadError(false)
+    const timeout = new Promise<never>((_, reject) => setTimeout(() => reject(new Error('timeout')), 12_000))
     try {
-      const res = await getTripBookings(tripId)
+      const res = await Promise.race([getTripBookings(tripId), timeout])
       setAvailable(res.available)
       setBookings(res.bookings)
-    } catch { /* keep previous */ }
+    } catch { setLoadError(true) }
     finally { setLoading(false) }
   }, [tripId])
 
@@ -127,7 +134,36 @@ export function BookingsSection({ tripId, mode = 'general', tripPeopleCount, can
     }
   }
 
-  if (loading) return null
+  if (loading) {
+    // En Transporte (carMode) el bloque es secundario: sin esqueleto, igual que antes.
+    if (carMode) return null
+    return (
+      <div className="max-w-xl space-y-3" aria-busy="true">
+        <div className="h-24 rounded-2xl bg-surface-subtle animate-pulse" />
+        <div className="h-12 rounded-2xl bg-surface-subtle animate-pulse" />
+      </div>
+    )
+  }
+  if (loadError) {
+    if (carMode) return null
+    return (
+      <div className="max-w-xl">
+        <div className="flex flex-col items-center text-center py-12">
+          <div className="w-14 h-14 rounded-2xl bg-surface-subtle flex items-center justify-center mb-4">
+            <Ticket size={24} className="text-ink-faint" />
+          </div>
+          <p className="font-display text-display-xs text-ink font-semibold">No se pudieron cargar las reservas</p>
+          <p className="text-ink-muted text-sm mt-2 text-balance">Revisa la conexión o vuelve a intentarlo.</p>
+          <button
+            onClick={reload}
+            className="mt-4 px-4 py-2 rounded-xl bg-brand-400 text-white text-sm font-semibold hover:bg-brand-500 transition-colors"
+          >
+            Reintentar
+          </button>
+        </div>
+      </div>
+    )
+  }
 
   const visible = bookings.filter(b => visibleKinds.includes(b.kind))
   // En Transporte, el bloque de coche solo aparece si hay algo o al añadir

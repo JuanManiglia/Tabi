@@ -22,3 +22,9 @@ ALTER TABLE places         ADD COLUMN split_mode TEXT CHECK (split_mode IN ('per
 ALTER TABLE accommodations ADD COLUMN split_mode TEXT CHECK (split_mode IN ('personal', 'group', 'per_person'));
 ALTER TABLE flights        ADD COLUMN split_mode TEXT CHECK (split_mode IN ('personal', 'group', 'per_person'));
 ALTER TABLE trip_bookings  ADD COLUMN split_mode TEXT CHECK (split_mode IN ('personal', 'group', 'per_person'));
+
+-- Backfill (hotfix Ronda S): los transportes YA guardados sin reparto
+-- (is_shared=false, split_mode NULL) pasan a 'per_person' — un billete es
+-- un precio por cabeza y así lo esperaba el fundador ("los vuelos tienen que
+-- sumarse a cada uno igual"). Los demás tipos de gasto no se tocan.
+UPDATE flights SET split_mode = 'per_person' WHERE split_mode IS NULL AND is_shared = false;
