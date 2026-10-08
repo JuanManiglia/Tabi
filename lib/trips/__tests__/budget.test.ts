@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { computeBudgetTotals, type BudgetMember } from '../budget'
+import { computeBudgetTotals, effectiveSplitCount, shareOf, type BudgetMember } from '../budget'
 import { type Place, type DayWithPlaces } from '../places'
 
 // Ronda O — gastos personales por colaborador (migración 036: paid_by en las
@@ -8,6 +8,7 @@ import { type Place, type DayWithPlaces } from '../places'
 
 const OWNER_ID = 'owner-1'
 const BOB_ID   = 'bob-2'
+const CARLA_ID = 'carla-3'
 
 function makePlace(overrides: Partial<Place> = {}): Place {
   return {
@@ -27,6 +28,11 @@ function makeDay(id: string, places: Place[]): DayWithPlaces {
 const MEMBERS: BudgetMember[] = [
   { id: OWNER_ID, name: 'Ana', avatarUrl: null },
   { id: BOB_ID,   name: 'Bob', avatarUrl: null },
+]
+
+const MEMBERS_3: BudgetMember[] = [
+  ...MEMBERS,
+  { id: CARLA_ID, name: 'Carla', avatarUrl: null },
 ]
 
 describe('computeBudgetTotals — Ronda O, atribución por persona', () => {
@@ -58,17 +64,19 @@ describe('computeBudgetTotals — Ronda O, atribución por persona', () => {
     expect(bobTotals.personalTotal).toBe(65)
   })
 
-  it('gasto compartido: myGroupShare y "compartidos" por persona son el mismo valor para todos (sin lista de participantes en el esquema)', () => {
+  it('gasto compartido: myGroupShare y "compartidos" por persona son el mismo valor para todos (sin lista de participantes, reparto por N dinámico = members.length)', () => {
     const items = { d1: [makePlace({ id: 'p1', cost: 100, is_shared: true, split_count: 2, paid_by: null })] }
     const day = makeDay('d1', items.d1)
     const totals = computeBudgetTotals([day], items, [], [], [], OWNER_ID, MEMBERS, OWNER_ID)
 
+    // Ronda S — ÷N dinámico (members.length = 2), no ÷split_count guardado
+    // (aquí coinciden porque hay 2 miembros, ver describe de abajo para 3).
     expect(totals.myGroupShare).toBe(50)
     expect(totals.groupTotal).toBe(100)
     const ana = totals.porPersona.find(p => p.memberId === OWNER_ID)!
     const bob = totals.porPersona.find(p => p.memberId === BOB_ID)!
     expect(ana.compartidos).toBe(50)
-    expect(bob.compartidos).toBe(50) // idéntico — misma limitación que myGroupShare
+    expect(bob.compartidos).toBe(50) // idéntico — mismo reparto dinámico para todos
   })
 
   it('porPersona: personal se atribuye correctamente y total = personal + compartidos', () => {
@@ -140,15 +148,91 @@ describe('computeBudgetTotals — Ronda R (R7), reparto por participantes (migra
     expect(bob.compartidos).toBe(45)
   })
 
-  it('split_member_ids vacío o ausente: comportamiento actual (todos, vía split_count) — compatibilidad', () => {
+  it('split_member_ids vacío o ausente: comportamiento actual (todos, vía reparto dinámico) — compatibilidad', () => {
     const withEmptyArray = { d1: [makePlace({ id: 'p1', cost: 100, is_shared: true, split_count: 2, paid_by: null, split_member_ids: [] })] }
     const day1 = makeDay('d1', withEmptyArray.d1)
     const totals1 = computeBudgetTotals([day1], withEmptyArray, [], [], [], OWNER_ID, MEMBERS, OWNER_ID)
-    expect(totals1.myGroupShare).toBe(50) // legacy: cost/split_count, no 0
+    expect(totals1.myGroupShare).toBe(50) // sin filas: ÷members.length (2), no 0
 
     const withoutField = { d1: [makePlace({ id: 'p1', cost: 100, is_shared: true, split_count: 2, paid_by: null })] }
     const day2 = makeDay('d1', withoutField.d1)
     const totals2 = computeBudgetTotals([day2], withoutField, [], [], [], OWNER_ID, MEMBERS, OWNER_ID)
     expect(totals2.myGroupShare).toBe(50)
+  })
+})
+
+describe('computeBudgetTotals — Ronda S, reparto dinámico por N miembros actuales (sin participantes)', () => {
+  it('gasto del grupo guardado con split_count 2 pero 3 miembros actuales: se reparte ÷3, no ÷split_count', () => {
+    const items = { d1: [makePlace({ id: 'p1', cost: 90, is_shared: true, split_count: 2, paid_by: null })] }
+    const day = makeDay('d1', items.d1)
+    const totals = computeBudgetTotals([day], items, [], [], [], OWNER_ID, MEMBERS_3, OWNER_ID)
+    expect(totals.myGroupShare).toBe(30) // 90/3, no 90/2 (split_count guardado ya no manda)
+    const carla = totals.porPersona.find(p => p.memberId === CARLA_ID)!
+    expect(carla.compartidos).toBe(30)
+  })
+
+  it('un gasto guardado ÷2 pasa a ÷3 al entrar un tercer miembro, SIN tocar el gasto', () => {
+    const place = makePlace({ id: 'p1', cost: 90, is_shared: true, split_count: 2, paid_by: null })
+    const items = { d1: [place] }
+    const day = makeDay('d1', items.d1)
+
+    const with2 = computeBudgetTotals([day], items, [], [], [], OWNER_ID, MEMBERS, OWNER_ID)
+    expect(with2.myGroupShare).toBe(45) // 90/2 — solo 2 miembros todavía
+
+    const with3 = computeBudgetTotals([day], items, [], [], [], OWNER_ID, MEMBERS_3, OWNER_ID)
+    expect(with3.myGroupShare).toBe(30) // mismo `place`, el mismo split_count:2 — ahora ÷3
+  })
+
+  it('viaje en solitario (members.length 1): el gasto del grupo cae al split_count de siempre (legacy)', () => {
+    const items = { d1: [makePlace({ id: 'p1', cost: 50, is_shared: true, split_count: 2, paid_by: null })] }
+    const day = makeDay('d1', items.d1)
+    const totals = computeBudgetTotals([day], items, [], [], [], OWNER_ID, [MEMBERS[0]], OWNER_ID)
+    expect(totals.myGroupShare).toBe(25) // 50/2 — con <2 miembros manda split_count
+  })
+
+  it('con participantes reales (subconjunto estricto): el reparto NO cambia al crecer members', () => {
+    const items = {
+      d1: [makePlace({ id: 'p1', cost: 90, is_shared: true, split_count: 3, paid_by: null, split_member_ids: [OWNER_ID, BOB_ID] })],
+    }
+    const day = makeDay('d1', items.d1)
+    const with2 = computeBudgetTotals([day], items, [], [], [], OWNER_ID, MEMBERS, OWNER_ID)
+    const with3 = computeBudgetTotals([day], items, [], [], [], OWNER_ID, MEMBERS_3, OWNER_ID)
+    expect(with2.myGroupShare).toBe(45) // 90 / 2 participantes marcados
+    expect(with3.myGroupShare).toBe(45) // Carla entra al viaje pero no al reparto — sigue ÷2
+    const carla = with3.porPersona.find(p => p.memberId === CARLA_ID)!
+    expect(carla.compartidos).toBe(0) // no participa — 0, no una porción de los 3 "miembros"
+  })
+
+  it('effectiveSplitCount: participantes reales > miembros actuales > split_count legacy', () => {
+    const withParticipants = makePlace({ cost: 90, is_shared: true, split_count: 5, split_member_ids: [OWNER_ID, BOB_ID] })
+    expect(effectiveSplitCount(withParticipants, MEMBERS_3)).toBe(2) // el subconjunto manda sobre members.length y split_count
+
+    const dynamicGroup = makePlace({ cost: 90, is_shared: true, split_count: 2 })
+    expect(effectiveSplitCount(dynamicGroup, MEMBERS_3)).toBe(3) // sin filas, members.length (3) manda sobre split_count (2)
+
+    const legacySolo = makePlace({ cost: 90, is_shared: true, split_count: 2 })
+    expect(effectiveSplitCount(legacySolo, [MEMBERS[0]])).toBe(2) // <2 miembros — cae a split_count
+
+    // shareOf exportado — mismo criterio, para quien calcula directamente la parte de alguien.
+    expect(shareOf(dynamicGroup, OWNER_ID, MEMBERS_3)).toBe(30)
+    expect(shareOf(dynamicGroup, 'alguien-que-ya-no-esta', MEMBERS_3)).toBe(0)
+  })
+
+  it('myPersonalTotal solo suma mis gastos personales, no los de otros ni los compartidos', () => {
+    const items = {
+      d1: [
+        makePlace({ id: 'p1', cost: 40, paid_by: null }),                                    // dueño
+        makePlace({ id: 'p2', cost: 25, paid_by: BOB_ID }),                                   // Bob
+        makePlace({ id: 'p3', cost: 100, is_shared: true, split_count: 2, paid_by: null }),   // compartido
+      ],
+    }
+    const day = makeDay('d1', items.d1)
+
+    const ownerTotals = computeBudgetTotals([day], items, [], [], [], OWNER_ID, MEMBERS, OWNER_ID)
+    expect(ownerTotals.myPersonalTotal).toBe(40)
+    expect(ownerTotals.myTotal).toBe(40 + 50) // myPersonalTotal + myGroupShare
+
+    const bobTotals = computeBudgetTotals([day], items, [], [], [], OWNER_ID, MEMBERS, BOB_ID)
+    expect(bobTotals.myPersonalTotal).toBe(25)
   })
 })

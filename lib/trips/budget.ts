@@ -43,31 +43,51 @@ export interface PersonBudget {
   total: number
 }
 
-/** Parte de un gasto COMPARTIDO que le toca a `memberId` (Ronda R, R7). Con
- *  filas reales en expense_split_members: solo si `memberId` participa,
- *  cost/nº de participantes — 0 si no participa (antes, cost/split_count
- *  para TODOS por igual, sin distinguir quién está dentro). Sin filas
- *  (split_member_ids undefined/[]) — legacy, el mismo cost/split_count de
- *  siempre para cualquiera: compatibilidad explícita, ni backfill ni
- *  comportamiento distinto para gastos ya existentes. */
-function shareOf(item: Costed, memberId: string | null): number {
+/** Nº de personas entre las que se divide un gasto COMPARTIDO ahora mismo
+ *  (Ronda S) — SIEMPRE recalculado, nunca el valor congelado al guardar:
+ *  1) con filas reales en expense_split_members, su número (subconjunto
+ *     estricto — "Entre algunos"); 2) si no y el viaje tiene 2+ miembros
+ *     ACTUALES, `members.length` ("Del grupo" dinámico — un colaborador que
+ *     se une o se va recalcula el reparto sin tocar el gasto); 3) legacy
+ *     (viaje en solitario o colaborador aún sin aceptar): `split_count` de
+ *     siempre, el contador +/- para repartir con gente sin cuenta en Tabi. */
+export function effectiveSplitCount(item: Costed, members: BudgetMember[]): number {
+  if (item.split_member_ids && item.split_member_ids.length > 0) return item.split_member_ids.length
+  if (members.length >= 2) return members.length
+  return Math.max(1, item.split_count || 1)
+}
+
+/** Parte de un gasto COMPARTIDO que le toca a `memberId` (Ronda R/S). Con
+ *  filas reales en expense_split_members ("Entre algunos"): solo si
+ *  `memberId` participa, cost/nº de participantes — 0 si no participa. Sin
+ *  filas y 2+ miembros ACTUALES ("Del grupo" dinámico, Ronda S): cost/
+ *  members.length — 0 si `memberId` es null o ya no es miembro del viaje (se
+ *  fue, o nunca lo fue). Sin filas y <2 miembros (legacy: solitario, o el
+ *  otro colaborador aún no aceptó): el mismo cost/split_count de siempre,
+ *  para cualquiera — compatibilidad explícita con gastos ya existentes. */
+export function shareOf(item: Costed, memberId: string | null, members: BudgetMember[]): number {
   if (item.cost == null || !item.is_shared) return 0
   if (item.split_member_ids && item.split_member_ids.length > 0) {
     return memberId != null && item.split_member_ids.includes(memberId)
       ? item.cost / item.split_member_ids.length
       : 0
   }
+  if (members.length >= 2) {
+    if (memberId == null || !members.some(m => m.id === memberId)) return 0
+    return item.cost / members.length
+  }
   return item.cost / Math.max(1, item.split_count || 1)
 }
 
 /** Mi parte de un gasto para la vista "Mi gasto": si es compartido, shareOf
- *  (participantes reales si los hay, si no cost/split_count para todos); si
- *  no, el coste entero SOLO si el gasto es mío — `paid_by ?? ownerId ===
- *  viewerId` (Ronda O). Antes se asumía que TODO gasto no compartido era del
- *  viewer (válido en solitario, incorrecto con colaboradores con gastos propios). */
-function mineOf(item: Costed, ownerId: string, viewerId: string | null): number {
+ *  (N dinámico — participantes reales, si no, miembros actuales del viaje, si
+ *  no, split_count legacy); si no, el coste entero SOLO si el gasto es mío —
+ *  `paid_by ?? ownerId === viewerId` (Ronda O). Antes se asumía que TODO
+ *  gasto no compartido era del viewer (válido en solitario, incorrecto con
+ *  colaboradores con gastos propios). */
+function mineOf(item: Costed, ownerId: string, viewerId: string | null, members: BudgetMember[]): number {
   if (item.cost == null) return 0
-  if (item.is_shared) return shareOf(item, viewerId)
+  if (item.is_shared) return shareOf(item, viewerId, members)
   return (item.paid_by ?? ownerId) === viewerId ? item.cost : 0
 }
 
@@ -103,20 +123,26 @@ export interface BudgetTotals {
   byDayMine: Array<{ dayId: string; total: number }>
   /** Ronda O — desglose por persona (dueño + colaboradores aceptados), mismo orden que `members`. */
   porPersona: PersonBudget[]
+  /** Ronda S — suma de gastos NO compartidos atribuidos SOLO a mí (paid_by ??
+   *  ownerId === viewerId). Ya se calculaba internamente para `myTotal`; se
+   *  expone para que BudgetTab muestre "Personal" como lo mío en vista "Mi gasto". */
+  myPersonalTotal: number
 }
 
 function foldPersonalGroup(
   items: Costed[],
   acc: { personalTotal: number; groupTotal: number; myGroupShare: number },
-  /** Ronda R (R7) — myGroupShare ya no es cost/split_count fijo: con
-   *  participantes reales, depende de si viewerId está dentro (shareOf). */
+  /** Ronda R/S — myGroupShare ya no es cost/split_count fijo: con
+   *  participantes reales o miembros actuales del viaje, depende de si
+   *  viewerId está dentro (shareOf, N dinámico). */
   viewerId: string | null,
+  members: BudgetMember[],
 ) {
   for (const item of items) {
     if (item.cost == null) continue
     if (item.is_shared) {
       acc.groupTotal   += item.cost
-      acc.myGroupShare += shareOf(item, viewerId)
+      acc.myGroupShare += shareOf(item, viewerId, members)
     } else {
       acc.personalTotal += item.cost
     }
@@ -140,10 +166,10 @@ export function computeBudgetTotals(
   const allCosted: Costed[] = [...allPlaces, ...stays, ...flights, ...bookings]
 
   const acc = { personalTotal: 0, groupTotal: 0, myGroupShare: 0 }
-  foldPersonalGroup(allPlaces, acc, viewerId)
-  foldPersonalGroup(stays, acc, viewerId)
-  foldPersonalGroup(flights, acc, viewerId)
-  foldPersonalGroup(bookings, acc, viewerId)
+  foldPersonalGroup(allPlaces, acc, viewerId, members)
+  foldPersonalGroup(stays, acc, viewerId, members)
+  foldPersonalGroup(flights, acc, viewerId, members)
+  foldPersonalGroup(bookings, acc, viewerId, members)
 
   const totalSpent = acc.personalTotal + acc.groupTotal
   // Ronda O — "mi" gasto personal ya no es "todo lo no-compartido" (asunción
@@ -161,7 +187,7 @@ export function computeBudgetTotals(
   const addCat = (cat: string, item: Costed) => {
     if (item.cost == null || item.cost <= 0) return
     byCategory[cat]     = (byCategory[cat] ?? 0) + item.cost
-    byCategoryMine[cat] = (byCategoryMine[cat] ?? 0) + mineOf(item, ownerId, viewerId)
+    byCategoryMine[cat] = (byCategoryMine[cat] ?? 0) + mineOf(item, ownerId, viewerId, members)
   }
   for (const p of allPlaces) addCat(p.category, p)
   for (const s of stays)     addCat('hotel', s)
@@ -176,11 +202,11 @@ export function computeBudgetTotals(
   const byDayMine: Array<{ dayId: string; total: number }> = []
   for (const day of itinerary) {
     let total = 0, totalMine = 0
-    for (const p of items[day.id] ?? []) { total += p.cost ?? 0; totalMine += mineOf(p, ownerId, viewerId) }
+    for (const p of items[day.id] ?? []) { total += p.cost ?? 0; totalMine += mineOf(p, ownerId, viewerId, members) }
     if (day.date) {
-      for (const s of stays)    if (s.check_in_date === day.date)   { total += s.cost ?? 0; totalMine += mineOf(s, ownerId, viewerId) }
-      for (const f of flights)  if (f.departure_date === day.date)  { total += f.cost ?? 0; totalMine += mineOf(f, ownerId, viewerId) }
-      for (const b of bookings) if (b.booking_date === day.date)    { total += b.cost ?? 0; totalMine += mineOf(b, ownerId, viewerId) }
+      for (const s of stays)    if (s.check_in_date === day.date)   { total += s.cost ?? 0; totalMine += mineOf(s, ownerId, viewerId, members) }
+      for (const f of flights)  if (f.departure_date === day.date)  { total += f.cost ?? 0; totalMine += mineOf(f, ownerId, viewerId, members) }
+      for (const b of bookings) if (b.booking_date === day.date)    { total += b.cost ?? 0; totalMine += mineOf(b, ownerId, viewerId, members) }
     }
     byDay.push({ dayId: day.id, total })
     byDayMine.push({ dayId: day.id, total: totalMine })
@@ -196,11 +222,11 @@ export function computeBudgetTotals(
     let compartidos = 0
     for (const item of allCosted) {
       if (item.cost == null) continue
-      if (item.is_shared) { compartidos += shareOf(item, m.id); continue }
+      if (item.is_shared) { compartidos += shareOf(item, m.id, members); continue }
       if ((item.paid_by ?? ownerId) === m.id) personal += item.cost
     }
     return { memberId: m.id, personal, compartidos, total: personal + compartidos }
   })
 
-  return { ...acc, totalSpent, myTotal, byCategory, byCategoryMine, byDay, byDayMine, porPersona }
+  return { ...acc, totalSpent, myTotal, byCategory, byCategoryMine, byDay, byDayMine, porPersona, myPersonalTotal }
 }

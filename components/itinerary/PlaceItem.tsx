@@ -14,7 +14,7 @@ import { ExpenseSheet } from './ExpenseSheet'
 import { DurationEditor } from './DurationEditor'
 import { tapLight } from '@/lib/haptics'
 import { usePhotoRetry } from '@/hooks/usePhotoRetry'
-import { type BudgetMember } from '@/lib/trips/budget'
+import { effectiveSplitCount, type BudgetMember } from '@/lib/trips/budget'
 
 interface PlaceItemProps {
   place: Place
@@ -457,20 +457,23 @@ export function PlaceItem({
             </p>
           )}
 
-          {/* Cost — visible when set; solo tappable para quien puede editar */}
+          {/* Cost — visible when set; solo tappable para quien puede editar.
+              Ronda S — ÷N con effectiveSplitCount (dinámico: participantes
+              reales > miembros actuales del viaje > split_count legacy),
+              nunca el split_count congelado al guardar. */}
           {!overlay && costValue != null && (
             <div className="mt-0.5">
               {canEdit ? (
                 <button onClick={() => setSheetOpen(true)}>
                   <span className="inline-flex items-center gap-1 text-[11.5px] font-semibold text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 dark:bg-emerald-500/15 px-2 py-0.5 rounded-md hover:bg-emerald-500/15 dark:hover:bg-emerald-500/20 transition-colors">
                     {symbol}{fmtCost(costValue)}
-                    {isShared && <span className="font-normal opacity-70 ml-0.5">÷{splitCount}</span>}
+                    {isShared && <span className="font-normal opacity-70 ml-0.5">÷{effectiveSplitCount({ cost: costValue, is_shared: isShared, split_count: splitCount, split_member_ids: splitMemberIds }, members)}</span>}
                   </span>
                 </button>
               ) : (
                 <span className="inline-flex items-center gap-1 text-[11.5px] font-semibold text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 dark:bg-emerald-500/15 px-2 py-0.5 rounded-md">
                   {symbol}{fmtCost(costValue)}
-                  {isShared && <span className="font-normal opacity-70 ml-0.5">÷{splitCount}</span>}
+                  {isShared && <span className="font-normal opacity-70 ml-0.5">÷{effectiveSplitCount({ cost: costValue, is_shared: isShared, split_count: splitCount, split_member_ids: splitMemberIds }, members)}</span>}
                 </span>
               )}
             </div>

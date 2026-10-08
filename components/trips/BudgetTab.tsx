@@ -126,7 +126,7 @@ export function BudgetTab({ trip, itinerary, items, stays, flights, onCurrencyCh
   // atribuidos por persona (paid_by, Ronda O).
   const allPlaces = itinerary.flatMap(d => items[d.id] ?? [])
   const {
-    personalTotal, groupTotal, myGroupShare, totalSpent, myTotal, porPersona,
+    personalTotal, groupTotal, myGroupShare, totalSpent, myTotal, porPersona, myPersonalTotal,
     byCategory, byCategoryMine, byDay: byDayTotals, byDayMine: byDayMineTotals,
   } = computeBudgetTotals(itinerary, items, stays, flights, bookings, ownerId, members, viewerId)
 
@@ -384,11 +384,24 @@ export function BudgetTab({ trip, itinerary, items, stays, flights, onCurrencyCh
         )}
       </div>
 
-      {/* ── Stat cards: Personal · Grupo · Mi parte ─────────────────────── */}
+      {/* ── Stat cards: Personal · Grupo · Mi parte ───────────────────────
+          Ronda S — "Personal" coherente con la vista activa: en "Mi gasto"
+          es SOLO lo mío (myPersonalTotal), no la suma de todos los
+          colaboradores; en "Viaje entero" sigue siendo el total del grupo
+          (personalTotal). "Grupo" muestra ÷N cuando el reparto es dinámico
+          (2+ miembros) — mismo criterio que effectiveSplitCount. */}
       {totalSpent > 0 && (
         <div className="grid grid-cols-3 gap-3">
-          <StatCard label="Personal" value={`${symbol} ${fmt(personalTotal)}`} />
-          <StatCard label="Grupo"    value={`${symbol} ${fmt(groupTotal)}`} />
+          <StatCard
+            label="Personal"
+            value={`${symbol} ${fmt(view === 'mine' ? myPersonalTotal : personalTotal)}`}
+            hint={view === 'mine' ? 'mío' : 'de todos'}
+          />
+          <StatCard
+            label="Grupo"
+            value={`${symbol} ${fmt(groupTotal)}`}
+            hint={members.length >= 2 ? `÷${members.length} personas` : undefined}
+          />
           <StatCard
             label="Mi parte"
             value={`${symbol} ${fmt(myGroupShare)}`}
