@@ -21,6 +21,12 @@ import { SharedCostField } from './SharedCostField'
 import { CostEditor } from './CostEditor'
 import { normalizeSplitMemberIds } from './SplitMembersPicker'
 import { type BudgetMember } from '@/lib/trips/budget'
+import { type DayWithPlaces } from '@/lib/trips/places'
+import { type PlaceMap } from '@/components/itinerary/ItineraryBoard'
+import { type TravelMode } from '@/lib/trips/routes'
+import { type SegmentRoute } from '@/lib/offline/segmentRoutes'
+import { type RouteResult } from '@/app/actions/routes'
+import { TripSegmentsOfflineCard } from './TripSegmentsOfflineCard'
 
 interface Props {
   tripId: string
@@ -35,6 +41,16 @@ interface Props {
   ownerId: string
   members: BudgetMember[]
   viewerId: string | null
+  /** F5 — "Trayectos del viaje · sin conexión" (TripSegmentsOfflineCard),
+   *  montada arriba de la lista de vuelos. Mismos datos compartidos de
+   *  TripDetailView que ya usan el itinerario y el mapa. */
+  itinerary: DayWithPlaces[]
+  items: PlaceMap
+  segmentModes: Record<string, TravelMode>
+  segmentDurations: Record<string, number | null>
+  segmentRoutes: Record<string, SegmentRoute>
+  online: boolean
+  onSegmentSaved: (key: string, result: RouteResult) => void
 }
 
 const fmtDate = (d: string | null) =>
@@ -42,7 +58,7 @@ const fmtDate = (d: string | null) =>
 
 const fmtTime = (t: string | null) => t?.slice(0, 5) ?? null
 
-export function FlightsSection({ tripId, flights, setFlights, tripPeopleCount, canEdit, ownerId, members, viewerId }: Props) {
+export function FlightsSection({ tripId, flights, setFlights, tripPeopleCount, canEdit, ownerId, members, viewerId, itinerary, items, segmentModes, segmentDurations, segmentRoutes, online, onSegmentSaved }: Props) {
   const [sheetOpen, setSheet] = useState(false)
 
   const handleCreated = (flight: Flight) => {
@@ -83,6 +99,17 @@ export function FlightsSection({ tripId, flights, setFlights, tripPeopleCount, c
 
   return (
     <div className="max-w-xl space-y-3">
+      <TripSegmentsOfflineCard
+        tripId={tripId}
+        itinerary={itinerary}
+        items={items}
+        segmentModes={segmentModes}
+        segmentDurations={segmentDurations}
+        segmentRoutes={segmentRoutes}
+        online={online}
+        onSegmentSaved={onSegmentSaved}
+      />
+
       {flights.length === 0 ? (
         <div className="flex flex-col items-center text-center py-12">
           <div className="w-14 h-14 rounded-2xl bg-surface-subtle flex items-center justify-center mb-4">

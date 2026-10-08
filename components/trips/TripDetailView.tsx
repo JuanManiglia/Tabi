@@ -802,7 +802,23 @@ export function TripDetailView({ trip, itinerary, initialStays, initialWishlist,
             )}
             {activeSection === 'flights' && (
               <div>
-                <FlightsSection tripId={trip.id} flights={flights} setFlights={setFlights} tripPeopleCount={tripPeopleCount} canEdit={canEdit} ownerId={trip.owner_id} members={members} viewerId={viewerId} />
+                <FlightsSection
+                  tripId={trip.id}
+                  flights={flights}
+                  setFlights={setFlights}
+                  tripPeopleCount={tripPeopleCount}
+                  canEdit={canEdit}
+                  ownerId={trip.owner_id}
+                  members={members}
+                  viewerId={viewerId}
+                  itinerary={itinerary}
+                  items={items}
+                  segmentModes={segmentModes}
+                  segmentDurations={segmentDurations}
+                  segmentRoutes={segmentRoutes}
+                  online={online}
+                  onSegmentSaved={handleSegmentSaved}
+                />
                 <BookingsSection tripId={trip.id} mode="car" tripPeopleCount={tripPeopleCount} canEdit={canEdit} ownerId={trip.owner_id} members={members} viewerId={viewerId} />
               </div>
             )}
