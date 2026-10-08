@@ -17,10 +17,10 @@ const TRANSPORT: Record<TransportType, { label: string; icon: React.ElementType;
 import { createFlight, updateFlight, deleteFlight, type FlightInput } from '@/app/actions/flights'
 import { parseFlightEmail, type ParsedFlight, searchCitySuggestions, type CitySuggestion } from '@/app/actions/ai'
 import { AttachmentList } from './AttachmentList'
-import { SharedCostField } from './SharedCostField'
+import { SplitModeSelector } from './SplitModeSelector'
 import { CostEditor } from './CostEditor'
 import { normalizeSplitMemberIds } from './SplitMembersPicker'
-import { type BudgetMember } from '@/lib/trips/budget'
+import { type BudgetMember, type SplitMode } from '@/lib/trips/budget'
 import { type DayWithPlaces } from '@/lib/trips/places'
 import { type PlaceMap } from '@/components/itinerary/ItineraryBoard'
 import { type TravelMode } from '@/lib/trips/routes'
@@ -86,11 +86,11 @@ export function FlightsSection({ tripId, flights, setFlights, tripPeopleCount, c
 
   // Edición de coste/reparto desde la tarjeta (Ronda H) — optimista con
   // revert si falla; el mensaje de error ya viene legible (Bug D).
-  const handleCostChange = async (flightId: string, cost: number | null, isShared: boolean, splitCount: number, paidBy: string | null, splitMemberIds: string[] | null) => {
+  const handleCostChange = async (flightId: string, cost: number | null, isShared: boolean, splitCount: number, paidBy: string | null, splitMemberIds: string[] | null, splitMode: SplitMode) => {
     const prev = flights.find(f => f.id === flightId) ?? null
-    setFlights(list => list.map(f => f.id === flightId ? { ...f, cost, is_shared: isShared, split_count: splitCount, paid_by: paidBy, split_member_ids: splitMemberIds } : f))
+    setFlights(list => list.map(f => f.id === flightId ? { ...f, cost, is_shared: isShared, split_count: splitCount, paid_by: paidBy, split_member_ids: splitMemberIds, split_mode: splitMode } : f))
     try {
-      await updateFlight(flightId, tripId, { cost, isShared, splitCount, paidBy, splitMemberIds })
+      await updateFlight(flightId, tripId, { cost, isShared, splitCount, paidBy, splitMemberIds, splitMode })
     } catch (err) {
       if (prev) setFlights(list => list.map(f => f.id === flightId ? prev : f))
       toast.error(err instanceof Error ? err.message : 'No se pudo guardar')
@@ -127,7 +127,7 @@ export function FlightsSection({ tripId, flights, setFlights, tripPeopleCount, c
             flight={flight}
             tripPeopleCount={tripPeopleCount}
             onDelete={() => handleDelete(flight.id)}
-            onCostChange={(cost, isShared, splitCount, paidBy, splitMemberIds) => handleCostChange(flight.id, cost, isShared, splitCount, paidBy, splitMemberIds)}
+            onCostChange={(cost, isShared, splitCount, paidBy, splitMemberIds, splitMode) => handleCostChange(flight.id, cost, isShared, splitCount, paidBy, splitMemberIds, splitMode)}
             canEdit={canEdit}
             ownerId={ownerId}
             members={members}
@@ -167,16 +167,16 @@ function FlightCard({ flight, tripPeopleCount, onDelete, onCostChange, canEdit, 
   flight: Flight
   tripPeopleCount: number
   onDelete: () => void
-  onCostChange: (cost: number | null, isShared: boolean, splitCount: number, paidBy: string | null, splitMemberIds: string[] | null) => Promise<void>
+  onCostChange: (cost: number | null, isShared: boolean, splitCount: number, paidBy: string | null, splitMemberIds: string[] | null, splitMode: SplitMode) => Promise<void>
   canEdit: boolean
   ownerId: string
   members: BudgetMember[]
   viewerId: string | null
 }) {
   const [savingCost, setSavingCost] = useState(false)
-  const handleCost = async (cost: number | null, isShared: boolean, splitCount: number, paidBy: string | null, splitMemberIds: string[] | null) => {
+  const handleCost = async (cost: number | null, isShared: boolean, splitCount: number, paidBy: string | null, splitMemberIds: string[] | null, splitMode: SplitMode) => {
     setSavingCost(true)
-    await onCostChange(cost, isShared, splitCount, paidBy, splitMemberIds)
+    await onCostChange(cost, isShared, splitCount, paidBy, splitMemberIds, splitMode)
     setSavingCost(false)
   }
   const depDate  = fmtDate(flight.departure_date)
@@ -256,6 +256,7 @@ function FlightCard({ flight, tripPeopleCount, onDelete, onCostChange, canEdit, 
                 members={members}
                 viewerId={viewerId}
                 splitMemberIds={flight.split_member_ids}
+                splitMode={flight.split_mode}
               />
             </div>
 
@@ -325,7 +326,10 @@ function AddFlightSheet({ open, tripId, tripPeopleCount, members, viewerId, onCl
   const [parsed,    setParsed]   = useState<ParsedFlight[]>([])
   const [parsedIdx, setParsedIdx]= useState(0)
   const [form,      setForm]     = useState<FormState>(EMPTY_FORM)
-  const [isShared,  setIsShared] = useState(false)
+  // Ronda S2 — transporte (todos los tipos, incl. ferry) nace en 'per_person':
+  // un billete es un precio POR CABEZA, no un total a repartir (bug real que
+  // motivó esta ronda — vuelos guardados como gasto personal del dueño).
+  const [splitMode, setSplitMode] = useState<SplitMode>('per_person')
   const [splitCount, setSplitCount] = useState(2)
   const [splitMemberIds, setSplitMemberIds] = useState<string[] | null>(null)
   const [saving,    setSaving]   = useState(false)
@@ -336,7 +340,7 @@ function AddFlightSheet({ open, tripId, tripPeopleCount, members, viewerId, onCl
   const resetAll = () => {
     setMode('email'); setEmail(''); setParsed([]); setParsedIdx(0)
     setForm(EMPTY_FORM)
-    setIsShared(false); setSplitCount(2); setSplitMemberIds(null)
+    setSplitMode('per_person'); setSplitCount(2); setSplitMemberIds(null)
   }
 
   const setField = (k: keyof FormState) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
@@ -382,9 +386,10 @@ function AddFlightSheet({ open, tripId, tripPeopleCount, members, viewerId, onCl
         confirmationNo:   form.confirmationNo.trim()   || null,
         cost:             form.cost ? parseFloat(form.cost) : null,
         notes:            form.notes.trim()            || null,
-        isShared,
+        isShared:         splitMode !== 'personal',
         splitCount,
-        splitMemberIds: isShared ? normalizeSplitMemberIds(splitMemberIds, members ?? []) : null,
+        splitMemberIds: splitMode !== 'personal' ? normalizeSplitMemberIds(splitMemberIds, members ?? []) : null,
+        splitMode,
       }
       const flight = await createFlight(input)
       onCreated(flight)
@@ -578,15 +583,16 @@ function AddFlightSheet({ open, tripId, tripPeopleCount, members, viewerId, onCl
                   <Field label="Coste total">
                     <input type="number" min="0" step="0.01" value={form.cost} onChange={setField('cost')} placeholder="0" />
                   </Field>
-                  <SharedCostField
-                    isShared={isShared}
-                    splitCount={splitCount}
-                    tripPeopleCount={tripPeopleCount}
-                    onChange={(shared, count) => { setIsShared(shared); setSplitCount(count) }}
-                    members={members}
+                  <SplitModeSelector
+                    mode={splitMode}
+                    onModeChange={setSplitMode}
+                    cost={form.cost ? parseFloat(form.cost) : null}
+                    members={members ?? []}
                     viewerId={viewerId}
                     splitMemberIds={splitMemberIds}
-                    onSplitMembersChange={setSplitMemberIds}
+                    onSplitMemberIdsChange={setSplitMemberIds}
+                    splitCount={splitCount}
+                    onSplitCountChange={setSplitCount}
                   />
                   <Field label="Notas">
                     <input type="text" value={form.notes} onChange={setField('notes')} placeholder="Equipaje incluido, asiento…" />

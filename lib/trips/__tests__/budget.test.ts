@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { computeBudgetTotals, effectiveSplitCount, shareOf, type BudgetMember } from '../budget'
+import { computeBudgetTotals, effectiveSplitCount, shareOf, splitModeOf, groupCostOf, type BudgetMember } from '../budget'
 import { type Place, type DayWithPlaces } from '../places'
 
 // Ronda O — gastos personales por colaborador (migración 036: paid_by en las
@@ -234,5 +234,71 @@ describe('computeBudgetTotals — Ronda S, reparto dinámico por N miembros actu
 
     const bobTotals = computeBudgetTotals([day], items, [], [], [], OWNER_ID, MEMBERS, BOB_ID)
     expect(bobTotals.myPersonalTotal).toBe(25)
+  })
+})
+
+describe('computeBudgetTotals — Ronda S2, modo "Por persona" (migración 040)', () => {
+  it('splitModeOf: NULL+is_shared false → personal; NULL+true → group; explícito → el que sea', () => {
+    expect(splitModeOf({ cost: 10, is_shared: false, split_count: 1 })).toBe('personal')
+    expect(splitModeOf({ cost: 10, is_shared: true,  split_count: 2 })).toBe('group')
+    expect(splitModeOf({ cost: 10, is_shared: true,  split_count: 1, split_mode: 'per_person' })).toBe('per_person')
+    // split_mode manda sobre is_shared si por lo que sea discreparan (no debería pasar en datos reales).
+    expect(splitModeOf({ cost: 10, is_shared: true, split_count: 1, split_mode: 'personal' })).toBe('personal')
+  })
+
+  it('vuelo 910 per_person sin filas, 3 miembros: cada uno suma el entero, groupTotal = cost × 3', () => {
+    const items = { d1: [makePlace({ id: 'p1', cost: 910, is_shared: true, split_mode: 'per_person', category: 'transport', paid_by: null })] }
+    const day = makeDay('d1', items.d1)
+    const totals = computeBudgetTotals([day], items, [], [], [], OWNER_ID, MEMBERS_3, OWNER_ID)
+
+    expect(totals.groupTotal).toBe(2730) // 910 × 3 participantes, no 910 a secas
+    expect(totals.myGroupShare).toBe(910) // Ana se lleva el importe entero, no 910/3
+    for (const id of [OWNER_ID, BOB_ID, CARLA_ID]) {
+      expect(totals.porPersona.find(p => p.memberId === id)!.compartidos).toBe(910)
+    }
+    expect(totals.byCategory.transport).toBe(2730)
+    expect(totals.byCategoryMine.transport).toBe(910)
+    expect(groupCostOf({ cost: 910, is_shared: true, split_count: 1, split_mode: 'per_person' }, MEMBERS_3)).toBe(2730)
+  })
+
+  it('per_person con subconjunto [owner, bob] de 3: carla no participa (0), groupTotal solo cuenta a los marcados', () => {
+    const items = {
+      d1: [makePlace({ id: 'p1', cost: 910, is_shared: true, split_mode: 'per_person', split_member_ids: [OWNER_ID, BOB_ID] })],
+    }
+    const day = makeDay('d1', items.d1)
+    const totals = computeBudgetTotals([day], items, [], [], [], OWNER_ID, MEMBERS_3, OWNER_ID)
+
+    expect(totals.groupTotal).toBe(1820) // 910 × 2 participantes marcados, no × 3 miembros del viaje
+    const carla = totals.porPersona.find(p => p.memberId === CARLA_ID)!
+    expect(carla.compartidos).toBe(0)
+    expect(totals.porPersona.find(p => p.memberId === BOB_ID)!.compartidos).toBe(910)
+  })
+
+  it('per_person legacy en solitario (members.length 1, split_count 2): cae a split_count como cantidad anónima', () => {
+    const items = { d1: [makePlace({ id: 'p1', cost: 910, is_shared: true, split_mode: 'per_person', split_count: 2 })] }
+    const day = makeDay('d1', items.d1)
+    const totals = computeBudgetTotals([day], items, [], [], [], OWNER_ID, [MEMBERS[0]], OWNER_ID)
+
+    expect(totals.groupTotal).toBe(1820) // 910 × 2 (split_count, única cantidad conocida en solitario)
+    expect(totals.myGroupShare).toBe(910) // el único miembro real se lleva el importe entero, no una fracción
+  })
+
+  it('mezcla group + per_person: cada uno paga su ÷N del hotel más el entero del vuelo', () => {
+    const items = {
+      d1: [
+        makePlace({ id: 'hotel', cost: 900, is_shared: true, split_mode: 'group' }),
+        makePlace({ id: 'vuelo', cost: 910, is_shared: true, split_mode: 'per_person' }),
+      ],
+    }
+    const day = makeDay('d1', items.d1)
+    const totals = computeBudgetTotals([day], items, [], [], [], OWNER_ID, MEMBERS_3, OWNER_ID)
+
+    expect(totals.groupTotal).toBe(900 + 2730) // hotel íntegro + vuelo × 3 participantes
+    expect(totals.totalSpent).toBe(900 + 2730)
+    for (const id of [OWNER_ID, BOB_ID, CARLA_ID]) {
+      const p = totals.porPersona.find(pp => pp.memberId === id)!
+      expect(p.compartidos).toBe(300 + 910) // 900/3 del hotel + 910 entero del vuelo
+      expect(p.total).toBe(1210)
+    }
   })
 })

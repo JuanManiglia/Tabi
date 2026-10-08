@@ -35,7 +35,7 @@ import { haversineKm } from '@/lib/trips/schedule'
 import { useIsDesktop } from '@/lib/hooks/useIsDesktop'
 import { CurrencyContext } from '@/lib/context/CurrencyContext'
 import { CollaboratorsSection } from './CollaboratorsSection'
-import { type BudgetMember } from '@/lib/trips/budget'
+import { type BudgetMember, type SplitMode } from '@/lib/trips/budget'
 import { cn } from '@/lib/utils'
 import { useOnlineStatus } from '@/lib/offline/useOnlineStatus'
 import { saveTripSnapshot, getTripSnapshot } from '@/lib/offline/tripSnapshot'
@@ -578,13 +578,13 @@ export function TripDetailView({ trip, itinerary, initialStays, initialWishlist,
     setSessionWishlist(prev => [...prev, place])
   }, [])
 
-  const handleExpenseChange = useCallback((placeId: string, cost: number | null, isShared: boolean, splitCount: number, paidBy: string | null) => {
+  const handleExpenseChange = useCallback((placeId: string, cost: number | null, isShared: boolean, splitCount: number, paidBy: string | null, splitMode: SplitMode) => {
     setItems(prev => {
       for (const dayId of Object.keys(prev)) {
         const idx = prev[dayId].findIndex(p => p.id === placeId)
         if (idx !== -1) {
           const dayPlaces = [...prev[dayId]]
-          dayPlaces[idx]  = { ...dayPlaces[idx], cost, is_shared: isShared, split_count: splitCount, paid_by: paidBy }
+          dayPlaces[idx]  = { ...dayPlaces[idx], cost, is_shared: isShared, split_count: splitCount, paid_by: paidBy, split_mode: splitMode }
           return { ...prev, [dayId]: dayPlaces }
         }
       }
@@ -993,7 +993,7 @@ interface ItineraryTabProps {
   itinerary: DayWithPlaces[]
   items: PlaceMap
   setItems: React.Dispatch<React.SetStateAction<PlaceMap>>
-  onExpenseChange: (placeId: string, cost: number | null, isShared: boolean, splitCount: number, paidBy: string | null) => void
+  onExpenseChange: (placeId: string, cost: number | null, isShared: boolean, splitCount: number, paidBy: string | null, splitMode: SplitMode) => void
   /** Ronda O — dueño del viaje (fallback de paid_by), miembros seleccionables
    *  en "Es un gasto de…" (ExpenseSheet) y quién mira. */
   ownerId: string

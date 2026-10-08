@@ -31,6 +31,10 @@ export interface Flight {
    *  = sin filas → reparto dinámico entre los miembros actuales del viaje
    *  (ver lib/trips/budget.ts). Best-effort: pre-039 queda undefined. */
   split_member_ids?: string[] | null
+  /** Ronda S2 (migración 040) — modo de reparto explícito ('personal'|
+   *  'group'|'per_person'). null/undefined = legacy, se deriva de is_shared
+   *  (ver splitModeOf en lib/trips/budget.ts). */
+  split_mode?: 'personal' | 'group' | 'per_person' | null
 }
 
 /** Transports departing on `dayDate` — surfaced inline in that day's itinerary. */

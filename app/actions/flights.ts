@@ -2,6 +2,7 @@
 import { revalidatePath } from 'next/cache'
 import { createClient } from '@/lib/supabase/server'
 import { type Flight, type TransportType } from '@/lib/trips/flights'
+import { type SplitMode } from '@/lib/trips/budget'
 
 export interface FlightInput {
   tripId: string
@@ -25,12 +26,16 @@ export interface FlightInput {
    *  picker de checkboxes. undefined = sin participantes concretos (reparto
    *  dinámico de siempre); best-effort, igual que updatePlaceExpense. */
   splitMemberIds?: string[] | null
+  /** Ronda S2 (migración 040) — modo de reparto explícito; si viene, MANDA
+   *  sobre isShared recibido (is_shared = splitMode !== 'personal'). */
+  splitMode?: SplitMode | null
 }
 
 export async function createFlight(input: FlightInput): Promise<Flight> {
   const supabase = await createClient()
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const sb = supabase as any
+  const isShared = input.splitMode !== undefined ? input.splitMode !== 'personal' : (input.isShared ?? false)
 
   const { data: existing } = await sb
     .from('flights')
@@ -58,8 +63,9 @@ export async function createFlight(input: FlightInput): Promise<Flight> {
       cost:              input.cost              ?? null,
       notes:             input.notes             ?? null,
       sort_order:        maxOrder + 1,
-      is_shared:         input.isShared ?? false,
-      split_count:       input.isShared ? Math.max(2, input.splitCount ?? 2) : 1,
+      is_shared:         isShared,
+      split_count:       isShared ? Math.max(2, input.splitCount ?? 2) : 1,
+      ...(input.splitMode !== undefined && { split_mode: input.splitMode }),
     })
     .select('*')
     .single()
@@ -79,7 +85,7 @@ export async function createFlight(input: FlightInput): Promise<Flight> {
   // principal (que ya tuvo éxito) y best-effort: si expense_split_members no
   // existe todavía, falla solo y el vuelo queda con el reparto de siempre
   // (÷N dinámico entre todos, ver computeBudgetTotals).
-  if (input.splitMemberIds && input.splitMemberIds.length > 0 && input.isShared) {
+  if (input.splitMemberIds && input.splitMemberIds.length > 0 && isShared) {
     try {
       await sb.from('expense_split_members').insert(
         input.splitMemberIds.map(userId => ({ parent_type: 'flight', parent_id: data.id, trip_id: input.tripId, user_id: userId })),
@@ -106,15 +112,20 @@ export async function updateFlight(
      *  undefined = no tocar filas existentes; null/[] = borrarlas (vuelve al
      *  reparto dinámico de siempre); array = subconjunto concreto. */
     splitMemberIds?: string[] | null
+    /** Ronda S2 (migración 040) — modo de reparto explícito; si viene, MANDA
+     *  sobre isShared recibido. */
+    splitMode?: SplitMode | null
   },
 ): Promise<void> {
   const supabase = await createClient()
+  const isShared = input.splitMode !== undefined ? input.splitMode !== 'personal' : input.isShared
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const { error } = await (supabase as any)
     .from('flights')
     .update({
-      cost: input.cost, is_shared: input.isShared, split_count: input.splitCount,
+      cost: input.cost, is_shared: isShared, split_count: input.splitCount,
       ...(input.paidBy !== undefined && { paid_by: input.paidBy }),
+      ...(input.splitMode !== undefined && { split_mode: input.splitMode }),
     })
     .eq('id', flightId)
     .eq('trip_id', tripId)
@@ -130,7 +141,7 @@ export async function updateFlight(
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const sb = supabase as any
       await sb.from('expense_split_members').delete().eq('parent_type', 'flight').eq('parent_id', flightId)
-      if (input.isShared && input.splitMemberIds && input.splitMemberIds.length > 0) {
+      if (isShared && input.splitMemberIds && input.splitMemberIds.length > 0) {
         await sb.from('expense_split_members').insert(
           input.splitMemberIds.map(userId => ({ parent_type: 'flight', parent_id: flightId, trip_id: tripId, user_id: userId })),
         )

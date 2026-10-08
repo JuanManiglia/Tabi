@@ -6,10 +6,9 @@ import { X, Check } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useIsDesktop } from '@/lib/hooks/useIsDesktop'
 import { useCurrency, currencySymbol } from '@/lib/context/CurrencyContext'
-import { SharedCostField } from './SharedCostField'
-import { PaidBySelector } from './PaidBySelector'
+import { SplitModeSelector } from './SplitModeSelector'
 import { normalizeSplitMemberIds } from './SplitMembersPicker'
-import { effectiveSplitCount, shareOf, type BudgetMember } from '@/lib/trips/budget'
+import { effectiveSplitCount, shareOf, splitModeOf, groupCostOf, type BudgetMember, type SplitMode } from '@/lib/trips/budget'
 
 interface Props {
   cost: number | null
@@ -18,7 +17,7 @@ interface Props {
   /** 1 + colaboradores aceptados — prefill del reparto al marcar "Gasto compartido". */
   tripPeopleCount: number
   saving?: boolean
-  onSave: (cost: number | null, isShared: boolean, splitCount: number, paidBy: string | null, splitMemberIds: string[] | null) => void
+  onSave: (cost: number | null, isShared: boolean, splitCount: number, paidBy: string | null, splitMemberIds: string[] | null, splitMode: SplitMode) => void
   /** Clase del trigger cuando SÍ hay coste — cada tarjeta mantiene su propio tamaño. */
   className?: string
   label?: string
@@ -38,6 +37,9 @@ interface Props {
   /** Ronda S (migración 039) — participantes ya guardados (undefined/[] =
    *  sin filas, reparto dinámico entre los miembros actuales del viaje). */
   splitMemberIds?: string[] | null
+  /** Ronda S2 (migración 040) — modo de reparto guardado; null/undefined =
+   *  legacy, se deriva de isShared (ver splitModeOf). */
+  splitMode?: SplitMode | null
 }
 
 const fmt = (n: number) => n.toLocaleString('es-ES', { maximumFractionDigits: 2 })
@@ -51,12 +53,12 @@ const fmt = (n: number) => n.toLocaleString('es-ES', { maximumFractionDigits: 2 
  * pantallas estrechas — por eso el sheet móvil escapa del todo con un portal
  * en vez de intentar reposicionarse dentro de la tarjeta.
  */
-export function CostEditor({ cost, isShared, splitCount, tripPeopleCount, saving, onSave, className, label = 'Coste total', readOnly, paidBy, ownerId, members = [], viewerId, splitMemberIds }: Props) {
+export function CostEditor({ cost, isShared, splitCount, tripPeopleCount, saving, onSave, className, label = 'Coste total', readOnly, paidBy, ownerId, members = [], viewerId, splitMemberIds, splitMode }: Props) {
   const currency = useCurrency()
   const symbol   = currencySymbol(currency)
   const [open,    setOpen]    = useState(false)
   const [amount,  setAmount]  = useState('')
-  const [shared,  setShared]  = useState(false)
+  const [editSplitMode, setEditSplitMode] = useState<SplitMode>('personal')
   const [split,   setSplit]   = useState(2)
   const [paidByState, setPaidByState] = useState<string | null>(null)
   // Ronda S — participantes del picker "Entre algunos" (null = "Todo el
@@ -72,7 +74,7 @@ export function CostEditor({ cost, isShared, splitCount, tripPeopleCount, saving
   useEffect(() => {
     if (!open) return
     setAmount(cost != null ? String(cost) : '')
-    setShared(isShared)
+    setEditSplitMode(splitModeOf({ cost, is_shared: isShared, split_count: splitCount, split_mode: splitMode ?? null }))
     setSplit(Math.max(1, splitCount))
     // Ronda O — gasto YA existente: respeta a quién estaba atribuido (o el
     // dueño, si nunca se guardó ninguno). Gasto NUEVO (sin coste todavía):
@@ -86,7 +88,7 @@ export function CostEditor({ cost, isShared, splitCount, tripPeopleCount, saving
         ? splitMemberIds
         : null,
     )
-  }, [open, cost, isShared, splitCount, paidBy, ownerId, viewerId, splitMemberIds, members.length])
+  }, [open, cost, isShared, splitCount, splitMode, paidBy, ownerId, viewerId, splitMemberIds, members.length])
 
   // Click-outside solo aplica al popover anclado — el sheet móvil se cierra con su propio overlay.
   useEffect(() => {
@@ -98,21 +100,27 @@ export function CostEditor({ cost, isShared, splitCount, tripPeopleCount, saving
 
   const save = () => {
     const value = amount.trim() ? parseFloat(amount) : null
+    const sharedNow = editSplitMode !== 'personal'
     // Ronda S — con el picker, N = "Todo el grupo" (members.length) o "Entre
     // algunos" (marcados); si no, el contador `split` de siempre.
     const effectiveSplit = useMemberPicker ? (editSplitIds ? editSplitIds.length : members.length) : split
     onSave(
-      value, value != null && shared, shared ? effectiveSplit : 1, paidByState,
-      shared && useMemberPicker ? normalizeSplitMemberIds(editSplitIds, members) : null,
+      value, value != null && sharedNow, sharedNow ? effectiveSplit : 1, paidByState,
+      sharedNow && useMemberPicker ? normalizeSplitMemberIds(editSplitIds, members) : null,
+      editSplitMode,
     )
     setOpen(false)
   }
 
-  // Chip "÷N · tu parte" — Ronda S: N dinámico (effectiveSplitCount) y la
-  // parte REAL del viewer (shareOf), no cost/splitCount fijo para cualquiera.
-  const costedNow = { cost, is_shared: isShared, split_count: splitCount, paid_by: paidBy ?? null, split_member_ids: splitMemberIds ?? null }
-  const effCount = cost != null && isShared ? effectiveSplitCount(costedNow, members) : null
-  const myShare  = cost != null && isShared ? shareOf(costedNow, viewerId ?? null, members) : null
+  // Chip — Ronda S2: 'group' ÷N · tu parte (de siempre); 'per_person' c/u ·
+  // sois N · € total en total (el número nuevo de este modo); 'personal'
+  // nada. N dinámico (effectiveSplitCount) y la parte REAL del viewer
+  // (shareOf), no cost/splitCount fijo para cualquiera.
+  const costedNow  = { cost, is_shared: isShared, split_count: splitCount, paid_by: paidBy ?? null, split_member_ids: splitMemberIds ?? null, split_mode: splitMode ?? null }
+  const chipMode   = cost != null ? splitModeOf(costedNow) : 'personal'
+  const effCount   = cost != null && chipMode !== 'personal' ? effectiveSplitCount(costedNow, members) : null
+  const myShare    = cost != null && chipMode === 'group' ? shareOf(costedNow, viewerId ?? null, members) : null
+  const groupTotal = cost != null && chipMode === 'per_person' ? groupCostOf(costedNow, members) : null
 
   // Ronda I — nada que tocar y nada que crear: sin coste, un viewer no ve
   // siquiera el "+ coste" (no hay affordance de alta para quien no puede escribir).
@@ -132,21 +140,19 @@ export function CostEditor({ cost, isShared, splitCount, tripPeopleCount, saving
         placeholder={`0 ${symbol}`}
         className="w-full px-3 py-2.5 text-lg font-semibold bg-surface-subtle border border-ink/[0.08] rounded-xl focus:outline-none focus:ring-2 focus:ring-brand-400/30 text-ink placeholder:text-ink-faint/50 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
       />
-      <SharedCostField
-        isShared={shared}
-        splitCount={split}
-        tripPeopleCount={tripPeopleCount}
-        onChange={(s, c) => { setShared(s); setSplit(c) }}
+      <SplitModeSelector
+        mode={editSplitMode}
+        onModeChange={setEditSplitMode}
+        cost={amount.trim() ? parseFloat(amount) : null}
         members={members}
         viewerId={viewerId}
+        paidBy={paidByState}
+        onPaidByChange={setPaidByState}
         splitMemberIds={editSplitIds}
-        onSplitMembersChange={setEditSplitIds}
+        onSplitMemberIdsChange={setEditSplitIds}
+        splitCount={split}
+        onSplitCountChange={setSplit}
       />
-      {/* "Es un gasto de…" — Ronda O: TODO igual que hoy si es compartido
-          (÷splitCount), el picker se oculta (no aplica). */}
-      {!shared && members.length >= 2 && (
-        <PaidBySelector members={members} value={paidByState} onChange={setPaidByState} />
-      )}
     </div>
   )
 
@@ -173,6 +179,11 @@ export function CostEditor({ cost, isShared, splitCount, tripPeopleCount, saving
         {myShare != null && (
           <span className="inline-flex items-center text-[10.5px] font-semibold text-brand-500 bg-brand-50 dark:bg-brand-400/10 px-1.5 py-0.5 rounded-full whitespace-nowrap">
             ÷{effCount} · tu parte: {symbol} {fmt(myShare)}
+          </span>
+        )}
+        {groupTotal != null && (
+          <span className="inline-flex items-center text-[10.5px] font-semibold text-brand-500 bg-brand-50 dark:bg-brand-400/10 px-1.5 py-0.5 rounded-full whitespace-nowrap">
+            c/u · sois {effCount} · {symbol} {fmt(groupTotal)} en total
           </span>
         )}
 

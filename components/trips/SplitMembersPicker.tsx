@@ -3,11 +3,12 @@ import { cn } from '@/lib/utils'
 import { type BudgetMember } from '@/lib/trips/budget'
 
 // Picker "Todo el grupo / Entre algunos" para el reparto de un gasto
-// compartido (Ronda S) — mismo componente en ExpenseSheet (itinerario) y
-// SharedCostField (hospedaje/transporte/reservas, vía CostEditor) para que
-// se vea y se comporte IGUAL en los dos sitios — regla de la casa: un
-// editor, no dos. Solo tiene sentido con members.length >= 2 (el llamador
-// decide eso; aquí no se repite el guard).
+// compartido (Ronda S/S2) — usado por SplitModeSelector (único componente de
+// modo de reparto desde la Ronda S2, ver components/trips/SplitModeSelector.tsx)
+// para que se vea y se comporte IGUAL en los 3 sitios donde se edita un gasto
+// (ExpenseSheet, CostEditor, hojas de alta) — regla de la casa: un editor, no
+// varios. Solo tiene sentido con members.length >= 2 (el llamador decide eso;
+// aquí no se repite el guard).
 
 interface Props {
   members: BudgetMember[]

@@ -29,7 +29,7 @@ import { NearbyFoodSheet } from '@/components/map/NearbyFoodSheet'
 import { TabiLoader } from '@/components/brand/TabiLoader'
 import { useCurrency, currencySymbol } from '@/lib/context/CurrencyContext'
 import { track } from '@/lib/analytics'
-import { type BudgetMember } from '@/lib/trips/budget'
+import { type BudgetMember, type SplitMode } from '@/lib/trips/budget'
 
 interface Props {
   day: DayWithPlaces
@@ -51,7 +51,7 @@ interface Props {
   onUndoOptimize?: (dayId: string) => void
   canUndoOptimize?: boolean
   onPlaceFocus?: (place: Place) => void
-  onExpenseChange?: (placeId: string, cost: number | null, isShared: boolean, splitCount: number, paidBy: string | null) => void
+  onExpenseChange?: (placeId: string, cost: number | null, isShared: boolean, splitCount: number, paidBy: string | null, splitMode: SplitMode) => void
   /** Ronda O — dueño del viaje (fallback de paid_by), miembros seleccionables
    *  en "Es un gasto de…" (ExpenseSheet, vía PlaceItem) y quién mira. */
   ownerId?: string

@@ -18,6 +18,9 @@ export interface PlaceExport {
   sort_order: number
   starred: boolean
   next_mode: string | null
+  /** Ronda S2 (migración 040) — modo de reparto explícito. null/undefined =
+   *  legacy, se deriva de is_shared al importar (ver splitModeOf). */
+  split_mode?: 'personal' | 'group' | 'per_person' | null
 }
 
 export interface TripExportData {

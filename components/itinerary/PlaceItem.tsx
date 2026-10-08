@@ -14,7 +14,7 @@ import { ExpenseSheet } from './ExpenseSheet'
 import { DurationEditor } from './DurationEditor'
 import { tapLight } from '@/lib/haptics'
 import { usePhotoRetry } from '@/hooks/usePhotoRetry'
-import { effectiveSplitCount, type BudgetMember } from '@/lib/trips/budget'
+import { effectiveSplitCount, splitModeOf, type BudgetMember, type SplitMode } from '@/lib/trips/budget'
 
 interface PlaceItemProps {
   place: Place
@@ -24,7 +24,7 @@ interface PlaceItemProps {
   dayColor?: string
   onFocus?: (place: Place) => void
   onDelete?: (placeId: string) => void
-  onExpenseChange?: (placeId: string, cost: number | null, isShared: boolean, splitCount: number, paidBy: string | null) => void
+  onExpenseChange?: (placeId: string, cost: number | null, isShared: boolean, splitCount: number, paidBy: string | null, splitMode: SplitMode) => void
   /** Edición manual de estancia — patchea `items` en el padre (ItineraryBoard). */
   onDurationChange?: (placeId: string, minutes: number | null, source: string | null) => void
   /** true cuando el sitio suele estar cerrado el día en que está planificado */
@@ -76,6 +76,7 @@ export function PlaceItem({
   const [isShared,      setIsShared]      = useState(place.is_shared ?? false)
   const [splitCount,    setSplitCount]    = useState(place.split_count ?? 1)
   const [splitMemberIds, setSplitMemberIds] = useState<string[] | null>(place.split_member_ids ?? null)
+  const [splitMode,     setSplitMode]     = useState<SplitMode>(splitModeOf(place))
   const [sheetOpen,     setSheetOpen]     = useState(false)
   const [savingExpense, setSavingExpense] = useState(false)
 
@@ -170,16 +171,16 @@ export function PlaceItem({
     finally { setSavingNotes(false) }
   }
 
-  const handleSheetSave = async (cost: number | null, shared: boolean, count: number, paidBy: string | null, splitIds: string[] | null) => {
+  const handleSheetSave = async (cost: number | null, shared: boolean, count: number, paidBy: string | null, splitIds: string[] | null, mode: SplitMode) => {
     setSavingExpense(true)
-    const prev = { cost: costValue, shared: isShared, count: splitCount, paidBy: place.paid_by, splitIds: splitMemberIds }
-    setCostValue(cost); setIsShared(shared); setSplitCount(count); setSplitMemberIds(splitIds)
-    onExpenseChange?.(place.id, cost, shared, count, paidBy)
-    try { await updatePlaceExpense(place.id, cost, shared, count, tripId, paidBy, splitIds); setSheetOpen(false) }
+    const prev = { cost: costValue, shared: isShared, count: splitCount, paidBy: place.paid_by, splitIds: splitMemberIds, mode: splitMode }
+    setCostValue(cost); setIsShared(shared); setSplitCount(count); setSplitMemberIds(splitIds); setSplitMode(mode)
+    onExpenseChange?.(place.id, cost, shared, count, paidBy, mode)
+    try { await updatePlaceExpense(place.id, cost, shared, count, tripId, paidBy, splitIds, mode); setSheetOpen(false) }
     catch {
       toast.error('Error al guardar gasto')
-      setCostValue(prev.cost); setIsShared(prev.shared); setSplitCount(prev.count); setSplitMemberIds(prev.splitIds)
-      onExpenseChange?.(place.id, prev.cost, prev.shared, prev.count, prev.paidBy)
+      setCostValue(prev.cost); setIsShared(prev.shared); setSplitCount(prev.count); setSplitMemberIds(prev.splitIds); setSplitMode(prev.mode)
+      onExpenseChange?.(place.id, prev.cost, prev.shared, prev.count, prev.paidBy, prev.mode)
     } finally { setSavingExpense(false) }
   }
 
@@ -460,20 +461,24 @@ export function PlaceItem({
           {/* Cost — visible when set; solo tappable para quien puede editar.
               Ronda S — ÷N con effectiveSplitCount (dinámico: participantes
               reales > miembros actuales del viaje > split_count legacy),
-              nunca el split_count congelado al guardar. */}
+              nunca el split_count congelado al guardar. Ronda S2 — group
+              muestra ÷N (de siempre); per_person muestra "c/u" (cada uno
+              suma el entero, no se divide). */}
           {!overlay && costValue != null && (
             <div className="mt-0.5">
               {canEdit ? (
                 <button onClick={() => setSheetOpen(true)}>
                   <span className="inline-flex items-center gap-1 text-[11.5px] font-semibold text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 dark:bg-emerald-500/15 px-2 py-0.5 rounded-md hover:bg-emerald-500/15 dark:hover:bg-emerald-500/20 transition-colors">
                     {symbol}{fmtCost(costValue)}
-                    {isShared && <span className="font-normal opacity-70 ml-0.5">÷{effectiveSplitCount({ cost: costValue, is_shared: isShared, split_count: splitCount, split_member_ids: splitMemberIds }, members)}</span>}
+                    {splitMode === 'group' && <span className="font-normal opacity-70 ml-0.5">÷{effectiveSplitCount({ cost: costValue, is_shared: isShared, split_count: splitCount, split_member_ids: splitMemberIds }, members)}</span>}
+                    {splitMode === 'per_person' && <span className="font-normal opacity-70 ml-0.5">c/u</span>}
                   </span>
                 </button>
               ) : (
                 <span className="inline-flex items-center gap-1 text-[11.5px] font-semibold text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 dark:bg-emerald-500/15 px-2 py-0.5 rounded-md">
                   {symbol}{fmtCost(costValue)}
-                  {isShared && <span className="font-normal opacity-70 ml-0.5">÷{effectiveSplitCount({ cost: costValue, is_shared: isShared, split_count: splitCount, split_member_ids: splitMemberIds }, members)}</span>}
+                  {splitMode === 'group' && <span className="font-normal opacity-70 ml-0.5">÷{effectiveSplitCount({ cost: costValue, is_shared: isShared, split_count: splitCount, split_member_ids: splitMemberIds }, members)}</span>}
+                  {splitMode === 'per_person' && <span className="font-normal opacity-70 ml-0.5">c/u</span>}
                 </span>
               )}
             </div>
@@ -534,7 +539,6 @@ export function PlaceItem({
           open={sheetOpen}
           placeTitle={place.title}
           initialCost={costValue}
-          initialIsShared={isShared}
           initialSplitCount={splitCount}
           saving={savingExpense}
           onClose={() => setSheetOpen(false)}
@@ -544,6 +548,7 @@ export function PlaceItem({
           members={members}
           viewerId={viewerId}
           initialSplitMemberIds={splitMemberIds}
+          initialSplitMode={splitMode}
         />
       )}
     </div>

@@ -19,7 +19,7 @@ import { type DayWithPlaces, type Place } from '@/lib/trips/places'
 import { type Accommodation } from '@/lib/trips/accommodations'
 import { type Flight } from '@/lib/trips/flights'
 import { type TravelMode } from '@/lib/trips/routes'
-import { type BudgetMember } from '@/lib/trips/budget'
+import { type BudgetMember, type SplitMode } from '@/lib/trips/budget'
 import { type SegmentRoute } from '@/lib/offline/segmentRoutes'
 import { reorderPlaces, type AdjustedDuration } from '@/app/actions/places'
 import { DayColumn } from './DayColumn'
@@ -50,7 +50,7 @@ interface Props {
   segmentRoutes?: Record<string, SegmentRoute>
   onSegmentModeChange: (fromId: string, toId: string, mode: TravelMode) => void
   onPlaceFocus?: (place: Place) => void
-  onExpenseChange?: (placeId: string, cost: number | null, isShared: boolean, splitCount: number, paidBy: string | null) => void
+  onExpenseChange?: (placeId: string, cost: number | null, isShared: boolean, splitCount: number, paidBy: string | null, splitMode: SplitMode) => void
   /** Ronda O — dueño del viaje (fallback de paid_by), miembros seleccionables
    *  en "Es un gasto de…" (ExpenseSheet) y quién mira. */
   ownerId?: string

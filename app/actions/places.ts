@@ -3,6 +3,7 @@ import { revalidatePath } from 'next/cache'
 import { createClient } from '@/lib/supabase/server'
 import { type PlaceCategory } from '@/lib/trips/places'
 import { type TravelMode } from '@/lib/trips/routes'
+import { type SplitMode } from '@/lib/trips/budget'
 import { awardXp, reevaluateBadges } from '@/lib/gamification/server'
 import { getEffectiveSubscription } from '@/lib/subscriptions/server'
 import { placesPerTripFor } from '@/lib/subscriptions/tiers'
@@ -93,12 +94,25 @@ export async function updatePlaceExpense(
    *  participantes concretos", vuelve al reparto de siempre (÷splitCount
    *  entre todos) borrando cualquier fila previa. */
   splitMemberIds?: string[] | null,
+  /** Ronda S2 (migración 040) — modo de reparto explícito ('personal'|
+   *  'group'|'per_person'). undefined = no se tocó (llamadas sin el
+   *  selector nuevo); se escribe en el MISMO update que cost/is_shared (la
+   *  040 se aplica antes del deploy, como 036 con paid_by) y, si viene, MANDA
+   *  sobre el isShared recibido (is_shared = splitMode !== 'personal') —
+   *  single source of truth para el modo. */
+  splitMode?: SplitMode | null,
 ): Promise<void> {
   const supabase = await createClient()
   const { error } = await supabase
     .from('places')
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    .update({ cost, is_shared: isShared, split_count: splitCount, ...(paidBy !== undefined && { paid_by: paidBy }) } as any)
+    .update({
+      cost,
+      is_shared: splitMode !== undefined ? splitMode !== 'personal' : isShared,
+      split_count: splitCount,
+      ...(paidBy !== undefined && { paid_by: paidBy }),
+      ...(splitMode !== undefined && { split_mode: splitMode }),
+    } as any)
     .eq('id', placeId)
     .eq('trip_id', tripId)
   // Error PLANO con solo el mensaje (lección Bug D / updatePlaceDuration) —

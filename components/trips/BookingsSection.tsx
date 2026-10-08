@@ -8,10 +8,18 @@ import { useCurrency } from '@/lib/context/CurrencyContext'
 import { getTripBookings, createTripBooking, updateTripBooking, deleteTripBooking, type BookingKind, type TripBooking } from '@/app/actions/bookings'
 import { track } from '@/lib/analytics'
 import { AttachmentList } from './AttachmentList'
-import { SharedCostField } from './SharedCostField'
+import { SplitModeSelector } from './SplitModeSelector'
 import { CostEditor } from './CostEditor'
 import { normalizeSplitMemberIds } from './SplitMembersPicker'
-import { type BudgetMember } from '@/lib/trips/budget'
+import { type BudgetMember, type SplitMode } from '@/lib/trips/budget'
+
+// Ronda S2 — default del modo de reparto al crear una reserva nueva: un
+// billete/entrada (ticket) o un tour guiado se cobra POR CABEZA → 'per_person'
+// (mismo motivo que el transporte); coche de alquiler/restaurante/otra son un
+// total que se reparte → 'group'.
+const DEFAULT_SPLIT_MODE: Record<BookingKind, SplitMode> = {
+  car: 'group', tour: 'per_person', ticket: 'per_person', restaurant: 'group', other: 'group',
+}
 
 // Reservas del viaje sobre la tabla trip_bookings, repartidas en dos sitios:
 // el coche de alquiler vive bajo Transporte (mode="car") y el resto (tour,
@@ -59,7 +67,7 @@ export function BookingsSection({ tripId, mode = 'general', tripPeopleCount, can
   const [location, setLocation] = useState('')
   const [confirmationNo, setConfirmationNo] = useState('')
   const [cost, setCost] = useState('')
-  const [isShared, setIsShared] = useState(false)
+  const [splitMode, setSplitMode] = useState<SplitMode>(DEFAULT_SPLIT_MODE[carMode ? 'car' : 'tour'])
   const [splitCount, setSplitCount] = useState(2)
   const [splitMemberIds, setSplitMemberIds] = useState<string[] | null>(null)
 
@@ -85,9 +93,10 @@ export function BookingsSection({ tripId, mode = 'general', tripPeopleCount, can
       location:       location || null,
       confirmationNo: confirmationNo || null,
       cost:           cost.trim() ? parseFloat(cost) : null,
-      isShared,
+      isShared:       splitMode !== 'personal',
       splitCount,
-      splitMemberIds: isShared ? normalizeSplitMemberIds(splitMemberIds, members) : null,
+      splitMemberIds: splitMode !== 'personal' ? normalizeSplitMemberIds(splitMemberIds, members) : null,
+      splitMode,
     })
     setSaving(false)
     if (!created) { toast.error('No se pudo guardar. ¿Está aplicada la migración 026?'); return }
@@ -95,7 +104,7 @@ export function BookingsSection({ tripId, mode = 'general', tripPeopleCount, can
     track('booking_created', { kind })
     setAdding(false)
     setTitle(''); setDate(''); setTime(''); setEndDate(''); setLocation(''); setConfirmationNo(''); setCost('')
-    setIsShared(false); setSplitCount(2); setSplitMemberIds(null)
+    setSplitMode(DEFAULT_SPLIT_MODE[kind]); setSplitCount(2); setSplitMemberIds(null)
     toast.success('Reserva añadida')
   }
 
@@ -107,11 +116,11 @@ export function BookingsSection({ tripId, mode = 'general', tripPeopleCount, can
 
   // Edición de coste/reparto desde la tarjeta (Ronda H) — optimista con
   // revert si falla; el mensaje de error ya viene legible (Bug D).
-  const handleCostChange = async (bookingId: string, cost: number | null, isShared: boolean, splitCount: number, paidBy: string | null, splitMemberIds: string[] | null) => {
+  const handleCostChange = async (bookingId: string, cost: number | null, isShared: boolean, splitCount: number, paidBy: string | null, splitMemberIds: string[] | null, splitMode: SplitMode) => {
     const prev = bookings.find(b => b.id === bookingId) ?? null
-    setBookings(list => list.map(b => b.id === bookingId ? { ...b, cost, is_shared: isShared, split_count: splitCount, paid_by: paidBy, split_member_ids: splitMemberIds } : b))
+    setBookings(list => list.map(b => b.id === bookingId ? { ...b, cost, is_shared: isShared, split_count: splitCount, paid_by: paidBy, split_member_ids: splitMemberIds, split_mode: splitMode } : b))
     try {
-      await updateTripBooking(bookingId, tripId, { cost, isShared, splitCount, paidBy, splitMemberIds })
+      await updateTripBooking(bookingId, tripId, { cost, isShared, splitCount, paidBy, splitMemberIds, splitMode })
     } catch (err) {
       if (prev) setBookings(list => list.map(b => b.id === bookingId ? prev : b))
       toast.error(err instanceof Error ? err.message : 'No se pudo guardar')
@@ -127,7 +136,7 @@ export function BookingsSection({ tripId, mode = 'general', tripPeopleCount, can
     return (
       <div className="mt-8 max-w-xl">
         <button
-          onClick={() => { setKind('car'); setAdding(true) }}
+          onClick={() => { setKind('car'); setSplitMode(DEFAULT_SPLIT_MODE.car); setAdding(true) }}
           className="w-full flex items-center justify-center gap-2 py-3 rounded-2xl border-2 border-dashed border-ink/[0.08] hover:border-brand-400/40 text-sm text-ink-muted hover:text-brand-400 transition-colors"
         >
           <Car size={16} />
@@ -170,7 +179,7 @@ export function BookingsSection({ tripId, mode = 'general', tripPeopleCount, can
               booking={b}
               tripPeopleCount={tripPeopleCount}
               onDelete={() => remove(b)}
-              onCostChange={(cost, isShared, splitCount, paidBy, splitMemberIds) => handleCostChange(b.id, cost, isShared, splitCount, paidBy, splitMemberIds)}
+              onCostChange={(cost, isShared, splitCount, paidBy, splitMemberIds, splitMode) => handleCostChange(b.id, cost, isShared, splitCount, paidBy, splitMemberIds, splitMode)}
               canEdit={canEdit}
               ownerId={ownerId}
               members={members}
@@ -190,7 +199,7 @@ export function BookingsSection({ tripId, mode = 'general', tripPeopleCount, can
                   return (
                     <button
                       key={k}
-                      onClick={() => setKind(k)}
+                      onClick={() => { setKind(k); setSplitMode(DEFAULT_SPLIT_MODE[k]) }}
                       className={cn(
                         'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[12px] font-semibold border transition-colors',
                         on ? 'bg-brand-400 text-white border-brand-400' : 'bg-surface-subtle text-ink-muted border-ink/[0.08] hover:text-ink',
@@ -259,15 +268,16 @@ export function BookingsSection({ tripId, mode = 'general', tripPeopleCount, can
                 className="w-full px-3 py-2 text-sm bg-surface-subtle border border-ink/[0.08] rounded-xl focus:outline-none focus:ring-2 focus:ring-brand-400/30 text-ink placeholder:text-ink-faint"
               />
 
-              <SharedCostField
-                isShared={isShared}
-                splitCount={splitCount}
-                tripPeopleCount={tripPeopleCount}
-                onChange={(shared, count) => { setIsShared(shared); setSplitCount(count) }}
+              <SplitModeSelector
+                mode={splitMode}
+                onModeChange={setSplitMode}
+                cost={cost.trim() ? parseFloat(cost) : null}
                 members={members}
                 viewerId={viewerId}
                 splitMemberIds={splitMemberIds}
-                onSplitMembersChange={setSplitMemberIds}
+                onSplitMemberIdsChange={setSplitMemberIds}
+                splitCount={splitCount}
+                onSplitCountChange={setSplitCount}
               />
 
               <div className="flex gap-2">
@@ -281,7 +291,7 @@ export function BookingsSection({ tripId, mode = 'general', tripPeopleCount, can
             </div>
           ) : (
             <button
-              onClick={() => { setKind(carMode ? 'car' : 'tour'); setAdding(true) }}
+              onClick={() => { const k = carMode ? 'car' : 'tour'; setKind(k); setSplitMode(DEFAULT_SPLIT_MODE[k]); setAdding(true) }}
               className="w-full flex items-center justify-center gap-2 py-3 rounded-2xl border-2 border-dashed border-ink/[0.08] hover:border-brand-400/40 text-sm text-ink-muted hover:text-brand-400 transition-colors"
             >
               <Plus size={16} />
@@ -300,7 +310,7 @@ function BookingCard({ booking, tripPeopleCount, onDelete, onCostChange, canEdit
   booking: TripBooking
   tripPeopleCount: number
   onDelete: () => void
-  onCostChange: (cost: number | null, isShared: boolean, splitCount: number, paidBy: string | null, splitMemberIds: string[] | null) => Promise<void>
+  onCostChange: (cost: number | null, isShared: boolean, splitCount: number, paidBy: string | null, splitMemberIds: string[] | null, splitMode: SplitMode) => Promise<void>
   canEdit: boolean
   ownerId: string
   members: BudgetMember[]
@@ -309,9 +319,9 @@ function BookingCard({ booking, tripPeopleCount, onDelete, onCostChange, canEdit
   const cfg  = KINDS[booking.kind] ?? KINDS.other
   const Icon = cfg.icon
   const [savingCost, setSavingCost] = useState(false)
-  const handleCost = async (cost: number | null, isShared: boolean, splitCount: number, paidBy: string | null, splitMemberIds: string[] | null) => {
+  const handleCost = async (cost: number | null, isShared: boolean, splitCount: number, paidBy: string | null, splitMemberIds: string[] | null, splitMode: SplitMode) => {
     setSavingCost(true)
-    await onCostChange(cost, isShared, splitCount, paidBy, splitMemberIds)
+    await onCostChange(cost, isShared, splitCount, paidBy, splitMemberIds, splitMode)
     setSavingCost(false)
   }
   return (
@@ -356,6 +366,7 @@ function BookingCard({ booking, tripPeopleCount, onDelete, onCostChange, canEdit
                 members={members}
                 viewerId={viewerId}
                 splitMemberIds={booking.split_member_ids}
+                splitMode={booking.split_mode}
               />
             </div>
             <AttachmentList tripId={booking.trip_id} parentType="booking" parentId={booking.id} />

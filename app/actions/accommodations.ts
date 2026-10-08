@@ -2,6 +2,7 @@
 import { revalidatePath } from 'next/cache'
 import { createClient } from '@/lib/supabase/server'
 import { type Accommodation } from '@/lib/trips/accommodations'
+import { type SplitMode } from '@/lib/trips/budget'
 
 export type AccommodationInput = {
   tripId: string
@@ -24,10 +25,14 @@ export type AccommodationInput = {
    *  picker de checkboxes. undefined = sin participantes concretos (reparto
    *  dinámico de siempre); best-effort, igual que updatePlaceExpense. */
   splitMemberIds?: string[] | null
+  /** Ronda S2 (migración 040) — modo de reparto explícito; si viene, MANDA
+   *  sobre isShared recibido (is_shared = splitMode !== 'personal'). */
+  splitMode?: SplitMode | null
 }
 
 export async function createAccommodation(input: AccommodationInput): Promise<Accommodation> {
   const supabase = await createClient()
+  const isShared = input.splitMode !== undefined ? input.splitMode !== 'personal' : (input.isShared ?? false)
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const { data, error } = await (supabase as any)
     .from('accommodations')
@@ -44,8 +49,9 @@ export async function createAccommodation(input: AccommodationInput): Promise<Ac
       confirmation_no: input.confirmationNo ?? null,
       cost:            input.cost ?? null,
       notes:           input.notes ?? null,
-      is_shared:       input.isShared ?? false,
-      split_count:     input.isShared ? Math.max(2, input.splitCount ?? 2) : 1,
+      is_shared:       isShared,
+      split_count:     isShared ? Math.max(2, input.splitCount ?? 2) : 1,
+      ...(input.splitMode !== undefined && { split_mode: input.splitMode }),
     })
     .select()
     .single()
@@ -56,7 +62,7 @@ export async function createAccommodation(input: AccommodationInput): Promise<Ac
   // principal (que ya tuvo éxito) y best-effort: si expense_split_members no
   // existe todavía, falla solo y el alojamiento queda con el reparto de
   // siempre (÷N dinámico entre todos, ver computeBudgetTotals).
-  if (input.splitMemberIds && input.splitMemberIds.length > 0 && input.isShared) {
+  if (input.splitMemberIds && input.splitMemberIds.length > 0 && isShared) {
     try {
       await (supabase as any).from('expense_split_members').insert(
         input.splitMemberIds.map(userId => ({ parent_type: 'accommodation', parent_id: accommodation.id, trip_id: input.tripId, user_id: userId })),
@@ -71,6 +77,8 @@ export async function createAccommodation(input: AccommodationInput): Promise<Ac
 
 export async function updateAccommodation(id: string, tripId: string, input: Partial<AccommodationInput>): Promise<void> {
   const supabase = await createClient()
+  // Ronda S2 — si viene splitMode, MANDA sobre isShared (single source of truth).
+  const isShared = input.splitMode !== undefined ? input.splitMode !== 'personal' : input.isShared
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const { error } = await (supabase as any)
     .from('accommodations')
@@ -84,9 +92,10 @@ export async function updateAccommodation(id: string, tripId: string, input: Par
       ...(input.confirmationNo !== undefined && { confirmation_no: input.confirmationNo }),
       ...(input.cost           !== undefined && { cost: input.cost }),
       ...(input.notes          !== undefined && { notes: input.notes }),
-      ...(input.isShared       !== undefined && { is_shared: input.isShared }),
+      ...(isShared             !== undefined && { is_shared: isShared }),
       ...(input.splitCount     !== undefined && { split_count: input.splitCount }),
       ...(input.paidBy         !== undefined && { paid_by: input.paidBy }),
+      ...(input.splitMode      !== undefined && { split_mode: input.splitMode }),
     })
     .eq('id', id)
     .eq('trip_id', tripId)
@@ -101,7 +110,7 @@ export async function updateAccommodation(id: string, tripId: string, input: Par
     try {
       const sb = supabase as any
       await sb.from('expense_split_members').delete().eq('parent_type', 'accommodation').eq('parent_id', id)
-      if (input.isShared && input.splitMemberIds && input.splitMemberIds.length > 0) {
+      if (isShared && input.splitMemberIds && input.splitMemberIds.length > 0) {
         await sb.from('expense_split_members').insert(
           input.splitMemberIds.map(userId => ({ parent_type: 'accommodation', parent_id: id, trip_id: tripId, user_id: userId })),
         )

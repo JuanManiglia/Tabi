@@ -2,26 +2,24 @@
 import { useState, useEffect, useRef } from 'react'
 import { createPortal } from 'react-dom'
 import { motion, AnimatePresence } from 'framer-motion'
-import { X, User, Users, ScanLine } from 'lucide-react'
-import { cn } from '@/lib/utils'
+import { X, ScanLine } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import { useCurrency, currencySymbol, CURRENCIES } from '@/lib/context/CurrencyContext'
 import { getRate, convertAmount } from '@/lib/currency/rates'
 import { scanReceipt } from '@/app/actions/ai'
 import { toast } from 'sonner'
-import { type BudgetMember } from '@/lib/trips/budget'
-import { PaidBySelector } from '@/components/trips/PaidBySelector'
-import { SplitMembersPicker, normalizeSplitMemberIds } from '@/components/trips/SplitMembersPicker'
+import { type BudgetMember, type SplitMode } from '@/lib/trips/budget'
+import { SplitModeSelector } from '@/components/trips/SplitModeSelector'
+import { normalizeSplitMemberIds } from '@/components/trips/SplitMembersPicker'
 
 interface Props {
   open: boolean
   placeTitle: string
   initialCost: number | null
-  initialIsShared: boolean
   initialSplitCount: number
   saving?: boolean
   onClose: () => void
-  onSave: (cost: number | null, isShared: boolean, splitCount: number, paidBy: string | null, splitMemberIds: string[] | null) => void
+  onSave: (cost: number | null, isShared: boolean, splitCount: number, paidBy: string | null, splitMemberIds: string[] | null, splitMode: SplitMode) => void
   /** Ronda O — de quién es el gasto ahora mismo (raw, puede ser null = del dueño). */
   paidBy?: string | null
   /** Dueño del viaje (fallback) + miembros seleccionables (mismo criterio que CostEditor). */
@@ -31,6 +29,9 @@ interface Props {
   /** Ronda R (R7, migración 039) — participantes ya guardados (undefined/[] =
    *  sin filas, reparto de siempre entre todos). */
   initialSplitMemberIds?: string[] | null
+  /** Ronda S2 (migración 040) — modo de reparto ya resuelto (splitModeOf del
+   *  llamador) — 'personal' por defecto para un gasto nuevo. */
+  initialSplitMode: SplitMode
 }
 
 async function resizeToBase64(file: File, maxPx = 1200): Promise<string> {
@@ -52,26 +53,27 @@ async function resizeToBase64(file: File, maxPx = 1200): Promise<string> {
 }
 
 export function ExpenseSheet({
-  open, placeTitle, initialCost, initialIsShared, initialSplitCount,
-  saving, onClose, onSave, paidBy, ownerId, members = [], viewerId, initialSplitMemberIds,
+  open, placeTitle, initialCost, initialSplitCount,
+  saving, onClose, onSave, paidBy, ownerId, members = [], viewerId, initialSplitMemberIds, initialSplitMode,
 }: Props) {
   const currency = useCurrency()
   const symbol   = currencySymbol(currency)
 
   const [amount,    setAmount]    = useState('')
-  const [isShared,  setIsShared]  = useState(false)
+  const [splitMode, setSplitMode] = useState<SplitMode>('personal')
   const [split,     setSplit]     = useState(2)
   const [paidByState, setPaidByState] = useState<string | null>(null)
-  // Ronda S — con 2+ miembros del viaje, "Grupal" tiene dos modos: "Todo el
-  // grupo" (null → sin filas en expense_split_members, reparto DINÁMICO
-  // entre los miembros ACTUALES del viaje, recalculado en cada render — ver
-  // shareOf/effectiveSplitCount) o "Entre algunos" (subconjunto estricto,
-  // congelado hasta que alguien lo cambie a mano). Con <2 miembros
-  // (solitario, o el otro colaborador aún no aceptó) no hay nadie que
-  // marcar — se mantiene el contador +/- de siempre (repartir con gente que
-  // no usa Tabi).
+  // Ronda S — con 2+ miembros del viaje, "Del grupo"/"Por persona" tienen dos
+  // modos: "Todo el grupo" (null → sin filas en expense_split_members,
+  // reparto DINÁMICO entre los miembros ACTUALES del viaje, recalculado en
+  // cada render — ver shareOf/effectiveSplitCount) o "Entre algunos"
+  // (subconjunto estricto, congelado hasta que alguien lo cambie a mano).
+  // Con <2 miembros (solitario, o el otro colaborador aún no aceptó) no hay
+  // nadie que marcar — se mantiene el contador +/- de siempre (repartir con
+  // gente que no usa Tabi).
   const useMemberPicker = members.length >= 2
   const [splitMemberIds, setSplitMemberIds] = useState<string[] | null>(null)
+  const isShared = splitMode !== 'personal'
   const [scanning,  setScanning]  = useState(false)
   const [mounted,   setMounted]   = useState(false)
   // Expense can be typed in another currency (a ramen in ¥ on a EUR trip);
@@ -88,7 +90,7 @@ export function ExpenseSheet({
   useEffect(() => {
     if (!open) return
     setAmount(initialCost != null ? String(initialCost) : '')
-    setIsShared(initialIsShared)
+    setSplitMode(initialSplitMode)
     setSplit(Math.max(2, initialSplitCount))
     setExpCurrency(currency)
     // Ronda O — gasto YA existente: respeta a quién estaba atribuido (o el
@@ -129,7 +131,13 @@ export function ExpenseSheet({
   // members.length) o "Entre algunos" (N = marcados) — nunca el contador
   // `split` (que ni se muestra en ese modo).
   const effectiveSplit = useMemberPicker ? (splitMemberIds ? splitMemberIds.length : members.length) : split
-  const perPerson = cost != null && isShared && effectiveSplit > 1 ? cost / effectiveSplit : null
+  // Ronda S2 — "Del grupo": € X por persona (cost/N, igual que siempre).
+  // "Por persona": € cost por persona (el importe tal cual, SIN dividir) ·
+  // € total en total (cost × N) — el número nuevo/sorprendente de este modo.
+  const perPerson  = cost != null && isShared && effectiveSplit > 0
+    ? (splitMode === 'per_person' ? cost : cost / effectiveSplit)
+    : null
+  const totalGroup = cost != null && splitMode === 'per_person' ? cost * effectiveSplit : null
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
@@ -230,69 +238,32 @@ export function ExpenseSheet({
               )}
             </div>
 
-            {/* Personal / Grupal */}
-            <div className="grid grid-cols-2 gap-2 mb-3">
-              {([
-                { value: false, label: 'Personal', Icon: User  },
-                { value: true,  label: 'Grupal',   Icon: Users },
-              ] as const).map(({ value, label, Icon }) => (
-                <button
-                  key={label}
-                  onClick={() => {
-                    setIsShared(value)
-                    if (value && !useMemberPicker && split < 2) setSplit(2)
-                  }}
-                  className={cn(
-                    'flex items-center justify-center gap-2 py-3.5 rounded-2xl font-semibold text-sm transition-all',
-                    isShared === value
-                      ? 'bg-brand-400 text-white shadow-sm'
-                      : 'bg-surface-subtle text-ink-muted hover:bg-surface-subtle/80'
-                  )}
-                >
-                  <Icon size={16} />
-                  {label}
-                </button>
-              ))}
+            {/* Modo de reparto — Ronda S2 (Personal/Del grupo/Por persona) */}
+            <div className="mb-3">
+              <SplitModeSelector
+                mode={splitMode}
+                onModeChange={mode => {
+                  setSplitMode(mode)
+                  if (mode !== 'personal' && !useMemberPicker && split < 2) setSplit(2)
+                }}
+                cost={cost}
+                members={members}
+                viewerId={viewerId}
+                paidBy={paidByState}
+                onPaidByChange={setPaidByState}
+                splitMemberIds={splitMemberIds}
+                onSplitMemberIdsChange={setSplitMemberIds}
+                splitCount={split}
+                onSplitCountChange={setSplit}
+              />
             </div>
 
-            {/* "Es un gasto de…" — Ronda O: solo si NO es compartido (compartido
-                sigue repartiéndose ÷split entre todos, el picker no aplica). */}
-            {!isShared && (
-              <div className="mb-3">
-                <PaidBySelector members={members} value={paidByState} onChange={setPaidByState} />
-              </div>
-            )}
-
-            {/* Split — Ronda S: con 2+ miembros del viaje, "Todo el grupo"
-                (reparto dinámico por N miembros actuales) / "Entre algunos"
-                (subconjunto); si no, el contador +/- de siempre (repartir
-                con gente que no tiene cuenta en Tabi). */}
-            {isShared && useMemberPicker && (
-              <div className="bg-surface-subtle rounded-2xl px-4 py-3.5 mb-3">
-                <SplitMembersPicker members={members} viewerId={viewerId} value={splitMemberIds} onChange={setSplitMemberIds} />
-              </div>
-            )}
-            {isShared && !useMemberPicker && (
-              <div className="flex items-center justify-between bg-surface-subtle rounded-2xl px-5 py-3.5 mb-3">
-                <p className="text-sm font-medium text-ink">Personas</p>
-                <div className="flex items-center gap-5">
-                  <button
-                    onClick={() => setSplit(c => Math.max(2, c - 1))}
-                    className="w-9 h-9 rounded-full bg-surface flex items-center justify-center text-xl font-bold text-ink-muted hover:bg-surface-subtle shadow-sm transition-colors"
-                  >−</button>
-                  <span className="text-2xl font-bold text-ink w-8 text-center tabular-nums">{split}</span>
-                  <button
-                    onClick={() => setSplit(c => Math.min(20, c + 1))}
-                    className="w-9 h-9 rounded-full bg-surface flex items-center justify-center text-xl font-bold text-ink-muted hover:bg-surface-subtle shadow-sm transition-colors"
-                  >+</button>
-                </div>
-              </div>
-            )}
-
-            {/* Per-person preview */}
+            {/* Preview — "Del grupo": € X por persona. "Por persona": € cost
+                por persona · € total en total (el número nuevo de este modo). */}
             {perPerson != null && (
               <p className="text-center text-sm text-ink-muted mb-3">
                 {symbol} {perPerson.toFixed(2)} por persona
+                {totalGroup != null && <> · {symbol} {totalGroup.toLocaleString('es-ES', { maximumFractionDigits: 2 })} en total</>}
               </p>
             )}
 
@@ -315,6 +286,7 @@ export function ExpenseSheet({
               onClick={() => onSave(
                 cost, isShared, isShared ? effectiveSplit : 1, paidByState,
                 isShared && useMemberPicker ? normalizeSplitMemberIds(splitMemberIds, members) : null,
+                splitMode,
               )}
             >
               Guardar gasto
@@ -323,7 +295,7 @@ export function ExpenseSheet({
             {/* Delete — only when there's an existing expense */}
             {initialCost != null && (
               <button
-                onClick={() => onSave(null, false, 1, paidByState, null)}
+                onClick={() => onSave(null, false, 1, paidByState, null, 'personal')}
                 disabled={saving}
                 className="w-full py-3 text-sm text-red-400 hover:text-red-500 transition-colors disabled:opacity-50"
               >

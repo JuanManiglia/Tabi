@@ -11,7 +11,7 @@ import { effectiveDwellMin } from '@/lib/trips/schedule'
 import { createPlace, updatePlaceNotes, updatePlaceExpense, togglePlaceStarred, updatePlaceDuration, refreshPlacePhoto } from '@/app/actions/places'
 import { DurationEditor } from '@/components/itinerary/DurationEditor'
 import { ExpenseSheet } from '@/components/itinerary/ExpenseSheet'
-import { type BudgetMember } from '@/lib/trips/budget'
+import { type BudgetMember, type SplitMode, splitModeOf } from '@/lib/trips/budget'
 import { useCurrency, currencySymbol } from '@/lib/context/CurrencyContext'
 import { addToWishlist } from '@/app/actions/wishlist'
 import { type PlaceLocation, type DirectionStep, type Fare, type SegmentStepsMap } from '@/app/actions/routes'
@@ -468,16 +468,16 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
   // el padre (onPlacePatched, D17/D18) ANTES de escribir, revert con el
   // valor previo si falla. `livePlace` (no `selected`) es la fuente de
   // verdad — mismo motivo que liveStarred/liveDurationMin más arriba.
-  const handleSaveExpense = async (cost: number | null, shared: boolean, count: number, paidBy: string | null, splitIds: string[] | null) => {
+  const handleSaveExpense = async (cost: number | null, shared: boolean, count: number, paidBy: string | null, splitIds: string[] | null, mode: SplitMode) => {
     const id = selected?.savedPlaceId
     if (!id) return
     setSavingExpense(true)
     const prev = livePlace
-      ? { cost: livePlace.cost, is_shared: livePlace.is_shared, split_count: livePlace.split_count, paid_by: livePlace.paid_by, split_member_ids: livePlace.split_member_ids }
+      ? { cost: livePlace.cost, is_shared: livePlace.is_shared, split_count: livePlace.split_count, paid_by: livePlace.paid_by, split_member_ids: livePlace.split_member_ids, split_mode: livePlace.split_mode }
       : null
-    onPlacePatched?.(id, { cost, is_shared: shared, split_count: count, paid_by: paidBy, split_member_ids: splitIds })
+    onPlacePatched?.(id, { cost, is_shared: shared, split_count: count, paid_by: paidBy, split_member_ids: splitIds, split_mode: mode })
     try {
-      await updatePlaceExpense(id, cost, shared, count, tripId, paidBy, splitIds)
+      await updatePlaceExpense(id, cost, shared, count, tripId, paidBy, splitIds, mode)
       setExpenseSheetOpen(false)
     } catch (e) {
       if (prev) onPlacePatched?.(id, prev)
@@ -1360,7 +1360,6 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
           open={expenseSheetOpen}
           placeTitle={selected.name}
           initialCost={livePlace?.cost ?? null}
-          initialIsShared={livePlace?.is_shared ?? false}
           initialSplitCount={livePlace?.split_count ?? 1}
           saving={savingExpense}
           onClose={() => setExpenseSheetOpen(false)}
@@ -1370,6 +1369,7 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
           members={members}
           viewerId={viewerId}
           initialSplitMemberIds={livePlace?.split_member_ids}
+          initialSplitMode={livePlace ? splitModeOf(livePlace) : 'personal'}
         />
       )}
 

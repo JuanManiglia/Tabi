@@ -27,6 +27,10 @@ export interface Accommodation {
    *  actuales del viaje (ver lib/trips/budget.ts). Best-effort: pre-039
    *  queda undefined y todo sigue como hoy. */
   split_member_ids?: string[] | null
+  /** Ronda S2 (migración 040) — modo de reparto explícito ('personal'|
+   *  'group'|'per_person'). null/undefined = legacy, se deriva de is_shared
+   *  (ver splitModeOf en lib/trips/budget.ts). */
+  split_mode?: 'personal' | 'group' | 'per_person' | null
 }
 
 /** Returns the accommodation where the user slept on the night before `dayDate`. */

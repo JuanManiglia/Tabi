@@ -20,6 +20,38 @@ interface Costed {
    *  compartido (expense_split_members). undefined/[] = sin filas → reparto
    *  de siempre (÷split_count entre TODOS, ver shareOf). */
   split_member_ids?: string[] | null
+  /** Ronda S2 (migración 040) — modo de reparto explícito. null/undefined =
+   *  legacy, se deriva de is_shared (ver splitModeOf). */
+  split_mode?: SplitMode | null
+}
+
+/** Ronda S2 (migración 040) — los tres modos de reparto de un gasto, iguales
+ *  en places/accommodations/flights/trip_bookings:
+ *  - 'personal'   — lo paga una persona (paid_by), is_shared=false.
+ *  - 'group'       — un total que se divide ÷N participantes, is_shared=true.
+ *  - 'per_person'  — CADA participante suma el coste entero (un billete de
+ *    avión es un precio POR CABEZA, no un total a repartir), is_shared=true. */
+export type SplitMode = 'personal' | 'group' | 'per_person'
+
+/** Modo de reparto efectivo de un gasto — split_mode si está presente
+ *  (migración 040); si no (legacy, columna NULL o sin aplicar todavía), se
+ *  deriva de is_shared: false→'personal', true→'group' ('per_person' no
+ *  existía antes de esta migración, así que ningún legacy puede serlo). */
+export function splitModeOf(item: Costed): SplitMode {
+  if (item.split_mode) return item.split_mode
+  return item.is_shared ? 'group' : 'personal'
+}
+
+/** Participantes REALES de un gasto compartido (group o per_person) — ids
+ *  conocidos: filas de expense_split_members si las hay (subconjunto
+ *  estricto), o todos los `members` ACTUALES del viaje si no (reparto
+ *  dinámico, Ronda S). null = legacy anónimo (viaje en solitario o
+ *  colaborador aún sin aceptar, <2 miembros): ahí solo se conoce la
+ *  CANTIDAD (split_count), nunca la identidad. */
+export function participantsOf(item: Costed, members: BudgetMember[]): string[] | null {
+  if (item.split_member_ids && item.split_member_ids.length > 0) return item.split_member_ids
+  if (members.length >= 2) return members.map(m => m.id)
+  return null
 }
 
 /** Miembro del viaje (dueño o colaborador aceptado) para el desglose por
@@ -57,26 +89,40 @@ export function effectiveSplitCount(item: Costed, members: BudgetMember[]): numb
   return Math.max(1, item.split_count || 1)
 }
 
-/** Parte de un gasto COMPARTIDO que le toca a `memberId` (Ronda R/S). Con
- *  filas reales en expense_split_members ("Entre algunos"): solo si
- *  `memberId` participa, cost/nº de participantes — 0 si no participa. Sin
- *  filas y 2+ miembros ACTUALES ("Del grupo" dinámico, Ronda S): cost/
- *  members.length — 0 si `memberId` es null o ya no es miembro del viaje (se
- *  fue, o nunca lo fue). Sin filas y <2 miembros (legacy: solitario, o el
- *  otro colaborador aún no aceptó): el mismo cost/split_count de siempre,
- *  para cualquiera — compatibilidad explícita con gastos ya existentes. */
+/** Parte de un gasto COMPARTIDO (group o per_person) que le toca a
+ *  `memberId` (Ronda R/S/S2) — 0 si el gasto es 'personal' o si `memberId`
+ *  no participa. 'group': cost/nº de participantes (participantsOf) — igual
+ *  que antes de la Ronda S2. 'per_person': el cost ENTERO si participa (cada
+ *  cabeza paga lo mismo, no se divide) — legacy anónimo (sin members
+ *  suficientes y sin filas reales) se lo lleva entero cualquiera,
+ *  compatibilidad explícita con el reparto de siempre en solitario. */
 export function shareOf(item: Costed, memberId: string | null, members: BudgetMember[]): number {
-  if (item.cost == null || !item.is_shared) return 0
-  if (item.split_member_ids && item.split_member_ids.length > 0) {
-    return memberId != null && item.split_member_ids.includes(memberId)
-      ? item.cost / item.split_member_ids.length
-      : 0
+  if (item.cost == null) return 0
+  const mode = splitModeOf(item)
+  if (mode === 'personal') return 0
+  const participants = participantsOf(item, members)
+  if (mode === 'per_person') {
+    if (participants) return memberId != null && participants.includes(memberId) ? item.cost : 0
+    return item.cost // legacy anónimo (<2 miembros, sin filas) — se lo lleva entero
   }
-  if (members.length >= 2) {
-    if (memberId == null || !members.some(m => m.id === memberId)) return 0
-    return item.cost / members.length
+  // mode === 'group' — reparto ÷N, comportamiento de siempre.
+  if (participants) {
+    return memberId != null && participants.includes(memberId) ? item.cost / participants.length : 0
   }
   return item.cost / Math.max(1, item.split_count || 1)
+}
+
+/** Coste ÍNTEGRO que paga el GRUPO ENTERO por este ítem (vista "Viaje
+ *  entero", Ronda S2) — distinto de `cost` solo para 'per_person': ahí el
+ *  total es `cost × nº de participantes` (cada cabeza paga el mismo
+ *  importe, así que el grupo paga N veces ese importe), no el propio
+ *  `cost` tal cual. 'personal' y 'group' devuelven `cost` sin tocar (ya
+ *  representa el total íntegro en esos dos modos). */
+export function groupCostOf(item: Costed, members: BudgetMember[]): number {
+  if (item.cost == null) return 0
+  if (splitModeOf(item) !== 'per_person') return item.cost
+  const participants = participantsOf(item, members)
+  return item.cost * (participants ? participants.length : Math.max(1, item.split_count || 1))
 }
 
 /** Mi parte de un gasto para la vista "Mi gasto": si es compartido, shareOf
@@ -87,7 +133,7 @@ export function shareOf(item: Costed, memberId: string | null, members: BudgetMe
  *  colaboradores con gastos propios). */
 function mineOf(item: Costed, ownerId: string, viewerId: string | null, members: BudgetMember[]): number {
   if (item.cost == null) return 0
-  if (item.is_shared) return shareOf(item, viewerId, members)
+  if (splitModeOf(item) !== 'personal') return shareOf(item, viewerId, members)
   return (item.paid_by ?? ownerId) === viewerId ? item.cost : 0
 }
 
@@ -140,11 +186,13 @@ function foldPersonalGroup(
 ) {
   for (const item of items) {
     if (item.cost == null) continue
-    if (item.is_shared) {
-      acc.groupTotal   += item.cost
-      acc.myGroupShare += shareOf(item, viewerId, members)
-    } else {
+    if (splitModeOf(item) === 'personal') {
       acc.personalTotal += item.cost
+    } else {
+      // Ronda S2 — groupTotal usa groupCostOf (per_person multiplica por nº
+      // de participantes; group/personal devuelven cost tal cual).
+      acc.groupTotal   += groupCostOf(item, members)
+      acc.myGroupShare += shareOf(item, viewerId, members)
     }
   }
 }
@@ -177,7 +225,7 @@ export function computeBudgetTotals(
   // viewerId). myGroupShare no cambia — el reparto es igual para cualquiera.
   let myPersonalTotal = 0
   for (const item of allCosted) {
-    if (item.cost == null || item.is_shared) continue
+    if (item.cost == null || splitModeOf(item) !== 'personal') continue
     if ((item.paid_by ?? ownerId) === viewerId) myPersonalTotal += item.cost
   }
   const myTotal = myPersonalTotal + acc.myGroupShare
@@ -186,7 +234,9 @@ export function computeBudgetTotals(
   const byCategoryMine: Record<string, number> = {}
   const addCat = (cat: string, item: Costed) => {
     if (item.cost == null || item.cost <= 0) return
-    byCategory[cat]     = (byCategory[cat] ?? 0) + item.cost
+    // Ronda S2 — groupCostOf (no `item.cost` crudo): un gasto 'per_person' es
+    // cost × nº de participantes, no el cost tal cual.
+    byCategory[cat]     = (byCategory[cat] ?? 0) + groupCostOf(item, members)
     byCategoryMine[cat] = (byCategoryMine[cat] ?? 0) + mineOf(item, ownerId, viewerId, members)
   }
   for (const p of allPlaces) addCat(p.category, p)
@@ -202,11 +252,12 @@ export function computeBudgetTotals(
   const byDayMine: Array<{ dayId: string; total: number }> = []
   for (const day of itinerary) {
     let total = 0, totalMine = 0
-    for (const p of items[day.id] ?? []) { total += p.cost ?? 0; totalMine += mineOf(p, ownerId, viewerId, members) }
+    // Ronda S2 — groupCostOf (no `cost ?? 0` crudo), mismo motivo que byCategory.
+    for (const p of items[day.id] ?? []) { total += groupCostOf(p, members); totalMine += mineOf(p, ownerId, viewerId, members) }
     if (day.date) {
-      for (const s of stays)    if (s.check_in_date === day.date)   { total += s.cost ?? 0; totalMine += mineOf(s, ownerId, viewerId, members) }
-      for (const f of flights)  if (f.departure_date === day.date)  { total += f.cost ?? 0; totalMine += mineOf(f, ownerId, viewerId, members) }
-      for (const b of bookings) if (b.booking_date === day.date)    { total += b.cost ?? 0; totalMine += mineOf(b, ownerId, viewerId, members) }
+      for (const s of stays)    if (s.check_in_date === day.date)   { total += groupCostOf(s, members); totalMine += mineOf(s, ownerId, viewerId, members) }
+      for (const f of flights)  if (f.departure_date === day.date)  { total += groupCostOf(f, members); totalMine += mineOf(f, ownerId, viewerId, members) }
+      for (const b of bookings) if (b.booking_date === day.date)    { total += groupCostOf(b, members); totalMine += mineOf(b, ownerId, viewerId, members) }
     }
     byDay.push({ dayId: day.id, total })
     byDayMine.push({ dayId: day.id, total: totalMine })
@@ -222,7 +273,7 @@ export function computeBudgetTotals(
     let compartidos = 0
     for (const item of allCosted) {
       if (item.cost == null) continue
-      if (item.is_shared) { compartidos += shareOf(item, m.id, members); continue }
+      if (splitModeOf(item) !== 'personal') { compartidos += shareOf(item, m.id, members); continue }
       if ((item.paid_by ?? ownerId) === m.id) personal += item.cost
     }
     return { memberId: m.id, personal, compartidos, total: personal + compartidos }
