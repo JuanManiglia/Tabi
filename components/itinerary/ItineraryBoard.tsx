@@ -1,5 +1,5 @@
 'use client'
-import { useState, useCallback } from 'react'
+import { useState, useCallback, useMemo } from 'react'
 import {
   DndContext,
   DragOverlay,
@@ -21,6 +21,7 @@ import { type Flight } from '@/lib/trips/flights'
 import { type TravelMode } from '@/lib/trips/routes'
 import { type BudgetMember, type SplitMode } from '@/lib/trips/budget'
 import { type SegmentRoute } from '@/lib/offline/segmentRoutes'
+import { type TripAttachment } from '@/app/actions/attachments'
 import { reorderPlaces, type AdjustedDuration } from '@/app/actions/places'
 import { DayColumn } from './DayColumn'
 import { DaySuggestions } from './DaySuggestions'
@@ -86,6 +87,11 @@ interface Props {
   /** F5 — señal online/offline única de TripDetailView: el conector del día
    *  la pasa a TransitStepsCard ("Sin conexión · guardado en el móvil"). */
   online?: boolean
+  /** Ronda S3 — lista compartida de adjuntos del viaje (TripDetailView), para
+   *  derivar el chip de documentos por día (antes: useDocumentDayCount, su
+   *  propia llamada de red con caché por promesa — redundante ahora que la
+   *  página ya trae estos datos). */
+  attachments?: TripAttachment[]
 }
 
 // AdjustedDuration siempre viene de un camino con IA (estimateDurationsAI /
@@ -112,7 +118,18 @@ const applyDurationChange = (items: PlaceMap, placeId: string, minutes: number |
   return next
 }
 
-export function ItineraryBoard({ days, tripId, tripTitle, destination, items, setItems, segmentModes, segmentDurations, segmentRoutes, onSegmentModeChange, onPlaceFocus, onExpenseChange, ownerId, members, viewerId, accommodations, wishlistPlaces, flights, closedPlaceIds, permanentlyClosedIds, closingByPlaceId, suggestionsByDay, onNavigateSection, highlightedPlaceId, tripDayEndMin, tripDayStartMin, onOptimizeDay, onUndoOptimize, undoByDay, onManualReorder, canEdit, online }: Props) {
+export function ItineraryBoard({ days, tripId, tripTitle, destination, items, setItems, segmentModes, segmentDurations, segmentRoutes, onSegmentModeChange, onPlaceFocus, onExpenseChange, ownerId, members, viewerId, accommodations, wishlistPlaces, flights, closedPlaceIds, permanentlyClosedIds, closingByPlaceId, suggestionsByDay, onNavigateSection, highlightedPlaceId, tripDayEndMin, tripDayStartMin, onOptimizeDay, onUndoOptimize, undoByDay, onManualReorder, canEdit, online, attachments }: Props) {
+  // Ronda S3 — recuento de documentos vinculados por día, derivado de la
+  // lista compartida (ver comentario de la prop) en vez de una llamada propia.
+  const documentCountByDay = useMemo(() => {
+    const counts: Record<string, number> = {}
+    for (const a of attachments ?? []) {
+      if (!a.trip_day_id) continue
+      counts[a.trip_day_id] = (counts[a.trip_day_id] ?? 0) + 1
+    }
+    return counts
+  }, [attachments])
+
   const handlePlaceDeleted = useCallback((dayId: string, placeId: string) => {
     setItems(prev => ({ ...prev, [dayId]: (prev[dayId] ?? []).filter(p => p.id !== placeId) }))
   }, [setItems])
@@ -285,6 +302,7 @@ export function ItineraryBoard({ days, tripId, tripTitle, destination, items, se
             allDays={days}
             allItems={items}
             canEdit={canEdit}
+            documentCount={documentCountByDay[day.id] ?? 0}
           />
           </div>
         ))}

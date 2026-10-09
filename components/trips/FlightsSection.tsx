@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/Button'
 import { type Flight, type TransportType, TRANSPORT_CONFIG } from '@/lib/trips/flights'
 import { createFlight, updateFlight, deleteFlight, type FlightInput } from '@/app/actions/flights'
 import { parseFlightEmail, type ParsedFlight, searchCitySuggestions, type CitySuggestion } from '@/app/actions/ai'
+import { type TripAttachment } from '@/app/actions/attachments'
 import { AttachmentList } from './AttachmentList'
 import { SplitModeSelector } from './SplitModeSelector'
 import { CostEditor } from './CostEditor'
@@ -44,6 +45,13 @@ interface Props {
   segmentRoutes: Record<string, SegmentRoute>
   online: boolean
   onSegmentSaved: (key: string, result: RouteResult) => void
+  /** Ronda S3 — lista compartida de adjuntos de TripDetailView (D17); cada
+   *  tarjeta filtra la suya antes de pasarla a AttachmentList, que ya no
+   *  fetchea por su cuenta (N+1 antes). */
+  attachments: TripAttachment[]
+  attachmentsAvailable: boolean
+  onAttachmentUploaded: (att: TripAttachment) => void
+  onAttachmentDeleted: (id: string) => void
 }
 
 const fmtDate = (d: string | null) =>
@@ -51,7 +59,7 @@ const fmtDate = (d: string | null) =>
 
 const fmtTime = (t: string | null) => t?.slice(0, 5) ?? null
 
-export function FlightsSection({ tripId, flights, setFlights, tripPeopleCount, canEdit, ownerId, members, viewerId, itinerary, items, segmentModes, segmentDurations, segmentRoutes, online, onSegmentSaved }: Props) {
+export function FlightsSection({ tripId, flights, setFlights, tripPeopleCount, canEdit, ownerId, members, viewerId, itinerary, items, segmentModes, segmentDurations, segmentRoutes, online, onSegmentSaved, attachments, attachmentsAvailable, onAttachmentUploaded, onAttachmentDeleted }: Props) {
   const [sheetOpen, setSheet] = useState(false)
 
   const handleCreated = (flight: Flight) => {
@@ -125,6 +133,10 @@ export function FlightsSection({ tripId, flights, setFlights, tripPeopleCount, c
             ownerId={ownerId}
             members={members}
             viewerId={viewerId}
+            attachments={attachments}
+            attachmentsAvailable={attachmentsAvailable}
+            onAttachmentUploaded={onAttachmentUploaded}
+            onAttachmentDeleted={onAttachmentDeleted}
           />
         ))
       )}
@@ -156,7 +168,7 @@ export function FlightsSection({ tripId, flights, setFlights, tripPeopleCount, c
 
 // ─── Flight card ──────────────────────────────────────────────────────────────
 
-function FlightCard({ flight, tripPeopleCount, onDelete, onCostChange, canEdit, ownerId, members, viewerId }: {
+function FlightCard({ flight, tripPeopleCount, onDelete, onCostChange, canEdit, ownerId, members, viewerId, attachments, attachmentsAvailable, onAttachmentUploaded, onAttachmentDeleted }: {
   flight: Flight
   tripPeopleCount: number
   onDelete: () => void
@@ -165,6 +177,10 @@ function FlightCard({ flight, tripPeopleCount, onDelete, onCostChange, canEdit, 
   ownerId: string
   members: BudgetMember[]
   viewerId: string | null
+  attachments: TripAttachment[]
+  attachmentsAvailable: boolean
+  onAttachmentUploaded: (att: TripAttachment) => void
+  onAttachmentDeleted: (id: string) => void
 }) {
   const [savingCost, setSavingCost] = useState(false)
   const handleCost = async (cost: number | null, isShared: boolean, splitCount: number, paidBy: string | null, splitMemberIds: string[] | null, splitMode: SplitMode) => {
@@ -254,7 +270,13 @@ function FlightCard({ flight, tripPeopleCount, onDelete, onCostChange, canEdit, 
             </div>
 
             {/* Adjuntos (billete, PDF) */}
-            <AttachmentList tripId={flight.trip_id} parentType="flight" parentId={flight.id} />
+            <AttachmentList
+              tripId={flight.trip_id} parentType="flight" parentId={flight.id}
+              attachments={attachments.filter(a => a.parent_type === 'flight' && a.parent_id === flight.id)}
+              available={attachmentsAvailable}
+              onUploaded={onAttachmentUploaded}
+              onDeleted={onAttachmentDeleted}
+            />
           </div>
         </div>
 

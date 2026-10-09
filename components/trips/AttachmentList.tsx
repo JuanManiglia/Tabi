@@ -1,17 +1,20 @@
 'use client'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { FileText, Image as ImageIcon, Loader2, Paperclip, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { createClient } from '@/lib/supabase/client'
 import {
-  listTripAttachments, registerTripAttachment, deleteTripAttachment,
+  registerTripAttachment, deleteTripAttachment, signAttachmentUrl,
   type AttachmentParent, type TripAttachment,
 } from '@/app/actions/attachments'
 import { track } from '@/lib/analytics'
 
-// Adjuntos de una reserva (billete, PDF de entrada, confirmación). El archivo
-// sube directo del navegador a Storage (bucket privado, RLS por viaje) y se
-// abre con URL firmada que se regenera en cada carga de la lista.
+// Ronda S3 — adjuntos de una reserva (billete, PDF de entrada, confirmación).
+// Antes esta lista fetcheaba sus propios datos (listTripAttachments): una
+// llamada por TARJETA montada (N+1 — Diagnóstico de la ronda). Ahora recibe
+// su porción ya filtrada de la lista compartida de TripDetailView (D17) y dos
+// callbacks para mutarla; solo sigue haciendo red para subir/borrar el
+// archivo en sí y para refirmar una URL caducada (signAttachmentUrl).
 
 const BUCKET   = 'trip-docs'
 const MAX_MB   = 10
@@ -23,25 +26,24 @@ const fmtSize = (bytes: number | null) => {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
 }
 
-export function AttachmentList({ tripId, parentType, parentId }: {
+export function AttachmentList({ tripId, parentType, parentId, attachments, available, onUploaded, onDeleted }: {
   tripId: string
   parentType: AttachmentParent
   parentId: string
+  /** Ya filtrados por parent_type+parent_id por el llamador (la tarjeta),
+   *  desde la lista compartida de TripDetailView — esta lista ya no fetchea. */
+  attachments: TripAttachment[]
+  /** false si la migración 025/038 no está aplicada (viene de
+   *  listAllTripAttachments en la página) — oculta todo, igual que antes. */
+  available: boolean
+  /** Añade o reemplaza (upsert) un adjunto en la lista compartida: alta
+   *  nueva, revert de un borrado fallido, o parche de url/url_expires_at tras
+   *  refirmar bajo demanda. */
+  onUploaded: (att: TripAttachment) => void
+  onDeleted: (id: string) => void
 }) {
-  const [attachments, setAttachments] = useState<TripAttachment[]>([])
-  const [available,   setAvailable]   = useState(true)
-  const [uploading,   setUploading]   = useState(false)
+  const [uploading, setUploading] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
-
-  const reload = useCallback(async () => {
-    try {
-      const res = await listTripAttachments(tripId, parentType, parentId)
-      setAvailable(res.available)
-      setAttachments(res.attachments)
-    } catch { /* keep previous */ }
-  }, [tripId, parentType, parentId])
-
-  useEffect(() => { reload() }, [reload])
 
   const onFile = async (file: File) => {
     if (file.size > MAX_MB * 1024 * 1024) {
@@ -72,7 +74,7 @@ export function AttachmentList({ tripId, parentType, parentId }: {
         await sb.storage.from(BUCKET).remove([path]).catch(() => {})
         throw new Error('register-failed')
       }
-      setAttachments(prev => [...prev, row])
+      onUploaded(row)
       track('attachment_uploaded', { parent: parentType, mime: file.type || 'unknown' })
       toast.success('Adjunto guardado')
     } catch {
@@ -84,12 +86,29 @@ export function AttachmentList({ tripId, parentType, parentId }: {
   }
 
   const remove = async (att: TripAttachment) => {
-    setAttachments(prev => prev.filter(a => a.id !== att.id))
+    onDeleted(att.id)
     const ok = await deleteTripAttachment(att.id, tripId)
     if (!ok) {
-      setAttachments(prev => [...prev, att])
+      onUploaded(att) // revert — vuelve a entrar en la lista compartida
       toast.error('No se pudo eliminar')
     }
+  }
+
+  // URLs firmadas bajo demanda (Ronda S3) — si ya caducó o nunca se firmó,
+  // refirma UNA ruta y abre con la nueva, patcheando la lista compartida para
+  // que la próxima apertura no tenga que refirmar otra vez. Sustituye al
+  // antiguo "Enlace caducado — recarga la página".
+  const openAttachment = async (e: React.MouseEvent, att: TripAttachment) => {
+    e.preventDefault()
+    let url = att.url
+    const expired = att.url_expires_at != null && att.url_expires_at <= Date.now()
+    if (!url || expired) {
+      const r = await signAttachmentUrl(tripId, att.id)
+      url = r.url
+      if (url) onUploaded({ ...att, url, url_expires_at: r.expiresAt })
+    }
+    if (!url) { toast.error('No se pudo abrir el adjunto'); return }
+    window.open(url, '_blank', 'noopener,noreferrer')
   }
 
   if (!available) return null // pre-migración: la reserva se ve igual que antes
@@ -102,11 +121,9 @@ export function AttachmentList({ tripId, parentType, parentId }: {
         return (
           <div key={att.id} className="flex items-center gap-2 group/att">
             <a
-              href={att.url ?? undefined}
-              target="_blank"
-              rel="noopener noreferrer"
+              href={att.url ?? '#'}
+              onClick={e => openAttachment(e, att)}
               className="flex items-center gap-1.5 min-w-0 text-[11.5px] font-medium text-ink-muted hover:text-brand-400 transition-colors"
-              onClick={e => { if (!att.url) { e.preventDefault(); toast.error('Enlace caducado — recarga la página') } }}
             >
               <Icon size={12} className="flex-shrink-0 text-ink-faint" />
               <span className="truncate underline-offset-2 hover:underline">{att.file_name}</span>

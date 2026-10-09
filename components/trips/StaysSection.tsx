@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/Button'
 import { type Accommodation } from '@/lib/trips/accommodations'
 import { createAccommodation, updateAccommodation, deleteAccommodation, type AccommodationInput } from '@/app/actions/accommodations'
 import { parseAccommodationEmail, searchHotelSuggestions, type HotelSuggestion } from '@/app/actions/ai'
+import { type TripAttachment } from '@/app/actions/attachments'
 import { SplitModeSelector } from './SplitModeSelector'
 import { CostEditor } from './CostEditor'
 import { normalizeSplitMemberIds } from './SplitMembersPicker'
@@ -27,6 +28,13 @@ interface Props {
   ownerId: string
   members: BudgetMember[]
   viewerId: string | null
+  /** Ronda S3 — lista compartida de adjuntos de TripDetailView (D17); cada
+   *  tarjeta filtra la suya antes de pasarla a AttachmentList, que ya no
+   *  fetchea por su cuenta (N+1 antes). */
+  attachments: TripAttachment[]
+  attachmentsAvailable: boolean
+  onAttachmentUploaded: (att: TripAttachment) => void
+  onAttachmentDeleted: (id: string) => void
 }
 
 const fmtDate = (d: string) =>
@@ -37,7 +45,7 @@ const nights = (a: Accommodation) => {
   return Math.round(ms / 86_400_000)
 }
 
-export function StaysSection({ tripId, stays, setStays, tripPeopleCount, canEdit, ownerId, members, viewerId }: Props) {
+export function StaysSection({ tripId, stays, setStays, tripPeopleCount, canEdit, ownerId, members, viewerId, attachments, attachmentsAvailable, onAttachmentUploaded, onAttachmentDeleted }: Props) {
   const [sheetOpen, setSheet] = useState(false)
 
   const handleCreated = (stay: Accommodation) => {
@@ -93,6 +101,10 @@ export function StaysSection({ tripId, stays, setStays, tripPeopleCount, canEdit
             ownerId={ownerId}
             members={members}
             viewerId={viewerId}
+            attachments={attachments}
+            attachmentsAvailable={attachmentsAvailable}
+            onAttachmentUploaded={onAttachmentUploaded}
+            onAttachmentDeleted={onAttachmentDeleted}
           />
         ))
       )}
@@ -126,7 +138,7 @@ export function StaysSection({ tripId, stays, setStays, tripPeopleCount, canEdit
 
 // ─── Stay card ────────────────────────────────────────────────────────────────
 
-function StayCard({ stay, tripPeopleCount, onDelete, onCostChange, canEdit, ownerId, members, viewerId }: {
+function StayCard({ stay, tripPeopleCount, onDelete, onCostChange, canEdit, ownerId, members, viewerId, attachments, attachmentsAvailable, onAttachmentUploaded, onAttachmentDeleted }: {
   stay: Accommodation
   tripPeopleCount: number
   onDelete: () => void
@@ -135,6 +147,10 @@ function StayCard({ stay, tripPeopleCount, onDelete, onCostChange, canEdit, owne
   ownerId: string
   members: BudgetMember[]
   viewerId: string | null
+  attachments: TripAttachment[]
+  attachmentsAvailable: boolean
+  onAttachmentUploaded: (att: TripAttachment) => void
+  onAttachmentDeleted: (id: string) => void
 }) {
   const n = nights(stay)
   const [savingCost, setSavingCost] = useState(false)
@@ -184,7 +200,13 @@ function StayCard({ stay, tripPeopleCount, onDelete, onCostChange, canEdit, owne
                 splitMode={stay.split_mode}
               />
             </div>
-            <AttachmentList tripId={stay.trip_id} parentType="accommodation" parentId={stay.id} />
+            <AttachmentList
+              tripId={stay.trip_id} parentType="accommodation" parentId={stay.id}
+              attachments={attachments.filter(a => a.parent_type === 'accommodation' && a.parent_id === stay.id)}
+              available={attachmentsAvailable}
+              onUploaded={onAttachmentUploaded}
+              onDeleted={onAttachmentDeleted}
+            />
           </div>
         </div>
         {canEdit && (

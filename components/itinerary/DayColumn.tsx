@@ -3,7 +3,6 @@ import { Fragment, useState, useRef, useEffect, useMemo } from 'react'
 import { useDroppable } from '@dnd-kit/core'
 import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { AlertTriangle, BedDouble, ChevronDown, Clock, Footprints, Map as MapIcon, MapPin, Route, Undo2, ArrowRight, Utensils, Sparkles, FileText } from 'lucide-react'
-import { useDocumentDayCount } from '@/lib/trips/useDocumentDayCount'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { type DayWithPlaces, type Place, type PlaceCategory } from '@/lib/trips/places'
@@ -80,6 +79,12 @@ interface Props {
   /** Ronda I — false para un colaborador 'viewer': apaga toda mutación del
    *  día (título, horario, optimizar, altas, IA) y de sus paradas. */
   canEdit: boolean
+  /** Ronda S3 — chip de documentos vinculados a este día en la cabecera,
+   *  derivado en ItineraryBoard de la lista de adjuntos compartida de
+   *  TripDetailView (antes: useDocumentDayCount, su propia llamada a
+   *  listAllTripAttachments con caché por promesa — ahora la página ya trae
+   *  esos datos, así que recalcularlos aquí era una llamada de red sobrante). */
+  documentCount?: number
 }
 
 export function DayColumn({
@@ -87,11 +92,9 @@ export function DayColumn({
   segmentModes, segmentDurations, segmentRoutes, online,
   onPlaceAdded, onPlaceDeleted, onSegmentModeChange, onOptimizeDay, onUndoOptimize, canUndoOptimize, onPlaceFocus, onExpenseChange, ownerId, members, viewerId, onDurationsAdjusted, onDurationChange,
   accommodations, wishlistPlaces, flights, allTripPlaces, closedPlaceIds, permanentlyClosedIds, closingByPlaceId, highlightedPlaceId, tripDayEndMin, tripDayStartMin,
-  allDays, allItems, canEdit,
+  allDays, allItems, canEdit, documentCount = 0,
 }: Props) {
   const dayColor   = DAY_COLORS[dayIndex % DAY_COLORS.length]
-  // Ronda R (R3) — chip de documentos vinculados a este día en la cabecera.
-  const documentCount = useDocumentDayCount(tripId, day.id)
   const [collapsed, setCollapsed] = useState(false)
   const [insertAfterId, setInsertAfterId] = useState<string | null>(null)
   const [foodOpen, setFoodOpen] = useState(false)

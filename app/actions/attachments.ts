@@ -34,6 +34,10 @@ export type TripAttachment = {
   doc_type: DocType | null
   /** URL firmada de lectura (caduca); null si no se pudo firmar. */
   url: string | null
+  /** Ronda S3 — epoch ms en que `url` caduca (null si url es null). Permite
+   *  refirmar bajo demanda (signAttachmentUrl) en vez de esperar a que el
+   *  usuario tope con el enlace muerto ("Enlace caducado — recarga la página"). */
+  url_expires_at: number | null
 }
 
 const BASE_COLS = 'id, parent_type, parent_id, file_path, file_name, mime_type, size_bytes, created_at, trip_day_id, doc_type'
@@ -51,19 +55,17 @@ export async function listTripAttachments(
     .order('created_at')
   if (error) return { available: false, attachments: [] } // pre-migración
 
-  const rows = (data ?? []) as Omit<TripAttachment, 'url' | 'day_number'>[]
+  const rows = (data ?? []) as Omit<TripAttachment, 'url' | 'day_number' | 'url_expires_at'>[]
   if (rows.length === 0) return { available: true, attachments: [] }
 
-  const { data: signed } = await supabase.storage
-    .from(BUCKET)
-    .createSignedUrls(rows.map(r => r.file_path), SIGNED_URL_TTL)
-  const urlByPath = new Map((signed ?? []).map(s => [s.path, s.signedUrl]))
-
+  // Ronda S3 — sin llamadores: AttachmentList (adjuntos por tarjeta) ya no
+  // fetchea por su cuenta, lee de la lista compartida de TripDetailView
+  // (poblada por listAllTripAttachments, una sola llamada por carga de
+  // página). Se deja exportada por si hiciera falta en el futuro, pero sin
+  // gastar una llamada a Storage para firmar URLs que nadie usa.
   return {
     available: true,
-    // day_number no hace falta aquí (AttachmentList es por-reserva, no
-    // muestra "vinculado al Día N") — null en vez de un join de más.
-    attachments: rows.map(r => ({ ...r, day_number: null, url: urlByPath.get(r.file_path) ?? null })),
+    attachments: rows.map(r => ({ ...r, day_number: null, url: null, url_expires_at: null })),
   }
 }
 
@@ -82,19 +84,21 @@ export async function listAllTripAttachments(
     .order('created_at', { ascending: false })
   if (error) return { available: false, attachments: [] } // pre-migración (025 o 038)
 
-  const rows = (data ?? []) as Array<Omit<TripAttachment, 'url' | 'day_number'> & { trip_days: { day_number: number } | null }>
+  const rows = (data ?? []) as Array<Omit<TripAttachment, 'url' | 'day_number' | 'url_expires_at'> & { trip_days: { day_number: number } | null }>
   if (rows.length === 0) return { available: true, attachments: [] }
 
   const { data: signed } = await supabase.storage
     .from(BUCKET)
     .createSignedUrls(rows.map(r => r.file_path), SIGNED_URL_TTL)
   const urlByPath = new Map((signed ?? []).map(s => [s.path, s.signedUrl]))
+  const expiresAt = Date.now() + SIGNED_URL_TTL * 1000
 
   return {
     available: true,
-    attachments: rows.map(({ trip_days, ...r }) => ({
-      ...r, day_number: trip_days?.day_number ?? null, url: urlByPath.get(r.file_path) ?? null,
-    })),
+    attachments: rows.map(({ trip_days, ...r }) => {
+      const url = urlByPath.get(r.file_path) ?? null
+      return { ...r, day_number: trip_days?.day_number ?? null, url, url_expires_at: url ? expiresAt : null }
+    }),
   }
 }
 
@@ -138,7 +142,35 @@ export async function registerTripAttachment(input: {
   const { data: signed } = await supabase.storage
     .from(BUCKET)
     .createSignedUrl(data.file_path, SIGNED_URL_TTL)
-  return { ...(data as Omit<TripAttachment, 'url' | 'day_number'>), day_number: null, url: signed?.signedUrl ?? null }
+  const url = signed?.signedUrl ?? null
+  return {
+    ...(data as Omit<TripAttachment, 'url' | 'day_number' | 'url_expires_at'>),
+    day_number: null, url, url_expires_at: url ? Date.now() + SIGNED_URL_TTL * 1000 : null,
+  }
+}
+
+/** Ronda S3 — refirma UNA ruta bajo demanda (al abrir un adjunto con URL
+ *  caducada o nunca firmada), en vez del antiguo "Enlace caducado — recarga
+ *  la página". listAllTripAttachments sigue firmando en bloque al cargar la
+ *  página (una sola llamada a Storage) — esto solo cubre sesiones largas
+ *  donde esa tanda ya venció. */
+export async function signAttachmentUrl(
+  tripId: string, attachmentId: string,
+): Promise<{ url: string | null; expiresAt: number | null }> {
+  const supabase = await createClient()
+  const { data: row } = await (supabase as any)
+    .from('trip_attachments')
+    .select('file_path')
+    .eq('id', attachmentId)
+    .eq('trip_id', tripId)
+    .maybeSingle()
+  if (!row) return { url: null, expiresAt: null }
+
+  const { data: signed } = await supabase.storage
+    .from(BUCKET)
+    .createSignedUrl(row.file_path, SIGNED_URL_TTL)
+  if (!signed?.signedUrl) return { url: null, expiresAt: null }
+  return { url: signed.signedUrl, expiresAt: Date.now() + SIGNED_URL_TTL * 1000 }
 }
 
 export async function deleteTripAttachment(attachmentId: string, tripId: string): Promise<boolean> {
