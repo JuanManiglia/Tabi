@@ -21,6 +21,8 @@ import { type TripWithStatus } from '@/lib/trips/queries'
 import { type DayWithPlaces, type Place } from '@/lib/trips/places'
 import { type Accommodation } from '@/lib/trips/accommodations'
 import { type Flight } from '@/lib/trips/flights'
+import { type TripBooking } from '@/app/actions/bookings'
+import { type TripAttachment } from '@/app/actions/attachments'
 import { type DiaryEntry } from '@/lib/trips/diary'
 import { type Collaborator, type CollaboratorRole } from '@/lib/trips/collaborators'
 import { ItineraryBoard, buildMap, type PlaceMap } from '@/components/itinerary/ItineraryBoard'
@@ -51,6 +53,17 @@ interface Props {
   initialFlights: Flight[]
   initialDiary: DiaryEntry[]
   initialCollaborators: Collaborator[]
+  /** Ronda S3 — Reservas precargadas en la página (antes la única sección que
+   *  disparaba su server action al abrirse, 1-3s en frío); fuente única aquí
+   *  (D17), mismo patrón que stays/flights. `bookingsAvailable` = false si la
+   *  migración 026 no está aplicada. */
+  initialBookings: TripBooking[]
+  bookingsAvailable: boolean
+  /** Ronda S3 — TODOS los adjuntos del viaje (Documentos + adjuntos por
+   *  tarjeta), en una sola consulta precargada en la página. `attachmentsAvailable`
+   *  = false si la migración 025/038 no está aplicada. */
+  initialAttachments: TripAttachment[]
+  attachmentsAvailable: boolean
   /** Perfil del dueño (nombre/email/avatar) para la pestaña de personas. */
   ownerProfile: { name: string | null; email: string | null; avatar_url: string | null } | null
   /** Effective places-per-trip cap; -1 = unlimited (Pro/Agency). */
@@ -159,7 +172,7 @@ function useDayOptimizer(tripId: string, items: PlaceMap, setItems: React.Dispat
   return { optimizeDay, undoOptimize, undoByDay, invalidateUndo }
 }
 
-export function TripDetailView({ trip, itinerary, initialStays, initialWishlist, initialFlights, initialDiary, initialCollaborators, ownerProfile, placesLimit, myRole, viewerId }: Props) {
+export function TripDetailView({ trip, itinerary, initialStays, initialWishlist, initialFlights, initialDiary, initialCollaborators, initialBookings, bookingsAvailable: bookingsAvailableInitial, initialAttachments, attachmentsAvailable: attachmentsAvailableInitial, ownerProfile, placesLimit, myRole, viewerId }: Props) {
   // Ronda R (R1b) — señal doble online/offline (ver useOnlineStatus), única
   // fuente para el banner ámbar y la degradación del mapa/rutas/IA/búsqueda.
   const online = useOnlineStatus()
@@ -389,6 +402,36 @@ export function TripDetailView({ trip, itinerary, initialStays, initialWishlist,
   // estado, las secciones lo reciben junto con su setter.
   const [stays, setStays]                 = useState<Accommodation[]>(initialStays)
   const [flights, setFlights]             = useState<Flight[]>(initialFlights)
+  // Ronda S3 — Reservas: mismo patrón que stays/flights (fuente única aquí,
+  // el setter baja tal cual a BookingsSection/BudgetTab — D17/D18, nada de
+  // estado espejo en las tarjetas).
+  const [bookings, setBookings]           = useState<TripBooking[]>(initialBookings)
+  const [bookingsAvailable, setBookingsAvailable] = useState(bookingsAvailableInitial)
+  // Ronda S3 — TODOS los adjuntos del viaje (Documentos + por-tarjeta), una
+  // sola fuente aquí. AttachmentList ya no fetchea por su cuenta (N+1 antes):
+  // recibe su porción ya filtrada + los dos callbacks de abajo para mutar
+  // esta lista compartida (alta/borrado optimista con revert, y el parche de
+  // url/url_expires_at al refirmar bajo demanda).
+  const [attachments, setAttachments]     = useState<TripAttachment[]>(initialAttachments)
+  const [attachmentsAvailable, setAttachmentsAvailable] = useState(attachmentsAvailableInitial)
+  const handleAttachmentUpserted = useCallback((att: TripAttachment) => {
+    setAttachments(prev => {
+      const idx = prev.findIndex(a => a.id === att.id)
+      if (idx === -1) return [...prev, att]
+      const next = [...prev]; next[idx] = att; return next
+    })
+  }, [])
+  const handleAttachmentDeleted = useCallback((id: string) => {
+    setAttachments(prev => prev.filter(a => a.id !== id))
+  }, [])
+  // Refresco silencioso (stale-while-revalidate) al abrir Documentos: pinta
+  // lo precargado al instante y, si hay red, relanza listAllTripAttachments
+  // SIN estado de carga — al llegar, sustituye TODA la lista compartida.
+  const handleAttachmentsRefreshed = useCallback((res: { available: boolean; attachments: TripAttachment[] }) => {
+    if (!res.available) return // fallo de red puntual — se queda con lo que había
+    setAttachmentsAvailable(true)
+    setAttachments(res.attachments)
+  }, [])
   // Ronda R (R1b) — "refresco silencioso en cada apertura online": guarda una
   // foto del viaje TAL COMO SE VE AHORA (items live, no la prop congelada del
   // primer render — mismo motivo que daysForMap más abajo) cada vez que algo
@@ -400,10 +443,14 @@ export function TripDetailView({ trip, itinerary, initialStays, initialWishlist,
     saveTripSnapshot({
       tripId: trip.id,
       trip, itinerary: liveDays, stays, flights,
+      // Ronda S3 — bookings/documents entran en la MISMA snapshot unificada
+      // (antes `documents` lo escribía DocumentsSection aparte, con su propio
+      // fetch; bookings no se guardaba en absoluto). Una sola vía de escritura.
+      bookings, documents: attachments,
       collaborators: initialCollaborators,
       ownerProfile, viewerId, myRole, placesLimit,
     })
-  }, [online, trip, itinerary, items, stays, flights, initialCollaborators, ownerProfile, viewerId, myRole, placesLimit])
+  }, [online, trip, itinerary, items, stays, flights, bookings, attachments, initialCollaborators, ownerProfile, viewerId, myRole, placesLimit])
   // Ronda R (R1b) — al detectar offline, sustituye lo que se esté mostrando
   // (props frescas SI hubo suerte, o HTML congelado servido por el service
   // worker desde una visita anterior a ESTA URL exacta) por la snapshot más
@@ -423,6 +470,11 @@ export function TripDetailView({ trip, itinerary, initialStays, initialWishlist,
       setItems(buildMap(snap.itinerary))
       setStays(snap.stays)
       setFlights(snap.flights)
+      // Ronda S3 — undefined = snapshot de antes de esta ronda (o Documentos/
+      // la ficha nunca se abrieron con red en este dispositivo): se deja lo
+      // que ya hubiera en pantalla en vez de vaciarlo.
+      if (snap.bookings !== undefined) setBookings(snap.bookings)
+      if (snap.documents !== undefined) { setAttachments(snap.documents); setAttachmentsAvailable(true) }
     })
     return () => { cancelled = true }
   }, [online, trip.id])
@@ -684,6 +736,7 @@ export function TripDetailView({ trip, itinerary, initialStays, initialWishlist,
               ownerId={trip.owner_id}
               members={members}
               viewerId={viewerId}
+              bookings={bookings}
               onActivePlaceChange={setMapActivePlace}
               social={social}
               onVote={handleVote}
@@ -716,6 +769,7 @@ export function TripDetailView({ trip, itinerary, initialStays, initialWishlist,
               focusRequest={focusRequest}
               onPlaceFocus={handlePlaceFocus}
               flights={flights}
+              attachments={attachments}
               placesLimit={placesLimit}
               onNavigate={handleSectionChange}
               activeDayId={activeDayId}
@@ -798,7 +852,12 @@ export function TripDetailView({ trip, itinerary, initialStays, initialWishlist,
               />
             )}
             {activeSection === 'stays' && (
-              <StaysSection tripId={trip.id} stays={stays} setStays={setStays} tripPeopleCount={tripPeopleCount} canEdit={canEdit} ownerId={trip.owner_id} members={members} viewerId={viewerId} />
+              <StaysSection
+                tripId={trip.id} stays={stays} setStays={setStays} tripPeopleCount={tripPeopleCount} canEdit={canEdit}
+                ownerId={trip.owner_id} members={members} viewerId={viewerId}
+                attachments={attachments} attachmentsAvailable={attachmentsAvailable}
+                onAttachmentUploaded={handleAttachmentUpserted} onAttachmentDeleted={handleAttachmentDeleted}
+              />
             )}
             {activeSection === 'flights' && (
               <div>
@@ -818,15 +877,38 @@ export function TripDetailView({ trip, itinerary, initialStays, initialWishlist,
                   segmentRoutes={segmentRoutes}
                   online={online}
                   onSegmentSaved={handleSegmentSaved}
+                  attachments={attachments}
+                  attachmentsAvailable={attachmentsAvailable}
+                  onAttachmentUploaded={handleAttachmentUpserted}
+                  onAttachmentDeleted={handleAttachmentDeleted}
                 />
-                <BookingsSection tripId={trip.id} mode="car" tripPeopleCount={tripPeopleCount} canEdit={canEdit} ownerId={trip.owner_id} members={members} viewerId={viewerId} />
+                <BookingsSection
+                  tripId={trip.id} mode="car" tripPeopleCount={tripPeopleCount} canEdit={canEdit}
+                  ownerId={trip.owner_id} members={members} viewerId={viewerId}
+                  bookings={bookings} setBookings={setBookings} bookingsAvailable={bookingsAvailable}
+                  online={online}
+                  attachments={attachments} attachmentsAvailable={attachmentsAvailable}
+                  onAttachmentUploaded={handleAttachmentUpserted} onAttachmentDeleted={handleAttachmentDeleted}
+                />
               </div>
             )}
             {activeSection === 'bookings' && (
-              <BookingsSection tripId={trip.id} mode="general" tripPeopleCount={tripPeopleCount} canEdit={canEdit} ownerId={trip.owner_id} members={members} viewerId={viewerId} />
+              <BookingsSection
+                tripId={trip.id} mode="general" tripPeopleCount={tripPeopleCount} canEdit={canEdit}
+                ownerId={trip.owner_id} members={members} viewerId={viewerId}
+                bookings={bookings} setBookings={setBookings} bookingsAvailable={bookingsAvailable}
+                online={online}
+                attachments={attachments} attachmentsAvailable={attachmentsAvailable}
+                onAttachmentUploaded={handleAttachmentUpserted} onAttachmentDeleted={handleAttachmentDeleted}
+              />
             )}
             {activeSection === 'documents' && (
-              <DocumentsSection tripId={trip.id} itinerary={itinerary} canEdit={canEdit} />
+              <DocumentsSection
+                tripId={trip.id} itinerary={itinerary} canEdit={canEdit}
+                attachments={attachments} attachmentsAvailable={attachmentsAvailable} online={online}
+                onAttachmentUploaded={handleAttachmentUpserted} onAttachmentDeleted={handleAttachmentDeleted}
+                onAttachmentsRefreshed={handleAttachmentsRefreshed}
+              />
             )}
             {activeSection === 'wishlist' && (
               <WishlistSection
@@ -847,6 +929,7 @@ export function TripDetailView({ trip, itinerary, initialStays, initialWishlist,
                 items={items}
                 stays={stays}
                 flights={flights}
+                bookings={bookings}
                 onCurrencyChange={setTripCurrency}
                 canEdit={canEdit}
                 ownerId={trip.owner_id}
@@ -1008,6 +1091,10 @@ interface ItineraryTabProps {
   focusRequest: { place: Place; key: number } | null
   onPlaceFocus: (place: Place) => void
   flights: Flight[]
+  /** Ronda S3 — lista compartida de adjuntos, hilo hasta ItineraryBoard →
+   *  DayColumn para el chip de documentos por día (deriva el recuento en vez
+   *  de pedirlo aparte, ver useDocumentDayCount removido). */
+  attachments: TripAttachment[]
   placesLimit: number
   onNavigate: (section: TripSection) => void
   /** Día a abrir al montar el selector de días móvil (p. ej. el último visto
@@ -1103,7 +1190,7 @@ function useClosedPlaces(tripId: string, itinerary: DayWithPlaces[], items: Plac
   return { closedPlaceIds, permanentlyClosedIds, closingByPlaceId }
 }
 
-function ItineraryTab({ trip, itinerary, items, setItems, onExpenseChange, ownerId, members, viewerId, onPlacePatched, accommodations, wishlistPlaces, onWishlistAdd, isLive, focusRequest, onPlaceFocus, flights, placesLimit, onNavigate, activeDayId, onActiveDayChange, segmentModes, onSegmentModeChange, segmentDurations, onDurationsComputed, segmentRoutes, onRoutesComputed, onOptimizeDay, onUndoOptimize, undoByDay, onManualReorder, canEdit, landingRequest, social, onVote, online }: ItineraryTabProps) {
+function ItineraryTab({ trip, itinerary, items, setItems, onExpenseChange, ownerId, members, viewerId, onPlacePatched, accommodations, wishlistPlaces, onWishlistAdd, isLive, focusRequest, onPlaceFocus, flights, attachments, placesLimit, onNavigate, activeDayId, onActiveDayChange, segmentModes, onSegmentModeChange, segmentDurations, onDurationsComputed, segmentRoutes, onRoutesComputed, onOptimizeDay, onUndoOptimize, undoByDay, onManualReorder, canEdit, landingRequest, social, onVote, online }: ItineraryTabProps) {
   const isDesktop = useIsDesktop()
   // Sincronización mapa → itinerario: al clicar un pin, se resalta su parada
   // en la lista y se hace scroll hasta ella.
@@ -1201,6 +1288,7 @@ function ItineraryTab({ trip, itinerary, items, setItems, onExpenseChange, owner
           accommodations={accommodations}
           wishlistPlaces={wishlistPlaces}
           flights={flights}
+          attachments={attachments}
           closedPlaceIds={closedPlaceIds}
           permanentlyClosedIds={permanentlyClosedIds}
           closingByPlaceId={closingByPlaceId}
@@ -1315,6 +1403,10 @@ interface MobileMapProps {
   ownerId: string
   members: BudgetMember[]
   viewerId: string | null
+  /** Ronda S3 — reservas, fuente única en TripDetailView, para el BudgetTab
+   *  embebido en la pestaña Gastos del sheet (antes el propio BudgetTab las
+   *  pedía por su cuenta, ver BudgetTab.tsx). */
+  bookings: TripBooking[]
   /** Ronda P (P4) — de qué parada es la ficha/previa abierta en el mapa ahora
    *  mismo (con su día), para que TripDetailView aterrice el itinerario en
    *  su tarjeta al volver de la pestaña Mapa. */
@@ -1331,7 +1423,7 @@ interface MobileMapProps {
   closingByPlaceId: Record<string, number>
 }
 
-function MobileMapSection({ trip, itinerary, items, wishlistPlaces, onWishlistAdd, onPlaceAdded, onPlacePatched, focusRequest, onPlaceFocus, flights, closedPlaceIds, permanentlyClosedIds, activeDayId, onActiveDayChange, segmentModes, segmentDurations, onDurationsComputed, segmentRoutes, onRoutesComputed, onOptimizeDay, onUndoOptimize, undoByDay, canEdit, directionsRequest, onOpenDirections, stays, initialWishlist, onAssignedToDay, onCurrencyChange, ownerId, members, viewerId, onActivePlaceChange, social, onVote, online, closingByPlaceId }: MobileMapProps & { focusRequest: { place: Place; key: number } | null; onPlaceFocus: (place: Place) => void }) {
+function MobileMapSection({ trip, itinerary, items, wishlistPlaces, onWishlistAdd, onPlaceAdded, onPlacePatched, focusRequest, onPlaceFocus, flights, closedPlaceIds, permanentlyClosedIds, activeDayId, onActiveDayChange, segmentModes, segmentDurations, onDurationsComputed, segmentRoutes, onRoutesComputed, onOptimizeDay, onUndoOptimize, undoByDay, canEdit, directionsRequest, onOpenDirections, stays, initialWishlist, onAssignedToDay, onCurrencyChange, ownerId, members, viewerId, bookings, onActivePlaceChange, social, onVote, online, closingByPlaceId }: MobileMapProps & { focusRequest: { place: Place; key: number } | null; onPlaceFocus: (place: Place) => void }) {
   const daysForMap = useMemo(
     () => itinerary.map(d => ({ ...d, places: items[d.id] ?? [] })),
     [itinerary, items],
@@ -1418,6 +1510,7 @@ function MobileMapSection({ trip, itinerary, items, wishlistPlaces, onWishlistAd
           ownerId={ownerId}
           members={members}
           viewerId={viewerId}
+          bookings={bookings}
           social={social}
           onVote={onVote}
           closingByPlaceId={closingByPlaceId}

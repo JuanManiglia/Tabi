@@ -7,10 +7,6 @@
 // cual sin serializar a mano.
 //
 // FUERA DE ALCANCE v1 (documentado, no una omisión accidental):
-//   - Bookings: BookingsSection pide sus propios datos client-side (solo
-//     recibe tripId, no le llega nada por props a TripDetailView) — habría
-//     que darle su propio hook de snapshot aparte. Se deja para una ronda
-//     futura si hace falta ver reservas sin red.
 //   - Wishlist/diario: secundarios, no bloquean "ver mi plan sin red".
 //   - ESCRITURAS offline: fuera de alcance a propósito (v1 es lectura pura,
 //     sin colas ni sync — ver mensaje de Ronda R).
@@ -29,11 +25,16 @@ export interface TripSnapshot {
   viewerId: string | null
   myRole: 'owner' | import('@/lib/trips/collaborators').CollaboratorRole
   placesLimit: number
-  /** Ronda R (R3) — lista de documentos (DocumentsSection los guarda con su
-   *  propio hook, ver saveDocumentsSnapshot: fetchea aparte, no le llega vía
-   *  props a TripDetailView, mismo motivo que bookings quedó fuera de v1).
-   *  undefined = todavía no se ha abierto Documentos con red en este
-   *  dispositivo — la sección se lo trata igual que "sin caché". */
+  /** Ronda S3 — reservas (coche, tour, entrada, restaurante…), fuente única
+   *  en TripDetailView igual que stays/flights desde esta ronda. undefined =
+   *  todavía no se guardó ninguna snapshot con este campo (dispositivo que
+   *  solo vio versiones anteriores a la S3). */
+  bookings?: import('@/app/actions/bookings').TripBooking[]
+  /** Ronda R (R3) — lista de documentos del viaje; desde la S3 la escribe
+   *  TripDetailView junto al resto (antes DocumentsSection la guardaba con su
+   *  propio hook, fetcheando aparte). undefined = todavía no se abrió
+   *  Documentos/la ficha con red en este dispositivo — se trata igual que
+   *  "sin caché". */
   documents?: import('@/app/actions/attachments').TripAttachment[]
 }
 
@@ -49,23 +50,6 @@ export async function saveTripSnapshot(snapshot: Omit<TripSnapshot, 'savedAt'>):
       tx.onerror = () => reject(tx.error)
     })
     db.close()
-  } catch {
-    // best-effort
-  }
-}
-
-/** Ronda R (R3) — actualiza SOLO `documents` sin pisar el resto de la
- *  snapshot (trip/itinerario/etc. los guarda TripDetailView por su lado,
- *  con su propio ciclo de vida). Lee-modifica-escribe porque `put` en
- *  IndexedDB reemplaza el registro entero, no hace merge. Si todavía no
- *  existe snapshot para este viaje (p. ej. se abrió Documentos antes que la
- *  ficha, caso raro pero posible) no crea una a medias — mejor esperar a
- *  que TripDetailView siembre la base. */
-export async function saveDocumentsSnapshot(tripId: string, documents: TripSnapshot['documents']): Promise<void> {
-  try {
-    const existing = await getTripSnapshot(tripId)
-    if (!existing) return
-    await saveTripSnapshot({ ...existing, documents })
   } catch {
     // best-effort
   }

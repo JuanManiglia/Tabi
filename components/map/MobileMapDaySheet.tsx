@@ -9,6 +9,7 @@ import { type TripWithStatus } from '@/lib/trips/queries'
 import { type Accommodation } from '@/lib/trips/accommodations'
 import { type PlaceMap } from '@/components/itinerary/ItineraryBoard'
 import { type BudgetMember } from '@/lib/trips/budget'
+import { type TripBooking } from '@/app/actions/bookings'
 import { DAY_COLORS, TRAVEL_MODE_CONFIG, type TravelMode } from '@/lib/trips/routes'
 import { CATEGORY_CONFIG } from '@/components/itinerary/categoryConfig'
 import { estimateArrivals, computeDaySummary, buildApproxDurations, mergeSegmentDurations, effectiveDwellMin, firstLiveAnchorPlace, fmtHM, haversineKm, DEFAULT_TRAVEL_MIN } from '@/lib/trips/schedule'
@@ -111,6 +112,9 @@ interface Props {
   ownerId?: string
   members?: BudgetMember[]
   viewerId?: string | null
+  /** Ronda S3 — reservas, fuente única en TripDetailView, para el BudgetTab
+   *  embebido en la pestaña Gastos (antes BudgetTab las pedía por su cuenta). */
+  bookings?: TripBooking[]
   /** Ronda Q (Q5) — reacciones visibles (place_votes) para las tarjetas del
    *  sheet — única fuente en TripDetailView. */
   social?: TripSocial
@@ -128,7 +132,7 @@ const EASE_OUT = [0.23, 1, 0.32, 1] as const
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 
-export function MobileMapDaySheet({ tripId, days, flights = [], onPlaceFocus, bottomOffset = 80, segmentDurations = {}, segmentModes = {}, segmentRoutes = {}, online = true, tripDayEndMin = 1320, tripDayStartMin = 540, initialActiveId, onActiveChange, onOptimizeDay, onUndoOptimize, undoByDay = {}, canEdit = true, forceCollapsed = false, onOpenDirections, trip, items = {}, stays = [], initialWishlist = [], onAssignedToDay, onCurrencyChange, ownerId, members = [], viewerId = null, social, onVote, closingByPlaceId }: Props) {
+export function MobileMapDaySheet({ tripId, days, flights = [], onPlaceFocus, bottomOffset = 80, segmentDurations = {}, segmentModes = {}, segmentRoutes = {}, online = true, tripDayEndMin = 1320, tripDayStartMin = 540, initialActiveId, onActiveChange, onOptimizeDay, onUndoOptimize, undoByDay = {}, canEdit = true, forceCollapsed = false, onOpenDirections, trip, items = {}, stays = [], initialWishlist = [], onAssignedToDay, onCurrencyChange, ownerId, members = [], viewerId = null, bookings = [], social, onVote, closingByPlaceId }: Props) {
   const [sheetTab, setSheetTab] = useState<SheetTab>('itinerary')
   const tripCurrency = useCurrency()
   // F5 — qué conector tiene su "Detalles" (TransitStepsCard) desplegado; solo
@@ -524,6 +528,7 @@ export function MobileMapDaySheet({ tripId, days, flights = [], onPlaceFocus, bo
                   items={items}
                   stays={stays}
                   flights={flights}
+                  bookings={bookings}
                   onCurrencyChange={onCurrencyChange ?? NOOP_CURRENCY_CHANGE}
                   canEdit={canEdit}
                   ownerId={ownerId ?? trip.owner_id}

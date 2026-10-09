@@ -6,6 +6,8 @@ import { getTripFlights } from '@/lib/trips/flights-server'
 import { getTripDiaryEntries } from '@/lib/trips/diary-server'
 import { getTripCollaborators } from '@/lib/trips/collaborators-server'
 import { type CollaboratorRole } from '@/lib/trips/collaborators'
+import { getTripBookings } from '@/app/actions/bookings'
+import { listAllTripAttachments } from '@/app/actions/attachments'
 import { TripDetailView } from '@/components/trips/TripDetailView'
 import { createClient } from '@/lib/supabase/server'
 import { getEffectiveSubscription } from '@/lib/subscriptions/server'
@@ -14,7 +16,7 @@ import { notFound } from 'next/navigation'
 
 export default async function TripDetailPage({ params }: { params: { id: string } }) {
   const supabase = await createClient()
-  const [{ data: { user } }, trip, itinerary, accommodations, wishlist, flights, diary, collaborators] = await Promise.all([
+  const [{ data: { user } }, trip, itinerary, accommodations, wishlist, flights, diary, collaborators, bookingsRes, attachmentsRes] = await Promise.all([
     supabase.auth.getUser(),
     getTripById(params.id),
     getTripItinerary(params.id),
@@ -23,6 +25,12 @@ export default async function TripDetailPage({ params }: { params: { id: string 
     getTripFlights(params.id).catch(() => []),
     getTripDiaryEntries(params.id).catch(() => []),
     getTripCollaborators(params.id).catch(() => []),
+    // Ronda S3 — Reservas y Documentos precargados aquí (antes eran las
+    // únicas secciones que disparaban su server action al abrirse, 1-3s en
+    // frío): .catch nunca tumba la página, degrada a "no disponible" como el
+    // resto de bloques de arriba.
+    getTripBookings(params.id).catch(() => ({ available: false, bookings: [] })),
+    listAllTripAttachments(params.id).catch(() => ({ available: false, attachments: [] })),
   ])
   if (!trip) notFound()
 
@@ -57,6 +65,10 @@ export default async function TripDetailPage({ params }: { params: { id: string 
       initialFlights={flights}
       initialDiary={diary}
       initialCollaborators={collaborators}
+      initialBookings={bookingsRes.bookings}
+      bookingsAvailable={bookingsRes.available}
+      initialAttachments={attachmentsRes.attachments}
+      attachmentsAvailable={attachmentsRes.available}
       ownerProfile={ownerProfile ?? null}
       placesLimit={placesLimit}
       myRole={myRole}

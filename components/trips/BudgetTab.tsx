@@ -10,7 +10,7 @@ import { type Flight, type TransportType, TRANSPORT_CONFIG } from '@/lib/trips/f
 import { type PlaceMap } from '@/components/itinerary/ItineraryBoard'
 import { CATEGORY_CONFIG } from '@/components/itinerary/categoryConfig'
 import { updateTripCurrency } from '@/app/actions/trips'
-import { getTripBookings, type TripBooking } from '@/app/actions/bookings'
+import { type TripBooking } from '@/app/actions/bookings'
 import { getTripMemberBudgets, upsertMyBudget, type MemberBudget } from '@/app/actions/memberBudgets'
 import { computeBudgetTotals, type BudgetMember } from '@/lib/trips/budget'
 import { useCurrency, currencySymbol, CURRENCIES } from '@/lib/context/CurrencyContext'
@@ -22,6 +22,10 @@ interface Props {
   items: PlaceMap
   stays: Accommodation[]
   flights: Flight[]
+  /** Ronda S3 — fuente única en TripDetailView (antes BudgetTab pedía su
+   *  propia copia por cliente, igual que BookingsSection; ahora comparten la
+   *  misma lista: crear/editar/borrar en Reservas se ve aquí sin recargar). */
+  bookings: TripBooking[]
   onCurrencyChange: (currency: string) => void
   /** Ronda I — false para un colaborador 'viewer': sin editar presupuesto ni tocar el ledger. */
   canEdit: boolean
@@ -96,7 +100,7 @@ function transportBreakdownMeta(key: TransportType | 'car') {
   return TRANSPORT_CONFIG[key]
 }
 
-export function BudgetTab({ trip, itinerary, items, stays, flights, onCurrencyChange, canEdit, ownerId, members, viewerId }: Props) {
+export function BudgetTab({ trip, itinerary, items, stays, flights, bookings, onCurrencyChange, canEdit, ownerId, members, viewerId }: Props) {
   const currency  = useCurrency()
   const symbol    = currencySymbol(currency)
 
@@ -123,14 +127,6 @@ export function BudgetTab({ trip, itinerary, items, stays, flights, onCurrencyCh
   const [editingBudget, setEditingBudget] = useState(false)
   const [budgetInput,   setBudgetInput]   = useState(String(myBudget ?? ''))
   const [currencyInput, setCurrencyInput] = useState(currency)
-
-  // Reservas (coche, tour, entrada, restaurante…) — igual que BookingsSection,
-  // el presupuesto se carga su propia copia por cliente (no vive en
-  // TripDetailView todavía; degrada a [] pre-migración 026/033).
-  const [bookings, setBookings] = useState<TripBooking[]>([])
-  useEffect(() => {
-    getTripBookings(trip.id).then(res => setBookings(res.bookings)).catch(() => {})
-  }, [trip.id])
 
   // Live totals from shared items state — funde places + hospedaje +
   // transporte + reservas, cada uno con su propio reparto (Ronda G), ahora

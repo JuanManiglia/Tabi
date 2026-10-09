@@ -1,11 +1,12 @@
 'use client'
-import { useCallback, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Bookmark, Car, Check, Compass, MapPin, Plus, Ticket, Trash2, Utensils } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/Button'
 import { useCurrency } from '@/lib/context/CurrencyContext'
 import { getTripBookings, createTripBooking, updateTripBooking, deleteTripBooking, type BookingKind, type TripBooking } from '@/app/actions/bookings'
+import { type TripAttachment } from '@/app/actions/attachments'
 import { track } from '@/lib/analytics'
 import { AttachmentList } from './AttachmentList'
 import { SplitModeSelector } from './SplitModeSelector'
@@ -37,7 +38,11 @@ const KINDS: Record<BookingKind, { label: string; icon: React.ElementType; tile:
 const fmtDate = (d: string | null) =>
   d ? new Date(d + 'T00:00:00').toLocaleDateString('es-ES', { weekday: 'short', day: 'numeric', month: 'short' }) : null
 
-export function BookingsSection({ tripId, mode = 'general', tripPeopleCount, canEdit, ownerId, members, viewerId }: {
+export function BookingsSection({
+  tripId, mode = 'general', tripPeopleCount, canEdit, ownerId, members, viewerId,
+  bookings, setBookings, bookingsAvailable, online,
+  attachments, attachmentsAvailable, onAttachmentUploaded, onAttachmentDeleted,
+}: {
   tripId: string
   mode?: 'car' | 'general'
   tripPeopleCount: number
@@ -47,14 +52,26 @@ export function BookingsSection({ tripId, mode = 'general', tripPeopleCount, can
   ownerId: string
   members: BudgetMember[]
   viewerId: string | null
+  /** Ronda S3 — fuente única en TripDetailView (D17), precargada en la
+   *  página: esta sección ya no fetchea al montar (antes era la única que
+   *  disparaba su server action al abrirse, 1-3s en frío). El setter es el
+   *  mismo useState de TripDetailView, igual que stays/flights. */
+  bookings: TripBooking[]
+  setBookings: React.Dispatch<React.SetStateAction<TripBooking[]>>
+  bookingsAvailable: boolean
+  /** Señal online/offline única de TripDetailView — gatea el refresco en
+   *  segundo plano de abajo (sin esto, el debug harness de props-only
+   *  dispararía una POST real al montar). */
+  online: boolean
+  attachments: TripAttachment[]
+  attachmentsAvailable: boolean
+  onAttachmentUploaded: (att: TripAttachment) => void
+  onAttachmentDeleted: (id: string) => void
 }) {
   const currency = useCurrency()
   const carMode  = mode === 'car'
   const visibleKinds: BookingKind[] = carMode ? ['car'] : ['tour', 'ticket', 'restaurant', 'other']
 
-  const [bookings,  setBookings]  = useState<TripBooking[]>([])
-  const [available, setAvailable] = useState(true)
-  const [loading,   setLoading]   = useState(true)
   const [adding,    setAdding]    = useState(false)
   const [saving,    setSaving]    = useState(false)
 
@@ -71,23 +88,14 @@ export function BookingsSection({ tripId, mode = 'general', tripPeopleCount, can
   const [splitCount, setSplitCount] = useState(2)
   const [splitMemberIds, setSplitMemberIds] = useState<string[] | null>(null)
 
-  // Hotfix Ronda S — la sección pintaba NULL mientras cargaba y, si la
-  // server action no respondía (función fría, sesión caducada, red), se
-  // quedaba en blanco para siempre ("las reservas no abren"). Ahora: esqueleto
-  // visible al instante, timeout de 12 s y estado de error con "Reintentar".
-  const [loadError, setLoadError] = useState(false)
-  const reload = useCallback(async () => {
-    setLoading(true); setLoadError(false)
-    const timeout = new Promise<never>((_, reject) => setTimeout(() => reject(new Error('timeout')), 12_000))
-    try {
-      const res = await Promise.race([getTripBookings(tripId), timeout])
-      setAvailable(res.available)
-      setBookings(res.bookings)
-    } catch { setLoadError(true) }
-    finally { setLoading(false) }
-  }, [tripId])
-
-  useEffect(() => { reload() }, [reload])
+  // Ronda S3 — refresco silencioso al abrir la sección (stale-while-revalidate,
+  // sin esqueleto: los datos ya pintaron desde la precarga de la página).
+  // Gateado por `online` para no disparar nada con la app sin red (y para que
+  // el debug harness de props-only no dispare una POST real al montar).
+  useEffect(() => {
+    if (!online) return
+    getTripBookings(tripId).then(res => { if (res.available) setBookings(res.bookings) }).catch(() => {})
+  }, [tripId, online, setBookings])
 
   const submit = async () => {
     if (!title.trim()) { toast.error('Ponle un título a la reserva'); return }
@@ -134,40 +142,13 @@ export function BookingsSection({ tripId, mode = 'general', tripPeopleCount, can
     }
   }
 
-  if (loading) {
-    // En Transporte (carMode) el bloque es secundario: sin esqueleto, igual que antes.
-    if (carMode) return null
-    return (
-      <div className="max-w-xl space-y-3" aria-busy="true">
-        <div className="h-24 rounded-2xl bg-surface-subtle animate-pulse" />
-        <div className="h-12 rounded-2xl bg-surface-subtle animate-pulse" />
-      </div>
-    )
-  }
-  if (loadError) {
-    if (carMode) return null
-    return (
-      <div className="max-w-xl">
-        <div className="flex flex-col items-center text-center py-12">
-          <div className="w-14 h-14 rounded-2xl bg-surface-subtle flex items-center justify-center mb-4">
-            <Ticket size={24} className="text-ink-faint" />
-          </div>
-          <p className="font-display text-display-xs text-ink font-semibold">No se pudieron cargar las reservas</p>
-          <p className="text-ink-muted text-sm mt-2 text-balance">Revisa la conexión o vuelve a intentarlo.</p>
-          <button
-            onClick={reload}
-            className="mt-4 px-4 py-2 rounded-xl bg-brand-400 text-white text-sm font-semibold hover:bg-brand-500 transition-colors"
-          >
-            Reintentar
-          </button>
-        </div>
-      </div>
-    )
-  }
-
+  // Ronda S3 — sin esqueleto ni "Reintentar": bookings llega precargado por
+  // props desde la página (nunca en blanco) y el refresco de arriba es
+  // silencioso. El único estado degradado que queda es `bookingsAvailable`
+  // (migración 026 no aplicada), igual que el resto de secciones.
   const visible = bookings.filter(b => visibleKinds.includes(b.kind))
   // En Transporte, el bloque de coche solo aparece si hay algo o al añadir
-  if (carMode && available && visible.length === 0 && !adding) {
+  if (carMode && bookingsAvailable && visible.length === 0 && !adding) {
     if (!canEdit) return null
     return (
       <div className="mt-8 max-w-xl">
@@ -188,7 +169,7 @@ export function BookingsSection({ tripId, mode = 'general', tripPeopleCount, can
         <h3 className="text-[11px] font-bold uppercase tracking-widest text-ink-faint">Coche de alquiler</h3>
       )}
 
-      {!available ? (
+      {!bookingsAvailable ? (
         <div className="rounded-2xl border border-dashed border-ink/[0.12] bg-surface p-4">
           <p className="text-xs text-ink-muted">
             Las reservas necesitan la migración <span className="font-mono">026_trip_bookings.sql</span> en Supabase.
@@ -220,6 +201,10 @@ export function BookingsSection({ tripId, mode = 'general', tripPeopleCount, can
               ownerId={ownerId}
               members={members}
               viewerId={viewerId}
+              attachments={attachments}
+              attachmentsAvailable={attachmentsAvailable}
+              onAttachmentUploaded={onAttachmentUploaded}
+              onAttachmentDeleted={onAttachmentDeleted}
             />
           ))}
 
@@ -342,7 +327,7 @@ export function BookingsSection({ tripId, mode = 'general', tripPeopleCount, can
 
 // ─── Booking card ─────────────────────────────────────────────────────────────
 
-function BookingCard({ booking, tripPeopleCount, onDelete, onCostChange, canEdit, ownerId, members, viewerId }: {
+function BookingCard({ booking, tripPeopleCount, onDelete, onCostChange, canEdit, ownerId, members, viewerId, attachments, attachmentsAvailable, onAttachmentUploaded, onAttachmentDeleted }: {
   booking: TripBooking
   tripPeopleCount: number
   onDelete: () => void
@@ -351,6 +336,10 @@ function BookingCard({ booking, tripPeopleCount, onDelete, onCostChange, canEdit
   ownerId: string
   members: BudgetMember[]
   viewerId: string | null
+  attachments: TripAttachment[]
+  attachmentsAvailable: boolean
+  onAttachmentUploaded: (att: TripAttachment) => void
+  onAttachmentDeleted: (id: string) => void
 }) {
   const cfg  = KINDS[booking.kind] ?? KINDS.other
   const Icon = cfg.icon
@@ -405,7 +394,13 @@ function BookingCard({ booking, tripPeopleCount, onDelete, onCostChange, canEdit
                 splitMode={booking.split_mode}
               />
             </div>
-            <AttachmentList tripId={booking.trip_id} parentType="booking" parentId={booking.id} />
+            <AttachmentList
+              tripId={booking.trip_id} parentType="booking" parentId={booking.id}
+              attachments={attachments.filter(a => a.parent_type === 'booking' && a.parent_id === booking.id)}
+              available={attachmentsAvailable}
+              onUploaded={onAttachmentUploaded}
+              onDeleted={onAttachmentDeleted}
+            />
           </div>
         </div>
         {canEdit && (

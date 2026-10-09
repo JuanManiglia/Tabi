@@ -1,5 +1,5 @@
 'use client'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { AnimatePresence, motion } from 'framer-motion'
 import { FileText, Plane, TrainFront, BedDouble, Plus, X, Trash2, Loader2 } from 'lucide-react'
@@ -8,11 +8,9 @@ import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/Button'
 import { createClient } from '@/lib/supabase/client'
 import {
-  listAllTripAttachments, registerTripAttachment, deleteTripAttachment,
+  listAllTripAttachments, registerTripAttachment, deleteTripAttachment, signAttachmentUrl,
   type AttachmentParent, type TripAttachment, type DocType,
 } from '@/app/actions/attachments'
-import { saveDocumentsSnapshot, getTripSnapshot } from '@/lib/offline/tripSnapshot'
-import { useOnlineStatus } from '@/lib/offline/useOnlineStatus'
 import { PhotoLightbox } from '@/components/map/PhotoLightbox'
 import { type DayWithPlaces } from '@/lib/trips/places'
 import { track } from '@/lib/analytics'
@@ -22,6 +20,11 @@ import { track } from '@/lib/analytics'
 // cada tarjeta de vuelo/alojamiento/reserva) sigue tal cual — esto es una
 // vista NUEVA sobre los mismos datos (tabla/bucket de 025, extendidos en 038
 // con trip_day_id + doc_type), no un sistema aparte.
+//
+// Ronda S3 — esta sección ya no fetchea al montar (D17): `attachments`/
+// `attachmentsAvailable` llegan precargados por props desde TripDetailView
+// (la página los trae en su Promise.all). El único fetch que queda es el
+// refresco silencioso de abajo (stale-while-revalidate), gateado por `online`.
 
 const BUCKET = 'trip-docs'
 const MAX_MB = 10
@@ -63,73 +66,64 @@ interface Props {
   tripId: string
   itinerary: DayWithPlaces[]
   canEdit: boolean
+  /** Ronda S3 — fuente única en TripDetailView (D17), precargada en la
+   *  página: esta sección ya no fetchea al montar. */
+  attachments: TripAttachment[]
+  attachmentsAvailable: boolean
+  /** Señal online/offline única de TripDetailView — gatea el refresco en
+   *  segundo plano de abajo y distingue "sin conexión" de "migración
+   *  pendiente" en el aviso degradado. */
+  online: boolean
+  /** Añade/reemplaza (upsert) un adjunto en la lista compartida: alta nueva,
+   *  revert de un borrado fallido, o parche de url/url_expires_at al refirmar. */
+  onAttachmentUploaded: (att: TripAttachment) => void
+  onAttachmentDeleted: (id: string) => void
+  /** Refresco silencioso al abrir la sección (stale-while-revalidate):
+   *  reemplaza TODA la lista compartida cuando llega. */
+  onAttachmentsRefreshed: (res: { available: boolean; attachments: TripAttachment[] }) => void
 }
 
-export function DocumentsSection({ tripId, itinerary, canEdit }: Props) {
-  const online = useOnlineStatus()
-  const [attachments, setAttachments] = useState<TripAttachment[]>([])
-  const [available, setAvailable] = useState(true)
-  const [loading, setLoading] = useState(true)
+export function DocumentsSection({
+  tripId, itinerary, canEdit, attachments, attachmentsAvailable, online,
+  onAttachmentUploaded, onAttachmentDeleted, onAttachmentsRefreshed,
+}: Props) {
   const [sheetOpen, setSheetOpen] = useState(false)
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null)
 
-  // Ronda R (R1b/R3) — online: pide la lista real y la deja en la snapshot de
-  // IndexedDB (refresco silencioso, mismo criterio que TripDetailView).
-  // Offline: lee lo último guardado — `documents` puede faltar del todo si
-  // nunca se abrió Documentos con red en este dispositivo (undefined, no []),
-  // caso que se trata como "sin caché" más abajo, distinto de "0 documentos".
+  // Ronda S3 — se pinta al instante lo que ya trae la página; si hay red, se
+  // relanza listAllTripAttachments SIN estado de carga y, al llegar, sustituye
+  // la lista compartida (stale-while-revalidate). Gateado por `online` para
+  // no disparar nada sin red (y para que el debug harness de props-only no
+  // dispare una POST real al montar).
   useEffect(() => {
-    let cancelled = false
-    if (online) {
-      setLoading(true)
-      listAllTripAttachments(tripId).then(res => {
-        if (cancelled) return
-        setAvailable(res.available)
-        setAttachments(res.attachments)
-        setLoading(false)
-        if (res.available) saveDocumentsSnapshot(tripId, res.attachments)
-      })
-    } else {
-      getTripSnapshot(tripId).then(snap => {
-        if (cancelled) return
-        setAvailable(snap?.documents !== undefined)
-        setAttachments(snap?.documents ?? [])
-        setLoading(false)
-      })
-    }
-    return () => { cancelled = true }
-  }, [tripId, online])
-
-  const reload = useCallback(async () => {
-    const res = await listAllTripAttachments(tripId)
-    setAvailable(res.available)
-    setAttachments(res.attachments)
-    if (res.available) saveDocumentsSnapshot(tripId, res.attachments)
-  }, [tripId])
+    if (!online) return
+    listAllTripAttachments(tripId).then(onAttachmentsRefreshed).catch(() => {})
+  }, [tripId, online, onAttachmentsRefreshed])
 
   const handleDelete = async (att: TripAttachment) => {
-    setAttachments(prev => prev.filter(a => a.id !== att.id))
+    onAttachmentDeleted(att.id)
     const ok = await deleteTripAttachment(att.id, tripId)
-    if (!ok) { setAttachments(prev => [...prev, att]); toast.error('No se pudo eliminar') }
-    else { saveDocumentsSnapshot(tripId, attachments.filter(a => a.id !== att.id)) }
+    if (!ok) { onAttachmentUploaded(att); toast.error('No se pudo eliminar') }
   }
 
-  const openAttachment = (att: TripAttachment) => {
-    if (!att.url) { toast.error('Enlace caducado — recarga la página'); return }
-    if (att.mime_type?.startsWith('image/')) { setLightboxUrl(att.url); return }
-    window.open(att.url, '_blank', 'noopener,noreferrer')
+  // URLs firmadas bajo demanda (Ronda S3) — sustituye al antiguo "Enlace
+  // caducado — recarga la página": si ya venció o nunca se firmó, refirma UNA
+  // ruta y abre con la nueva, patcheando la lista compartida.
+  const openAttachment = async (att: TripAttachment) => {
+    let url = att.url
+    const expired = att.url_expires_at != null && att.url_expires_at <= Date.now()
+    if (!url || expired) {
+      const r = await signAttachmentUrl(tripId, att.id)
+      url = r.url
+      if (url) onAttachmentUploaded({ ...att, url, url_expires_at: r.expiresAt })
+    }
+    if (!url) { toast.error('No se pudo abrir el documento'); return }
+    if (att.mime_type?.startsWith('image/')) { setLightboxUrl(url); return }
+    window.open(url, '_blank', 'noopener,noreferrer')
   }
 
-  if (loading) {
-    return (
-      <div className="max-w-xl flex justify-center py-12">
-        <Loader2 size={20} className="animate-spin text-ink-faint" />
-      </div>
-    )
-  }
-
-  if (!available) {
-    // Sin conexión y sin snapshot todavía, O la migración 025/038 no está
+  if (!attachmentsAvailable) {
+    // Sin conexión y sin precarga previa, O la migración 025/038 no está
     // aplicada — mismo aviso honesto que el resto de secciones degradadas.
     return (
       <div className="max-w-xl">
@@ -223,7 +217,7 @@ export function DocumentsSection({ tripId, itinerary, canEdit }: Props) {
           tripId={tripId}
           itinerary={itinerary}
           onClose={() => setSheetOpen(false)}
-          onUploaded={() => { setSheetOpen(false); reload() }}
+          onUploaded={att => { onAttachmentUploaded(att); setSheetOpen(false) }}
         />
       )}
 
@@ -238,7 +232,7 @@ function UploadSheet({ tripId, itinerary, onClose, onUploaded }: {
   tripId: string
   itinerary: DayWithPlaces[]
   onClose: () => void
-  onUploaded: () => void
+  onUploaded: (att: TripAttachment) => void
 }) {
   const [file, setFile] = useState<File | null>(null)
   const [name, setName] = useState('')
@@ -285,7 +279,7 @@ function UploadSheet({ tripId, itinerary, onClose, onUploaded }: {
       // abra — best-effort, si falla no bloquea nada (el visionado real
       // también cachea, ver sw.js).
       if (row.url) fetch(row.url).catch(() => {})
-      onUploaded()
+      onUploaded(row)
     } catch {
       toast.error('No se pudo subir. ¿Está aplicada la migración 038?')
     } finally {
