@@ -8,6 +8,7 @@ import { cn } from '@/lib/utils'
 import { type Place } from '@/lib/trips/places'
 import { effectiveDwellMin } from '@/lib/trips/schedule'
 import { deletePlace, updatePlaceNotes, updatePlaceExpense, togglePlaceStarred, updatePlaceDuration } from '@/app/actions/places'
+import { type AmountOriginal, savedOriginalOf, originalForWrite, formatCostWithOriginal } from '@/lib/currency/convert'
 import { CATEGORY_CONFIG } from './categoryConfig'
 import { useCurrency, currencySymbol } from '@/lib/context/CurrencyContext'
 import { ExpenseSheet } from './ExpenseSheet'
@@ -24,7 +25,7 @@ interface PlaceItemProps {
   dayColor?: string
   onFocus?: (place: Place) => void
   onDelete?: (placeId: string) => void
-  onExpenseChange?: (placeId: string, cost: number | null, isShared: boolean, splitCount: number, paidBy: string | null, splitMode: SplitMode) => void
+  onExpenseChange?: (placeId: string, cost: number | null, isShared: boolean, splitCount: number, paidBy: string | null, splitMode: SplitMode, original: AmountOriginal | null) => void
   /** Edición manual de estancia — patchea `items` en el padre (ItineraryBoard). */
   onDurationChange?: (placeId: string, minutes: number | null, source: string | null) => void
   /** true cuando el sitio suele estar cerrado el día en que está planificado */
@@ -171,18 +172,28 @@ export function PlaceItem({
     finally { setSavingNotes(false) }
   }
 
-  const handleSheetSave = async (cost: number | null, shared: boolean, count: number, paidBy: string | null, splitIds: string[] | null, mode: SplitMode) => {
+  // Ronda S4 — importe original (¥ tecleado en un viaje en €): derivado SIEMPRE
+  // de las props (place.amount_original/currency_original); el optimismo vive
+  // en onExpenseChange, que patchea `items` en el padre (D18).
+  const placeOriginal = savedOriginalOf(place, currency)
+
+  const handleSheetSave = async (cost: number | null, shared: boolean, count: number, paidBy: string | null, splitIds: string[] | null, mode: SplitMode, original: AmountOriginal | null) => {
     setSavingExpense(true)
-    const prev = { cost: costValue, shared: isShared, count: splitCount, paidBy: place.paid_by, splitIds: splitMemberIds, mode: splitMode }
+    const prev = { cost: costValue, shared: isShared, count: splitCount, paidBy: place.paid_by, splitIds: splitMemberIds, mode: splitMode, original: placeOriginal }
     setCostValue(cost); setIsShared(shared); setSplitCount(count); setSplitMemberIds(splitIds); setSplitMode(mode)
-    onExpenseChange?.(place.id, cost, shared, count, paidBy, mode)
-    try { await updatePlaceExpense(place.id, cost, shared, count, tripId, paidBy, splitIds, mode); setSheetOpen(false) }
+    onExpenseChange?.(place.id, cost, shared, count, paidBy, mode, original)
+    try { await updatePlaceExpense(place.id, cost, shared, count, tripId, paidBy, splitIds, mode, originalForWrite(original, prev.original != null)); setSheetOpen(false) }
     catch {
       toast.error('Error al guardar gasto')
       setCostValue(prev.cost); setIsShared(prev.shared); setSplitCount(prev.count); setSplitMemberIds(prev.splitIds); setSplitMode(prev.mode)
-      onExpenseChange?.(place.id, prev.cost, prev.shared, prev.count, prev.paidBy, prev.mode)
+      onExpenseChange?.(place.id, prev.cost, prev.shared, prev.count, prev.paidBy, prev.mode, prev.original)
     } finally { setSavingExpense(false) }
   }
+
+  // Chip de coste: con original → "¥ 3.450 · € 21,50"; si no, como siempre.
+  const costText = costValue != null && placeOriginal
+    ? formatCostWithOriginal(costValue, placeOriginal, currency)
+    : costValue != null ? `${symbol}${fmtCost(costValue)}` : ''
 
   const timeLabel = place.start_time
     ? place.start_time.slice(0, 5) + (place.end_time ? ` – ${place.end_time.slice(0, 5)}` : '')
@@ -469,14 +480,14 @@ export function PlaceItem({
               {canEdit ? (
                 <button onClick={() => setSheetOpen(true)}>
                   <span className="inline-flex items-center gap-1 text-[11.5px] font-semibold text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 dark:bg-emerald-500/15 px-2 py-0.5 rounded-md hover:bg-emerald-500/15 dark:hover:bg-emerald-500/20 transition-colors">
-                    {symbol}{fmtCost(costValue)}
+                    {costText}
                     {splitMode === 'group' && <span className="font-normal opacity-70 ml-0.5">÷{effectiveSplitCount({ cost: costValue, is_shared: isShared, split_count: splitCount, split_member_ids: splitMemberIds }, members)}</span>}
                     {splitMode === 'per_person' && <span className="font-normal opacity-70 ml-0.5">c/u</span>}
                   </span>
                 </button>
               ) : (
                 <span className="inline-flex items-center gap-1 text-[11.5px] font-semibold text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 dark:bg-emerald-500/15 px-2 py-0.5 rounded-md">
-                  {symbol}{fmtCost(costValue)}
+                  {costText}
                   {splitMode === 'group' && <span className="font-normal opacity-70 ml-0.5">÷{effectiveSplitCount({ cost: costValue, is_shared: isShared, split_count: splitCount, split_member_ids: splitMemberIds }, members)}</span>}
                   {splitMode === 'per_person' && <span className="font-normal opacity-70 ml-0.5">c/u</span>}
                 </span>
@@ -543,6 +554,8 @@ export function PlaceItem({
           saving={savingExpense}
           onClose={() => setSheetOpen(false)}
           onSave={handleSheetSave}
+          tripId={tripId}
+          initialOriginal={placeOriginal}
           paidBy={place.paid_by}
           ownerId={ownerId}
           members={members}

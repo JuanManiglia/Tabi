@@ -54,6 +54,11 @@ export interface Place {
    *  'group'|'per_person'). null/undefined = legacy, se deriva de is_shared
    *  (ver splitModeOf en lib/trips/budget.ts). */
   split_mode?: 'personal' | 'group' | 'per_person' | null
+  /** Ronda S4 (migración 042) — importe tal como se tecleó si era de otra
+   *  moneda que la del viaje ("¥ 3.450" → cost guardado ya convertido).
+   *  undefined/null = tecleado en la moneda del viaje. Best-effort. */
+  amount_original?: number | null
+  currency_original?: string | null
 }
 
 export interface DayWithPlaces {

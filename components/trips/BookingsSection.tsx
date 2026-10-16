@@ -4,7 +4,11 @@ import { Bookmark, Car, Check, ChevronRight, Compass, Info, MapPin, Plus, Sparkl
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/Button'
-import { useCurrency } from '@/lib/context/CurrencyContext'
+import { useCurrency, CURRENCIES } from '@/lib/context/CurrencyContext'
+import { useAmountConversion } from '@/lib/hooks/useAmountConversion'
+import { type AmountOriginal, savedOriginalOf, originalForWrite } from '@/lib/currency/convert'
+import { readPreferredCurrency, writePreferredCurrency } from '@/lib/currency/preferred'
+import { AmountInput } from './AmountInput'
 import { getTripBookings, createTripBooking, updateTripBooking, deleteTripBooking, type BookingKind, type TripBooking } from '@/app/actions/bookings'
 import { type TripAttachment } from '@/app/actions/attachments'
 import { parseBookingEmail, type ParsedBooking } from '@/app/actions/ai'
@@ -88,6 +92,9 @@ export function BookingsSection({
   const [location, setLocation] = useState('')
   const [confirmationNo, setConfirmationNo] = useState('')
   const [cost, setCost] = useState('')
+  // Ronda S4 — moneda del importe (recordada por viaje; la del email si la trae).
+  const [costCurrency, setCostCurrency] = useState(currency)
+  const conv = useAmountConversion(cost, costCurrency, currency, { enabled: adding })
   const [splitMode, setSplitMode] = useState<SplitMode>(DEFAULT_SPLIT_MODE[carMode ? 'car' : 'tour'])
   const [splitCount, setSplitCount] = useState(2)
   const [splitMemberIds, setSplitMemberIds] = useState<string[] | null>(null)
@@ -121,20 +128,15 @@ export function BookingsSection({
     // El modelo devuelve el TOTAL de la reserva; en un modo "por persona" el
     // campo de coste es el precio de UNA persona.
     const unit = p.cost != null && people && mode === 'per_person' ? Math.round((p.cost / people) * 100) / 100 : p.cost
-    // Sin selector de moneda todavía: un importe en otra divisa NO se vuelca
-    // en el campo de coste (se guardaría sin convertir); se deja en las notas.
-    const foreign = p.currency != null && p.currency !== currency
-    const noteParts = [
-      p.notes,
-      people ? `Para ${people} personas` : null,
-      foreign && p.cost != null ? `Importe en el email: ${p.cost.toLocaleString('es-ES')} ${p.currency}` : null,
-    ].filter(Boolean)
+    const noteParts = [p.notes, people ? `Para ${people} personas` : null].filter(Boolean)
+    const detected = p.currency?.toUpperCase()
+    setCostCurrency(detected && CURRENCIES.includes(detected) ? detected : readPreferredCurrency(tripId, currency))
     setKind(k); setSplitMode(mode); setSplitCount(2); setSplitMemberIds(null)
     setTitle(p.title)
     setDate(p.bookingDate ?? ''); setTime(p.bookingTime ? p.bookingTime.slice(0, 5) : '')
     setEndDate(p.endDate ?? '')
     setLocation(p.location ?? ''); setConfirmationNo(p.confirmationNo ?? '')
-    setCost(unit != null && !foreign ? String(unit) : '')
+    setCost(unit != null ? String(unit) : '')
     setNotes(noteParts.join(' · '))
   }
 
@@ -142,6 +144,7 @@ export function BookingsSection({
     setTitle(''); setDate(''); setTime(''); setEndDate(''); setLocation(''); setConfirmationNo(''); setCost(''); setNotes('')
     setSplitCount(2); setSplitMemberIds(null)
     setEmailText(''); setParsed([]); setParsedIdx(0); setAddMode('email')
+    setCostCurrency(readPreferredCurrency(tripId, currency))
   }
 
   const openAdd = (k: BookingKind) => {
@@ -185,7 +188,8 @@ export function BookingsSection({
       endDate:        kind === 'car' ? (endDate || null) : null,
       location:       location || null,
       confirmationNo: confirmationNo || null,
-      cost:           cost.trim() ? parseFloat(cost) : null,
+      cost:           conv.cost,
+      original:       conv.original,
       notes:          notes.trim() || null,
       isShared:       splitMode !== 'personal',
       splitCount,
@@ -201,6 +205,7 @@ export function BookingsSection({
     if (!created) { toast.error('No se pudo guardar. ¿Está aplicada la migración 026?'); return }
     setBookings(prev => [...prev, created].sort((a, b) => (a.booking_date ?? '9999') < (b.booking_date ?? '9999') ? -1 : 1))
     track('booking_created', { kind })
+    if (conv.cost != null) writePreferredCurrency(tripId, costCurrency)
 
     // Varias reservas del mismo email: avanza a la siguiente sin cerrar.
     const nextIdx = parsedIdx + 1
@@ -225,11 +230,11 @@ export function BookingsSection({
 
   // Edición de coste/reparto desde la tarjeta (Ronda H) — optimista con
   // revert si falla; el mensaje de error ya viene legible (Bug D).
-  const handleCostChange = async (bookingId: string, cost: number | null, isShared: boolean, splitCount: number, paidBy: string | null, splitMemberIds: string[] | null, splitMode: SplitMode) => {
+  const handleCostChange = async (bookingId: string, cost: number | null, isShared: boolean, splitCount: number, paidBy: string | null, splitMemberIds: string[] | null, splitMode: SplitMode, original: AmountOriginal | null) => {
     const prev = bookings.find(b => b.id === bookingId) ?? null
-    setBookings(list => list.map(b => b.id === bookingId ? { ...b, cost, is_shared: isShared, split_count: splitCount, paid_by: paidBy, split_member_ids: splitMemberIds, split_mode: splitMode } : b))
+    setBookings(list => list.map(b => b.id === bookingId ? { ...b, cost, is_shared: isShared, split_count: splitCount, paid_by: paidBy, split_member_ids: splitMemberIds, split_mode: splitMode, amount_original: original?.amount ?? null, currency_original: original?.currency ?? null } : b))
     try {
-      await updateTripBooking(bookingId, tripId, { cost, isShared, splitCount, paidBy, splitMemberIds, splitMode })
+      await updateTripBooking(bookingId, tripId, { cost, isShared, splitCount, paidBy, splitMemberIds, splitMode, original: originalForWrite(original, prev != null && savedOriginalOf(prev, currency) != null) })
     } catch (err) {
       if (prev) setBookings(list => list.map(b => b.id === bookingId ? prev : b))
       toast.error(err instanceof Error ? err.message : 'No se pudo guardar')
@@ -290,7 +295,7 @@ export function BookingsSection({
               booking={b}
               tripPeopleCount={tripPeopleCount}
               onDelete={() => remove(b)}
-              onCostChange={(cost, isShared, splitCount, paidBy, splitMemberIds, splitMode) => handleCostChange(b.id, cost, isShared, splitCount, paidBy, splitMemberIds, splitMode)}
+              onCostChange={(cost, isShared, splitCount, paidBy, splitMemberIds, splitMode, original) => handleCostChange(b.id, cost, isShared, splitCount, paidBy, splitMemberIds, splitMode, original)}
               canEdit={canEdit}
               ownerId={ownerId}
               members={members}
@@ -439,15 +444,14 @@ export function BookingsSection({
                 />
               </div>
 
-              <input
-                type="number"
-                inputMode="decimal"
-                min="0"
-                step="0.01"
+              <AmountInput
+                label={costLabelFor(splitMode)}
                 value={cost}
-                onChange={e => setCost(e.target.value)}
-                placeholder={`${costLabelFor(splitMode)} en ${currency} (opcional)`}
-                className="w-full px-3 py-2 text-sm bg-surface-subtle border border-ink/[0.08] rounded-xl focus:outline-none focus:ring-2 focus:ring-brand-400/30 text-ink placeholder:text-ink-faint"
+                onChange={setCost}
+                currency={costCurrency}
+                onCurrencyChange={setCostCurrency}
+                tripCurrency={currency}
+                conversion={conv}
               />
 
               <input
@@ -460,7 +464,7 @@ export function BookingsSection({
               <SplitModeSelector
                 mode={splitMode}
                 onModeChange={setSplitMode}
-                cost={cost.trim() ? parseFloat(cost) : null}
+                cost={conv.cost}
                 members={members}
                 viewerId={viewerId}
                 splitMemberIds={splitMemberIds}
@@ -471,7 +475,7 @@ export function BookingsSection({
 
               <div className="flex gap-2">
                 <Button
-                  variant="primary" size="sm" loading={saving}
+                  variant="primary" size="sm" loading={saving} disabled={conv.pending}
                   leadingIcon={parsedIdx < parsed.length - 1 ? <ChevronRight size={13} /> : <Check size={13} />}
                   onClick={submit}
                 >
@@ -505,7 +509,7 @@ function BookingCard({ booking, tripPeopleCount, onDelete, onCostChange, canEdit
   booking: TripBooking
   tripPeopleCount: number
   onDelete: () => void
-  onCostChange: (cost: number | null, isShared: boolean, splitCount: number, paidBy: string | null, splitMemberIds: string[] | null, splitMode: SplitMode) => Promise<void>
+  onCostChange: (cost: number | null, isShared: boolean, splitCount: number, paidBy: string | null, splitMemberIds: string[] | null, splitMode: SplitMode, original: AmountOriginal | null) => Promise<void>
   canEdit: boolean
   ownerId: string
   members: BudgetMember[]
@@ -518,9 +522,9 @@ function BookingCard({ booking, tripPeopleCount, onDelete, onCostChange, canEdit
   const cfg  = KINDS[booking.kind] ?? KINDS.other
   const Icon = cfg.icon
   const [savingCost, setSavingCost] = useState(false)
-  const handleCost = async (cost: number | null, isShared: boolean, splitCount: number, paidBy: string | null, splitMemberIds: string[] | null, splitMode: SplitMode) => {
+  const handleCost = async (cost: number | null, isShared: boolean, splitCount: number, paidBy: string | null, splitMemberIds: string[] | null, splitMode: SplitMode, original: AmountOriginal | null) => {
     setSavingCost(true)
-    await onCostChange(cost, isShared, splitCount, paidBy, splitMemberIds, splitMode)
+    await onCostChange(cost, isShared, splitCount, paidBy, splitMemberIds, splitMode, original)
     setSavingCost(false)
   }
   return (
@@ -561,6 +565,9 @@ function BookingCard({ booking, tripPeopleCount, onDelete, onCostChange, canEdit
                 tripPeopleCount={tripPeopleCount}
                 saving={savingCost}
                 onSave={handleCost}
+                tripId={booking.trip_id}
+                amountOriginal={booking.amount_original}
+                currencyOriginal={booking.currency_original}
                 className="text-xs font-semibold text-ink"
                 readOnly={!canEdit}
                 paidBy={booking.paid_by}

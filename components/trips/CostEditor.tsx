@@ -1,11 +1,15 @@
 'use client'
-import { useState, useRef, useEffect } from 'react'
+import { useState, useRef, useEffect, useMemo } from 'react'
 import { createPortal } from 'react-dom'
 import { AnimatePresence, motion } from 'framer-motion'
 import { X, Check } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useIsDesktop } from '@/lib/hooks/useIsDesktop'
 import { useCurrency, currencySymbol } from '@/lib/context/CurrencyContext'
+import { useAmountConversion } from '@/lib/hooks/useAmountConversion'
+import { type AmountOriginal, savedOriginalOf, formatCostWithOriginal } from '@/lib/currency/convert'
+import { readPreferredCurrency, writePreferredCurrency } from '@/lib/currency/preferred'
+import { AmountInput } from './AmountInput'
 import { SplitModeSelector } from './SplitModeSelector'
 import { normalizeSplitMemberIds } from './SplitMembersPicker'
 import { effectiveSplitCount, shareOf, splitModeOf, groupCostOf, costLabelFor, type BudgetMember, type SplitMode } from '@/lib/trips/budget'
@@ -17,7 +21,13 @@ interface Props {
   /** 1 + colaboradores aceptados — prefill del reparto al marcar "Gasto compartido". */
   tripPeopleCount: number
   saving?: boolean
-  onSave: (cost: number | null, isShared: boolean, splitCount: number, paidBy: string | null, splitMemberIds: string[] | null, splitMode: SplitMode) => void
+  /** `original` (Ronda S4): importe tal como se tecleó si era de otra moneda que la del viaje. */
+  onSave: (cost: number | null, isShared: boolean, splitCount: number, paidBy: string | null, splitMemberIds: string[] | null, splitMode: SplitMode, original: AmountOriginal | null) => void
+  /** Ronda S4 — para recordar por viaje la última moneda elegida. */
+  tripId?: string
+  /** Ronda S4 (migración 042) — importe original guardado en la fila, si lo hay. */
+  amountOriginal?: number | null
+  currencyOriginal?: string | null
   /** Clase del trigger cuando SÍ hay coste — cada tarjeta mantiene su propio tamaño. */
   className?: string
   label?: string
@@ -53,11 +63,12 @@ const fmt = (n: number) => n.toLocaleString('es-ES', { maximumFractionDigits: 2 
  * pantallas estrechas — por eso el sheet móvil escapa del todo con un portal
  * en vez de intentar reposicionarse dentro de la tarjeta.
  */
-export function CostEditor({ cost, isShared, splitCount, tripPeopleCount, saving, onSave, className, label = 'Coste total', readOnly, paidBy, ownerId, members = [], viewerId, splitMemberIds, splitMode }: Props) {
+export function CostEditor({ cost, isShared, splitCount, tripPeopleCount, saving, onSave, tripId, amountOriginal, currencyOriginal, className, label = 'Coste total', readOnly, paidBy, ownerId, members = [], viewerId, splitMemberIds, splitMode }: Props) {
   const currency = useCurrency()
   const symbol   = currencySymbol(currency)
   const [open,    setOpen]    = useState(false)
   const [amount,  setAmount]  = useState('')
+  const [expCurrency, setExpCurrency] = useState(currency)
   const [editSplitMode, setEditSplitMode] = useState<SplitMode>('personal')
   const [split,   setSplit]   = useState(2)
   const [paidByState, setPaidByState] = useState<string | null>(null)
@@ -71,9 +82,16 @@ export function CostEditor({ cost, isShared, splitCount, tripPeopleCount, saving
 
   useEffect(() => { setMounted(true) }, [])
 
+  // Original guardado (Ronda S4): el input arranca con lo que se tecleó, no con el convertido.
+  const savedOrig = useMemo(
+    () => savedOriginalOf({ amount_original: amountOriginal, currency_original: currencyOriginal }, currency),
+    [amountOriginal, currencyOriginal, currency],
+  )
+
   useEffect(() => {
     if (!open) return
-    setAmount(cost != null ? String(cost) : '')
+    setAmount(savedOrig ? String(savedOrig.amount) : cost != null ? String(cost) : '')
+    setExpCurrency(savedOrig ? savedOrig.currency : cost != null ? currency : readPreferredCurrency(tripId, currency))
     setEditSplitMode(splitModeOf({ cost, is_shared: isShared, split_count: splitCount, split_mode: splitMode ?? null }))
     setSplit(Math.max(1, splitCount))
     // Ronda O — gasto YA existente: respeta a quién estaba atribuido (o el
@@ -88,7 +106,7 @@ export function CostEditor({ cost, isShared, splitCount, tripPeopleCount, saving
         ? splitMemberIds
         : null,
     )
-  }, [open, cost, isShared, splitCount, splitMode, paidBy, ownerId, viewerId, splitMemberIds, members.length])
+  }, [open, cost, isShared, splitCount, splitMode, paidBy, ownerId, viewerId, splitMemberIds, members.length, savedOrig, currency, tripId])
 
   // Click-outside solo aplica al popover anclado — el sheet móvil se cierra con su propio overlay.
   useEffect(() => {
@@ -98,8 +116,16 @@ export function CostEditor({ cost, isShared, splitCount, tripPeopleCount, saving
     return () => document.removeEventListener('mousedown', onOutside)
   }, [open, isDesktop])
 
+  // Conversión compartida (useAmountConversion): `conv.cost` es lo que se guarda.
+  const conv = useAmountConversion(amount, expCurrency, currency, {
+    enabled: open,
+    saved: savedOrig && cost != null ? { cost, original: savedOrig } : null,
+  })
+
   const save = () => {
-    const value = amount.trim() ? parseFloat(amount) : null
+    if (conv.pending) return
+    const value = conv.cost
+    if (value != null) writePreferredCurrency(tripId, expCurrency)
     const sharedNow = editSplitMode !== 'personal'
     // Ronda S — con el picker, N = "Todo el grupo" (members.length) o "Entre
     // algunos" (marcados); si no, el contador `split` de siempre.
@@ -107,7 +133,7 @@ export function CostEditor({ cost, isShared, splitCount, tripPeopleCount, saving
     onSave(
       value, value != null && sharedNow, sharedNow ? effectiveSplit : 1, paidByState,
       sharedNow && useMemberPicker ? normalizeSplitMemberIds(editSplitIds, members) : null,
-      editSplitMode,
+      editSplitMode, conv.original,
     )
     setOpen(false)
   }
@@ -126,24 +152,26 @@ export function CostEditor({ cost, isShared, splitCount, tripPeopleCount, saving
   // siquiera el "+ coste" (no hay affordance de alta para quien no puede escribir).
   if (readOnly && cost == null) return null
 
+  // Con original → "¥ 3.450 · € 21,50"; si no, como siempre.
+  const costText = cost == null ? '' : savedOrig ? formatCostWithOriginal(cost, savedOrig, currency) : `${symbol} ${fmt(cost)}`
+
   const form = (
     <div className="space-y-3">
-      <input
-        type="number"
-        min="0"
-        step="0.01"
-        inputMode="decimal"
-        autoFocus
+      <AmountInput
         value={amount}
-        onChange={e => setAmount(e.target.value)}
-        onKeyDown={e => { if (e.key === 'Enter') save() }}
-        placeholder={`0 ${symbol}`}
-        className="w-full px-3 py-2.5 text-lg font-semibold bg-surface-subtle border border-ink/[0.08] rounded-xl focus:outline-none focus:ring-2 focus:ring-brand-400/30 text-ink placeholder:text-ink-faint/50 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+        onChange={setAmount}
+        currency={expCurrency}
+        onCurrencyChange={setExpCurrency}
+        tripCurrency={currency}
+        conversion={conv}
+        autoFocus
+        onEnter={save}
+        inputClassName="text-base font-semibold"
       />
       <SplitModeSelector
         mode={editSplitMode}
         onModeChange={setEditSplitMode}
-        cost={amount.trim() ? parseFloat(amount) : null}
+        cost={conv.cost}
         members={members}
         viewerId={viewerId}
         paidBy={paidByState}
@@ -160,19 +188,19 @@ export function CostEditor({ cost, isShared, splitCount, tripPeopleCount, saving
     <>
       <div ref={wrapRef} className="relative inline-flex items-center gap-1.5" onClick={e => e.stopPropagation()}>
         {readOnly ? (
-          <span className={cn('text-left', className)}>
-            {symbol} {fmt(cost!)}
+          <span className={cn('text-left whitespace-nowrap', className)}>
+            {costText}
           </span>
         ) : (
           <button
             type="button"
             onClick={() => setOpen(true)}
             className={cn(
-              'text-left',
+              'text-left whitespace-nowrap',
               cost != null ? className : 'text-xs font-medium text-ink-faint hover:text-brand-400 transition-colors',
             )}
           >
-            {cost != null ? `${symbol} ${fmt(cost)}` : '+ coste'}
+            {cost != null ? costText : '+ coste'}
           </button>
         )}
 
@@ -195,7 +223,7 @@ export function CostEditor({ cost, isShared, splitCount, tripPeopleCount, saving
             <div className="flex gap-2 mt-3">
               <button
                 onClick={save}
-                disabled={saving}
+                disabled={saving || conv.pending}
                 className="flex-1 flex items-center justify-center gap-1.5 py-2 text-xs font-semibold text-white bg-brand-400 rounded-lg hover:bg-brand-500 disabled:opacity-50 transition-colors"
               >
                 <Check size={13} />Guardar
@@ -239,7 +267,7 @@ export function CostEditor({ cost, isShared, splitCount, tripPeopleCount, saving
                 {form}
                 <button
                   onClick={save}
-                  disabled={saving}
+                  disabled={saving || conv.pending}
                   className="w-full flex items-center justify-center gap-2 py-3.5 mt-4 bg-brand-400 text-white font-semibold rounded-2xl hover:bg-brand-500 disabled:opacity-60 transition-colors"
                 >
                   <Check size={16} />Guardar

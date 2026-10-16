@@ -1,4 +1,5 @@
 'use client'
+import { type AmountOriginal } from '@/lib/currency/convert'
 import { useState, useCallback, useMemo } from 'react'
 import {
   DndContext,
@@ -51,7 +52,7 @@ interface Props {
   segmentRoutes?: Record<string, SegmentRoute>
   onSegmentModeChange: (fromId: string, toId: string, mode: TravelMode) => void
   onPlaceFocus?: (place: Place) => void
-  onExpenseChange?: (placeId: string, cost: number | null, isShared: boolean, splitCount: number, paidBy: string | null, splitMode: SplitMode) => void
+  onExpenseChange?: (placeId: string, cost: number | null, isShared: boolean, splitCount: number, paidBy: string | null, splitMode: SplitMode, original: AmountOriginal | null) => void
   /** Ronda O — dueño del viaje (fallback de paid_by), miembros seleccionables
    *  en "Es un gasto de…" (ExpenseSheet) y quién mira. */
   ownerId?: string

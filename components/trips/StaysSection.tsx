@@ -12,6 +12,11 @@ import { parseAccommodationEmail, searchHotelSuggestions, type HotelSuggestion }
 import { type TripAttachment } from '@/app/actions/attachments'
 import { SplitModeSelector } from './SplitModeSelector'
 import { CostEditor } from './CostEditor'
+import { useCurrency, CURRENCIES } from '@/lib/context/CurrencyContext'
+import { useAmountConversion } from '@/lib/hooks/useAmountConversion'
+import { type AmountOriginal, savedOriginalOf, originalForWrite } from '@/lib/currency/convert'
+import { readPreferredCurrency, writePreferredCurrency } from '@/lib/currency/preferred'
+import { AmountInput } from './AmountInput'
 import { normalizeSplitMemberIds } from './SplitMembersPicker'
 import { type BudgetMember, type SplitMode, costLabelFor } from '@/lib/trips/budget'
 
@@ -47,6 +52,7 @@ const nights = (a: Accommodation) => {
 
 export function StaysSection({ tripId, stays, setStays, tripPeopleCount, canEdit, ownerId, members, viewerId, attachments, attachmentsAvailable, onAttachmentUploaded, onAttachmentDeleted }: Props) {
   const [sheetOpen, setSheet] = useState(false)
+  const tripCurrency = useCurrency()
 
   const handleCreated = (stay: Accommodation) => {
     setStays(prev => [...prev, stay].sort((a, b) => a.check_in_date.localeCompare(b.check_in_date)))
@@ -65,11 +71,11 @@ export function StaysSection({ tripId, stays, setStays, tripPeopleCount, canEdit
 
   // Edición de coste/reparto desde la tarjeta (Ronda H) — optimista con
   // revert si falla; el mensaje de error ya viene legible (Bug D).
-  const handleCostChange = async (stayId: string, cost: number | null, isShared: boolean, splitCount: number, paidBy: string | null, splitMemberIds: string[] | null, splitMode: SplitMode) => {
+  const handleCostChange = async (stayId: string, cost: number | null, isShared: boolean, splitCount: number, paidBy: string | null, splitMemberIds: string[] | null, splitMode: SplitMode, original: AmountOriginal | null) => {
     const prev = stays.find(s => s.id === stayId) ?? null
-    setStays(list => list.map(s => s.id === stayId ? { ...s, cost, is_shared: isShared, split_count: splitCount, paid_by: paidBy, split_member_ids: splitMemberIds, split_mode: splitMode } : s))
+    setStays(list => list.map(s => s.id === stayId ? { ...s, cost, is_shared: isShared, split_count: splitCount, paid_by: paidBy, split_member_ids: splitMemberIds, split_mode: splitMode, amount_original: original?.amount ?? null, currency_original: original?.currency ?? null } : s))
     try {
-      await updateAccommodation(stayId, tripId, { cost, isShared, splitCount, paidBy, splitMemberIds, splitMode })
+      await updateAccommodation(stayId, tripId, { cost, isShared, splitCount, paidBy, splitMemberIds, splitMode, original: originalForWrite(original, prev != null && savedOriginalOf(prev, tripCurrency) != null) })
     } catch (err) {
       if (prev) setStays(list => list.map(s => s.id === stayId ? prev : s))
       toast.error(err instanceof Error ? err.message : 'No se pudo guardar')
@@ -96,7 +102,7 @@ export function StaysSection({ tripId, stays, setStays, tripPeopleCount, canEdit
             stay={stay}
             tripPeopleCount={tripPeopleCount}
             onDelete={() => handleDelete(stay.id)}
-            onCostChange={(cost, isShared, splitCount, paidBy, splitMemberIds, splitMode) => handleCostChange(stay.id, cost, isShared, splitCount, paidBy, splitMemberIds, splitMode)}
+            onCostChange={(cost, isShared, splitCount, paidBy, splitMemberIds, splitMode, original) => handleCostChange(stay.id, cost, isShared, splitCount, paidBy, splitMemberIds, splitMode, original)}
             canEdit={canEdit}
             ownerId={ownerId}
             members={members}
@@ -142,7 +148,7 @@ function StayCard({ stay, tripPeopleCount, onDelete, onCostChange, canEdit, owne
   stay: Accommodation
   tripPeopleCount: number
   onDelete: () => void
-  onCostChange: (cost: number | null, isShared: boolean, splitCount: number, paidBy: string | null, splitMemberIds: string[] | null, splitMode: SplitMode) => Promise<void>
+  onCostChange: (cost: number | null, isShared: boolean, splitCount: number, paidBy: string | null, splitMemberIds: string[] | null, splitMode: SplitMode, original: AmountOriginal | null) => Promise<void>
   canEdit: boolean
   ownerId: string
   members: BudgetMember[]
@@ -154,9 +160,9 @@ function StayCard({ stay, tripPeopleCount, onDelete, onCostChange, canEdit, owne
 }) {
   const n = nights(stay)
   const [savingCost, setSavingCost] = useState(false)
-  const handleCost = async (cost: number | null, isShared: boolean, splitCount: number, paidBy: string | null, splitMemberIds: string[] | null, splitMode: SplitMode) => {
+  const handleCost = async (cost: number | null, isShared: boolean, splitCount: number, paidBy: string | null, splitMemberIds: string[] | null, splitMode: SplitMode, original: AmountOriginal | null) => {
     setSavingCost(true)
-    await onCostChange(cost, isShared, splitCount, paidBy, splitMemberIds, splitMode)
+    await onCostChange(cost, isShared, splitCount, paidBy, splitMemberIds, splitMode, original)
     setSavingCost(false)
   }
   return (
@@ -190,6 +196,9 @@ function StayCard({ stay, tripPeopleCount, onDelete, onCostChange, canEdit, owne
                 tripPeopleCount={tripPeopleCount}
                 saving={savingCost}
                 onSave={handleCost}
+                tripId={stay.trip_id}
+                amountOriginal={stay.amount_original}
+                currencyOriginal={stay.currency_original}
                 className="text-xs font-semibold text-ink"
                 readOnly={!canEdit}
                 paidBy={stay.paid_by}
@@ -252,8 +261,14 @@ function AddStaySheet({ open, tripId, tripPeopleCount, members, viewerId, onClos
   const [splitMemberIds, setSplitMemberIds] = useState<string[] | null>(null)
   const [saving,    setSaving]   = useState(false)
   const [mounted,   setMounted]  = useState(false)
+  // Ronda S4 — moneda del importe (recordada por viaje; la del email si la trae)
+  // y conversión a la del viaje, compartida con el resto de editores de coste.
+  const tripCurrency = useCurrency()
+  const [costCurrency, setCostCurrency] = useState(tripCurrency)
+  const conv = useAmountConversion(form.cost, costCurrency, tripCurrency, { enabled: open })
 
   useEffect(() => { setMounted(true) }, [])
+  useEffect(() => { if (open) setCostCurrency(readPreferredCurrency(tripId, tripCurrency)) }, [open, tripId, tripCurrency])
 
   const setField = (k: keyof typeof EMPTY_FORM) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
     setForm(prev => ({ ...prev, [k]: e.target.value }))
@@ -275,6 +290,8 @@ function AddStaySheet({ open, tripId, tripPeopleCount, members, viewerId, onClos
         confirmationNo: parsed.confirmation_no ?? '',
         cost:           parsed.cost != null ? String(parsed.cost) : '',
       })
+      const parsedCurrency = parsed.currency?.toUpperCase()
+      if (parsedCurrency && CURRENCIES.includes(parsedCurrency)) setCostCurrency(parsedCurrency)
       setMode('manual')
       toast.success('Datos extraídos del email')
     } catch {
@@ -302,7 +319,8 @@ function AddStaySheet({ open, tripId, tripPeopleCount, members, viewerId, onClos
         checkInTime:    form.checkInTime || null,
         checkOutTime:   form.checkOutTime || null,
         confirmationNo: form.confirmationNo.trim() || null,
-        cost:           form.cost ? parseFloat(form.cost) : null,
+        cost:           conv.cost,
+        original:       conv.original,
         isShared:       splitMode !== 'personal',
         splitCount,
         splitMemberIds: splitMode !== 'personal' ? normalizeSplitMemberIds(splitMemberIds, members ?? []) : null,
@@ -310,6 +328,7 @@ function AddStaySheet({ open, tripId, tripPeopleCount, members, viewerId, onClos
       }
       const stay = await createAccommodation(input)
       onCreated(stay)
+      if (conv.cost != null) writePreferredCurrency(tripId, costCurrency)
       setForm(EMPTY_FORM)
       setEmail('')
       setMode('manual')
@@ -424,13 +443,19 @@ function AddStaySheet({ open, tripId, tripPeopleCount, members, viewerId, onClos
                   <Field label="Nº confirmación">
                     <input type="text" value={form.confirmationNo} onChange={setField('confirmationNo')} placeholder="ABC123456" />
                   </Field>
-                  <Field label={costLabelFor(splitMode)}>
-                    <input type="number" min="0" step="0.01" value={form.cost} onChange={setField('cost')} placeholder="0" />
-                  </Field>
+                  <AmountInput
+                    label={costLabelFor(splitMode)}
+                    value={form.cost}
+                    onChange={v => setForm(prev => ({ ...prev, cost: v }))}
+                    currency={costCurrency}
+                    onCurrencyChange={setCostCurrency}
+                    tripCurrency={tripCurrency}
+                    conversion={conv}
+                  />
                   <SplitModeSelector
                     mode={splitMode}
                     onModeChange={setSplitMode}
-                    cost={form.cost ? parseFloat(form.cost) : null}
+                    cost={conv.cost}
                     members={members ?? []}
                     viewerId={viewerId}
                     splitMemberIds={splitMemberIds}
@@ -445,7 +470,7 @@ function AddStaySheet({ open, tripId, tripPeopleCount, members, viewerId, onClos
             {/* Footer */}
             {mode === 'manual' && (
               <div className="flex-shrink-0 px-5 pb-8 pt-3 border-t border-ink/[0.06]">
-                <Button variant="primary" size="lg" fullWidth loading={saving} onClick={handleSave}>
+                <Button variant="primary" size="lg" fullWidth loading={saving} disabled={conv.pending} onClick={handleSave}>
                   Guardar alojamiento
                 </Button>
               </div>

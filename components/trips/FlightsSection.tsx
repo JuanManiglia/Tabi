@@ -13,6 +13,11 @@ import { type TripAttachment } from '@/app/actions/attachments'
 import { AttachmentList } from './AttachmentList'
 import { SplitModeSelector } from './SplitModeSelector'
 import { CostEditor } from './CostEditor'
+import { useCurrency, CURRENCIES } from '@/lib/context/CurrencyContext'
+import { useAmountConversion } from '@/lib/hooks/useAmountConversion'
+import { type AmountOriginal, savedOriginalOf, originalForWrite } from '@/lib/currency/convert'
+import { readPreferredCurrency, writePreferredCurrency } from '@/lib/currency/preferred'
+import { AmountInput } from './AmountInput'
 import { normalizeSplitMemberIds } from './SplitMembersPicker'
 import { type BudgetMember, type SplitMode, costLabelFor } from '@/lib/trips/budget'
 import { type DayWithPlaces } from '@/lib/trips/places'
@@ -61,6 +66,7 @@ const fmtTime = (t: string | null) => t?.slice(0, 5) ?? null
 
 export function FlightsSection({ tripId, flights, setFlights, tripPeopleCount, canEdit, ownerId, members, viewerId, itinerary, items, segmentModes, segmentDurations, segmentRoutes, online, onSegmentSaved, attachments, attachmentsAvailable, onAttachmentUploaded, onAttachmentDeleted }: Props) {
   const [sheetOpen, setSheet] = useState(false)
+  const tripCurrency = useCurrency()
 
   const handleCreated = (flight: Flight) => {
     setFlights(prev => {
@@ -87,11 +93,11 @@ export function FlightsSection({ tripId, flights, setFlights, tripPeopleCount, c
 
   // Edición de coste/reparto desde la tarjeta (Ronda H) — optimista con
   // revert si falla; el mensaje de error ya viene legible (Bug D).
-  const handleCostChange = async (flightId: string, cost: number | null, isShared: boolean, splitCount: number, paidBy: string | null, splitMemberIds: string[] | null, splitMode: SplitMode) => {
+  const handleCostChange = async (flightId: string, cost: number | null, isShared: boolean, splitCount: number, paidBy: string | null, splitMemberIds: string[] | null, splitMode: SplitMode, original: AmountOriginal | null) => {
     const prev = flights.find(f => f.id === flightId) ?? null
-    setFlights(list => list.map(f => f.id === flightId ? { ...f, cost, is_shared: isShared, split_count: splitCount, paid_by: paidBy, split_member_ids: splitMemberIds, split_mode: splitMode } : f))
+    setFlights(list => list.map(f => f.id === flightId ? { ...f, cost, is_shared: isShared, split_count: splitCount, paid_by: paidBy, split_member_ids: splitMemberIds, split_mode: splitMode, amount_original: original?.amount ?? null, currency_original: original?.currency ?? null } : f))
     try {
-      await updateFlight(flightId, tripId, { cost, isShared, splitCount, paidBy, splitMemberIds, splitMode })
+      await updateFlight(flightId, tripId, { cost, isShared, splitCount, paidBy, splitMemberIds, splitMode, original: originalForWrite(original, prev != null && savedOriginalOf(prev, tripCurrency) != null) })
     } catch (err) {
       if (prev) setFlights(list => list.map(f => f.id === flightId ? prev : f))
       toast.error(err instanceof Error ? err.message : 'No se pudo guardar')
@@ -128,7 +134,7 @@ export function FlightsSection({ tripId, flights, setFlights, tripPeopleCount, c
             flight={flight}
             tripPeopleCount={tripPeopleCount}
             onDelete={() => handleDelete(flight.id)}
-            onCostChange={(cost, isShared, splitCount, paidBy, splitMemberIds, splitMode) => handleCostChange(flight.id, cost, isShared, splitCount, paidBy, splitMemberIds, splitMode)}
+            onCostChange={(cost, isShared, splitCount, paidBy, splitMemberIds, splitMode, original) => handleCostChange(flight.id, cost, isShared, splitCount, paidBy, splitMemberIds, splitMode, original)}
             canEdit={canEdit}
             ownerId={ownerId}
             members={members}
@@ -172,7 +178,7 @@ function FlightCard({ flight, tripPeopleCount, onDelete, onCostChange, canEdit, 
   flight: Flight
   tripPeopleCount: number
   onDelete: () => void
-  onCostChange: (cost: number | null, isShared: boolean, splitCount: number, paidBy: string | null, splitMemberIds: string[] | null, splitMode: SplitMode) => Promise<void>
+  onCostChange: (cost: number | null, isShared: boolean, splitCount: number, paidBy: string | null, splitMemberIds: string[] | null, splitMode: SplitMode, original: AmountOriginal | null) => Promise<void>
   canEdit: boolean
   ownerId: string
   members: BudgetMember[]
@@ -183,9 +189,9 @@ function FlightCard({ flight, tripPeopleCount, onDelete, onCostChange, canEdit, 
   onAttachmentDeleted: (id: string) => void
 }) {
   const [savingCost, setSavingCost] = useState(false)
-  const handleCost = async (cost: number | null, isShared: boolean, splitCount: number, paidBy: string | null, splitMemberIds: string[] | null, splitMode: SplitMode) => {
+  const handleCost = async (cost: number | null, isShared: boolean, splitCount: number, paidBy: string | null, splitMemberIds: string[] | null, splitMode: SplitMode, original: AmountOriginal | null) => {
     setSavingCost(true)
-    await onCostChange(cost, isShared, splitCount, paidBy, splitMemberIds, splitMode)
+    await onCostChange(cost, isShared, splitCount, paidBy, splitMemberIds, splitMode, original)
     setSavingCost(false)
   }
   const depDate  = fmtDate(flight.departure_date)
@@ -258,6 +264,9 @@ function FlightCard({ flight, tripPeopleCount, onDelete, onCostChange, canEdit, 
                 tripPeopleCount={tripPeopleCount}
                 saving={savingCost}
                 onSave={handleCost}
+                tripId={flight.trip_id}
+                amountOriginal={flight.amount_original}
+                currencyOriginal={flight.currency_original}
                 className="text-xs font-semibold text-ink"
                 readOnly={!canEdit}
                 paidBy={flight.paid_by}
@@ -349,8 +358,19 @@ function AddFlightSheet({ open, tripId, tripPeopleCount, members, viewerId, onCl
   const [splitMemberIds, setSplitMemberIds] = useState<string[] | null>(null)
   const [saving,    setSaving]   = useState(false)
   const [mounted,   setMounted]  = useState(false)
+  // Ronda S4 — moneda del importe (recordada por viaje; la del email si la trae)
+  // y conversión a la del viaje, compartida con el resto de editores de coste.
+  const tripCurrency = useCurrency()
+  const [costCurrency, setCostCurrency] = useState(tripCurrency)
+  const conv = useAmountConversion(form.cost, costCurrency, tripCurrency, { enabled: open })
 
   useEffect(() => { setMounted(true) }, [])
+  useEffect(() => { if (open) setCostCurrency(readPreferredCurrency(tripId, tripCurrency)) }, [open, tripId, tripCurrency])
+
+  const applyParsedCurrency = (p: ParsedFlight) => {
+    const c = p.currency?.toUpperCase()
+    if (c && CURRENCIES.includes(c)) setCostCurrency(c)
+  }
 
   const resetAll = () => {
     setMode('email'); setEmail(''); setParsed([]); setParsedIdx(0)
@@ -369,6 +389,7 @@ function AddFlightSheet({ open, tripId, tripPeopleCount, members, viewerId, onCl
       setParsed(results)
       setParsedIdx(0)
       setForm(parsedToForm(results[0]))
+      applyParsedCurrency(results[0])
       setMode('manual')
       toast.success(
         results.length > 1
@@ -401,7 +422,8 @@ function AddFlightSheet({ open, tripId, tripPeopleCount, members, viewerId, onCl
         arrivalDate:      form.arrivalDate             || null,
         arrivalTime:      form.arrivalTime             || null,
         confirmationNo:   form.confirmationNo.trim()   || null,
-        cost:             form.cost ? parseFloat(form.cost) : null,
+        cost:             conv.cost,
+        original:         conv.original,
         notes:            form.notes.trim()            || null,
         isShared:         splitMode !== 'personal',
         splitCount,
@@ -410,12 +432,14 @@ function AddFlightSheet({ open, tripId, tripPeopleCount, members, viewerId, onCl
       }
       const flight = await createFlight(input)
       onCreated(flight)
+      if (conv.cost != null) writePreferredCurrency(tripId, costCurrency)
 
       // If more segments from email, advance
       const nextIdx = parsedIdx + 1
       if (nextIdx < parsed.length) {
         setParsedIdx(nextIdx)
         setForm(parsedToForm(parsed[nextIdx]))
+        applyParsedCurrency(parsed[nextIdx])
         toast.success(`${typeLabel} ${parsedIdx + 1} guardado. Revisa el ${typeLabel.toLowerCase()} ${nextIdx + 1}.`)
       } else {
         toast.success(`${typeLabel} guardado`)
@@ -598,13 +622,19 @@ function AddFlightSheet({ open, tripId, tripPeopleCount, members, viewerId, onCl
                   <Field label="Nº confirmación">
                     <input type="text" value={form.confirmationNo} onChange={setField('confirmationNo')} placeholder="ABC12345" />
                   </Field>
-                  <Field label={costLabelFor(splitMode)}>
-                    <input type="number" min="0" step="0.01" value={form.cost} onChange={setField('cost')} placeholder="0" />
-                  </Field>
+                  <AmountInput
+                    label={costLabelFor(splitMode)}
+                    value={form.cost}
+                    onChange={v => setForm(prev => ({ ...prev, cost: v }))}
+                    currency={costCurrency}
+                    onCurrencyChange={setCostCurrency}
+                    tripCurrency={tripCurrency}
+                    conversion={conv}
+                  />
                   <SplitModeSelector
                     mode={splitMode}
                     onModeChange={setSplitMode}
-                    cost={form.cost ? parseFloat(form.cost) : null}
+                    cost={conv.cost}
                     members={members ?? []}
                     viewerId={viewerId}
                     splitMemberIds={splitMemberIds}
@@ -627,6 +657,7 @@ function AddFlightSheet({ open, tripId, tripPeopleCount, members, viewerId, onCl
                   size="lg"
                   fullWidth
                   loading={saving}
+                  disabled={conv.pending}
                   leadingIcon={multipleSegments && parsedIdx < parsed.length - 1 ? <ChevronRight size={16} /> : <Plus size={16} />}
                   onClick={handleSave}
                 >

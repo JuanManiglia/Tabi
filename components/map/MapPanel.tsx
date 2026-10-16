@@ -1,4 +1,5 @@
 'use client'
+import { type AmountOriginal, savedOriginalOf, originalForWrite } from '@/lib/currency/convert'
 import { useState, useRef, useEffect, useCallback, useMemo } from 'react'
 import { APIProvider, Map, useMap, useMapsLibrary, type MapMouseEvent } from '@vis.gl/react-google-maps'
 import { motion, AnimatePresence } from 'framer-motion'
@@ -468,16 +469,16 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
   // el padre (onPlacePatched, D17/D18) ANTES de escribir, revert con el
   // valor previo si falla. `livePlace` (no `selected`) es la fuente de
   // verdad — mismo motivo que liveStarred/liveDurationMin más arriba.
-  const handleSaveExpense = async (cost: number | null, shared: boolean, count: number, paidBy: string | null, splitIds: string[] | null, mode: SplitMode) => {
+  const handleSaveExpense = async (cost: number | null, shared: boolean, count: number, paidBy: string | null, splitIds: string[] | null, mode: SplitMode, original: AmountOriginal | null) => {
     const id = selected?.savedPlaceId
     if (!id) return
     setSavingExpense(true)
     const prev = livePlace
-      ? { cost: livePlace.cost, is_shared: livePlace.is_shared, split_count: livePlace.split_count, paid_by: livePlace.paid_by, split_member_ids: livePlace.split_member_ids, split_mode: livePlace.split_mode }
+      ? { cost: livePlace.cost, is_shared: livePlace.is_shared, split_count: livePlace.split_count, paid_by: livePlace.paid_by, split_member_ids: livePlace.split_member_ids, split_mode: livePlace.split_mode, amount_original: livePlace.amount_original ?? null, currency_original: livePlace.currency_original ?? null }
       : null
-    onPlacePatched?.(id, { cost, is_shared: shared, split_count: count, paid_by: paidBy, split_member_ids: splitIds, split_mode: mode })
+    onPlacePatched?.(id, { cost, is_shared: shared, split_count: count, paid_by: paidBy, split_member_ids: splitIds, split_mode: mode, amount_original: original?.amount ?? null, currency_original: original?.currency ?? null })
     try {
-      await updatePlaceExpense(id, cost, shared, count, tripId, paidBy, splitIds, mode)
+      await updatePlaceExpense(id, cost, shared, count, tripId, paidBy, splitIds, mode, originalForWrite(original, savedOriginalOf(livePlace ?? {}, currency) != null))
       setExpenseSheetOpen(false)
     } catch (e) {
       if (prev) onPlacePatched?.(id, prev)
@@ -1364,6 +1365,8 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
           saving={savingExpense}
           onClose={() => setExpenseSheetOpen(false)}
           onSave={handleSaveExpense}
+          tripId={tripId}
+          initialOriginal={livePlace ? savedOriginalOf(livePlace, currency) : null}
           paidBy={livePlace?.paid_by}
           ownerId={ownerId}
           members={members}

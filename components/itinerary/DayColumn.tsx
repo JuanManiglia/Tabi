@@ -1,4 +1,5 @@
 'use client'
+import { type AmountOriginal } from '@/lib/currency/convert'
 import { Fragment, useState, useRef, useEffect, useMemo } from 'react'
 import { useDroppable } from '@dnd-kit/core'
 import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable'
@@ -50,7 +51,7 @@ interface Props {
   onUndoOptimize?: (dayId: string) => void
   canUndoOptimize?: boolean
   onPlaceFocus?: (place: Place) => void
-  onExpenseChange?: (placeId: string, cost: number | null, isShared: boolean, splitCount: number, paidBy: string | null, splitMode: SplitMode) => void
+  onExpenseChange?: (placeId: string, cost: number | null, isShared: boolean, splitCount: number, paidBy: string | null, splitMode: SplitMode, original: AmountOriginal | null) => void
   /** Ronda O — dueño del viaje (fallback de paid_by), miembros seleccionables
    *  en "Es un gasto de…" (ExpenseSheet, vía PlaceItem) y quién mira. */
   ownerId?: string

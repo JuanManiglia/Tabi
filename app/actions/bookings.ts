@@ -1,6 +1,8 @@
 'use server'
 import { createClient } from '@/lib/supabase/server'
 import { type SplitMode } from '@/lib/trips/budget'
+import { writeAmountOriginal } from '@/lib/actions/amountOriginal'
+import { type AmountOriginal } from '@/lib/currency/convert'
 
 // Reservas genéricas (coche, tour, entrada, restaurante, otra) — ver
 // supabase/migrations/026_trip_bookings.sql. Cast (sb as any): tablas nuevas
@@ -37,6 +39,11 @@ export type TripBooking = {
    *  'group'|'per_person'). null/undefined = legacy, se deriva de is_shared
    *  (ver splitModeOf en lib/trips/budget.ts). */
   split_mode?: 'personal' | 'group' | 'per_person' | null
+  /** Ronda S4 (migración 042) — importe tal como se tecleó si era de otra
+   *  moneda que la del viaje ("¥ 3.450" → cost guardado ya convertido).
+   *  undefined/null = tecleado en la moneda del viaje. Best-effort. */
+  amount_original?: number | null
+  currency_original?: string | null
 }
 
 export async function getTripBookings(tripId: string): Promise<{ available: boolean; bookings: TripBooking[] }> {
@@ -94,6 +101,11 @@ export async function createTripBooking(input: {
   /** Ronda S2 (migración 040) — modo de reparto explícito; si viene, MANDA
    *  sobre isShared recibido (is_shared = splitMode !== 'personal'). */
   splitMode?: SplitMode | null
+  /** Ronda S4 (migración 042) — importe original si se tecleó en otra moneda
+   *  que la del viaje. undefined = no tocar el que hubiera; null = borrarlo;
+   *  objeto = guardarlo. Se escribe en una UPDATE APARTE y best-effort (sin la
+   *  042 aplicada el coste se guarda igual, solo sin el original). */
+  original?: AmountOriginal | null
 }): Promise<TripBooking | null> {
   const title = input.title.trim()
   if (!title) return null
@@ -121,6 +133,12 @@ export async function createTripBooking(input: {
   // D19 — antes devolvía null y la UI solo podía decir "¿está aplicada la 026?"
   if (error) throw new Error(error.message)
   const booking = data as TripBooking
+
+  // Ronda S4 — importe original (migración 042), APARTE y best-effort.
+  if (input.original && await writeAmountOriginal(supabase, 'trip_bookings', booking.id, input.tripId, input.original)) {
+    booking.amount_original = input.original.amount
+    booking.currency_original = input.original.currency
+  }
 
   // Ronda S — participantes del reparto (migración 039), best-effort y APARTE
   // del insert principal (que ya tuvo éxito): si expense_split_members no
@@ -155,6 +173,8 @@ export async function updateTripBooking(
     /** Ronda S2 (migración 040) — modo de reparto explícito; si viene, MANDA
      *  sobre isShared recibido. */
     splitMode?: SplitMode | null
+    /** Ronda S4 (migración 042) — ver createTripBooking.original. */
+    original?: AmountOriginal | null
   },
 ): Promise<void> {
   const supabase = await createClient()
@@ -171,6 +191,9 @@ export async function updateTripBooking(
   // Error PLANO con solo el mensaje (lección Bug D / updatePlaceDuration) —
   // el PostgrestError crudo no sobrevive limpio el límite de la server action.
   if (error) throw new Error(error.message)
+
+  // Ronda S4 — importe original (migración 042), APARTE y best-effort.
+  await writeAmountOriginal(supabase, 'trip_bookings', bookingId, tripId, input.original)
 
   // Ronda S — participantes del reparto (migración 039), APARTE de la
   // escritura principal (que ya tuvo éxito): best-effort, mismo patrón que

@@ -5,7 +5,9 @@ import { motion, AnimatePresence } from 'framer-motion'
 import { X, ScanLine } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import { useCurrency, currencySymbol, CURRENCIES } from '@/lib/context/CurrencyContext'
-import { getRate, convertAmount } from '@/lib/currency/rates'
+import { useAmountConversion } from '@/lib/hooks/useAmountConversion'
+import { type AmountOriginal } from '@/lib/currency/convert'
+import { readPreferredCurrency, writePreferredCurrency } from '@/lib/currency/preferred'
 import { scanReceipt } from '@/app/actions/ai'
 import { toast } from 'sonner'
 import { type BudgetMember, type SplitMode } from '@/lib/trips/budget'
@@ -19,7 +21,14 @@ interface Props {
   initialSplitCount: number
   saving?: boolean
   onClose: () => void
-  onSave: (cost: number | null, isShared: boolean, splitCount: number, paidBy: string | null, splitMemberIds: string[] | null, splitMode: SplitMode) => void
+  /** `original` (Ronda S4): importe tal como se tecleó si era de otra moneda que la
+   *  del viaje; null = en la del viaje (o gasto eliminado). */
+  onSave: (cost: number | null, isShared: boolean, splitCount: number, paidBy: string | null, splitMemberIds: string[] | null, splitMode: SplitMode, original: AmountOriginal | null) => void
+  /** Ronda S4 — para recordar por viaje la última moneda elegida. */
+  tripId?: string
+  /** Ronda S4 (migración 042) — importe original ya guardado (el input
+   *  arranca con él, no con el coste convertido). */
+  initialOriginal?: AmountOriginal | null
   /** Ronda O — de quién es el gasto ahora mismo (raw, puede ser null = del dueño). */
   paidBy?: string | null
   /** Dueño del viaje (fallback) + miembros seleccionables (mismo criterio que CostEditor). */
@@ -54,7 +63,7 @@ async function resizeToBase64(file: File, maxPx = 1200): Promise<string> {
 
 export function ExpenseSheet({
   open, placeTitle, initialCost, initialSplitCount,
-  saving, onClose, onSave, paidBy, ownerId, members = [], viewerId, initialSplitMemberIds, initialSplitMode,
+  saving, onClose, onSave, tripId, initialOriginal, paidBy, ownerId, members = [], viewerId, initialSplitMemberIds, initialSplitMode,
 }: Props) {
   const currency = useCurrency()
   const symbol   = currencySymbol(currency)
@@ -79,8 +88,6 @@ export function ExpenseSheet({
   // Expense can be typed in another currency (a ramen in ¥ on a EUR trip);
   // it converts on save so the budget keeps summing a single currency.
   const [expCurrency, setExpCurrency] = useState(currency)
-  const [rate,        setRate]        = useState<number | null>(1)
-  const [rateLoading, setRateLoading] = useState(false)
 
   const fileRef  = useRef<HTMLInputElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
@@ -89,10 +96,12 @@ export function ExpenseSheet({
 
   useEffect(() => {
     if (!open) return
-    setAmount(initialCost != null ? String(initialCost) : '')
+    // Gasto con original (¥ tecleado en un viaje en €): el input arranca con lo
+    // que se escribió. Gasto nuevo: la última moneda usada en este viaje.
+    setAmount(initialOriginal ? String(initialOriginal.amount) : initialCost != null ? String(initialCost) : '')
     setSplitMode(initialSplitMode)
     setSplit(Math.max(2, initialSplitCount))
-    setExpCurrency(currency)
+    setExpCurrency(initialOriginal ? initialOriginal.currency : initialCost != null ? currency : readPreferredCurrency(tripId, currency))
     // Ronda O — gasto YA existente: respeta a quién estaba atribuido (o el
     // dueño, si nunca se guardó ninguno). Gasto NUEVO (sin coste todavía):
     // por defecto, quien lo está creando ahora mismo.
@@ -110,23 +119,13 @@ export function ExpenseSheet({
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open])
 
-  // Refresh the conversion rate when the expense currency changes. null rate =
-  // no exchange data (offline or unsupported currency) → save unconverted.
-  useEffect(() => {
-    if (!open) return
-    if (expCurrency === currency) { setRate(1); setRateLoading(false); return }
-    let alive = true
-    setRate(null)
-    setRateLoading(true)
-    getRate(expCurrency, currency).then(r => { if (alive) { setRate(r); setRateLoading(false) } })
-    return () => { alive = false }
-  }, [expCurrency, currency, open])
-
-  const raw       = amount.trim() ? parseFloat(amount) : null
-  const foreign   = expCurrency !== currency
-  const converted = raw != null && foreign && rate != null ? convertAmount(raw, rate) : null
-  /** What actually gets saved — always in the trip currency when possible. */
-  const cost = foreign ? (converted ?? raw) : raw
+  // Conversión compartida con el resto de editores de coste (useAmountConversion):
+  // `cost` es lo que se guarda — siempre en la moneda del viaje si hay tipo de cambio.
+  const conv = useAmountConversion(amount, expCurrency, currency, {
+    enabled: open,
+    saved: initialOriginal && initialCost != null ? { cost: initialCost, original: initialOriginal } : null,
+  })
+  const { raw, foreign, converted, cost, rateLoading } = conv
   // Ronda S — con el picker, el reparto real es "Todo el grupo" (N =
   // members.length) o "Entre algunos" (N = marcados) — nunca el contador
   // `split` (que ni se muestra en ese modo).
@@ -283,11 +282,15 @@ export function ExpenseSheet({
             {/* Save */}
             <Button
               variant="primary" size="lg" fullWidth loading={saving}
-              onClick={() => onSave(
-                cost, isShared, isShared ? effectiveSplit : 1, paidByState,
-                isShared && useMemberPicker ? normalizeSplitMemberIds(splitMemberIds, members) : null,
-                splitMode,
-              )}
+              disabled={conv.pending}
+              onClick={() => {
+                if (cost != null) writePreferredCurrency(tripId, expCurrency)
+                onSave(
+                  cost, isShared, isShared ? effectiveSplit : 1, paidByState,
+                  isShared && useMemberPicker ? normalizeSplitMemberIds(splitMemberIds, members) : null,
+                  splitMode, conv.original,
+                )
+              }}
             >
               Guardar gasto
             </Button>
@@ -295,7 +298,7 @@ export function ExpenseSheet({
             {/* Delete — only when there's an existing expense */}
             {initialCost != null && (
               <button
-                onClick={() => onSave(null, false, 1, paidByState, null, 'personal')}
+                onClick={() => onSave(null, false, 1, paidByState, null, 'personal', null)}
                 disabled={saving}
                 className="w-full py-3 text-sm text-red-400 hover:text-red-500 transition-colors disabled:opacity-50"
               >

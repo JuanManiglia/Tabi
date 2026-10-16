@@ -4,6 +4,8 @@ import { createClient } from '@/lib/supabase/server'
 import { type PlaceCategory } from '@/lib/trips/places'
 import { type TravelMode } from '@/lib/trips/routes'
 import { type SplitMode } from '@/lib/trips/budget'
+import { writeAmountOriginal } from '@/lib/actions/amountOriginal'
+import { type AmountOriginal } from '@/lib/currency/convert'
 import { awardXp, reevaluateBadges } from '@/lib/gamification/server'
 import { getEffectiveSubscription } from '@/lib/subscriptions/server'
 import { placesPerTripFor } from '@/lib/subscriptions/tiers'
@@ -101,6 +103,10 @@ export async function updatePlaceExpense(
    *  sobre el isShared recibido (is_shared = splitMode !== 'personal') —
    *  single source of truth para el modo. */
   splitMode?: SplitMode | null,
+  /** Ronda S4 (migración 042) — importe original si se tecleó en otra moneda
+   *  que la del viaje. undefined = no tocar; null = borrarlo. UPDATE APARTE y
+   *  best-effort: sin la 042 el coste se guarda igual. */
+  original?: AmountOriginal | null,
 ): Promise<void> {
   const supabase = await createClient()
   const { error } = await supabase
@@ -118,6 +124,9 @@ export async function updatePlaceExpense(
   // Error PLANO con solo el mensaje (lección Bug D / updatePlaceDuration) —
   // el PostgrestError crudo no sobrevive limpio el límite de la server action.
   if (error) throw new Error(error.message)
+
+  // Ronda S4 — importe original (migración 042), APARTE y best-effort.
+  await writeAmountOriginal(supabase, 'places', placeId, tripId, original)
 
   // Ronda R (R7) — participantes del reparto (migración 039), APARTE de la
   // escritura principal de arriba (que ya tuvo éxito): si expense_split_members

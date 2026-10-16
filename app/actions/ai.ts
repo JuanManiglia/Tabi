@@ -286,11 +286,13 @@ export interface ParsedAccommodation {
   check_out_time: string | null  // HH:MM
   confirmation_no: string | null
   cost: number | null
+  /** Ronda S4 — moneda ISO del coste detectada en el email ("JPY"); null si no hay coste o no se ve. */
+  currency: string | null
 }
 
 const EMPTY_ACCOMMODATION: ParsedAccommodation = {
   name: null, address: null, check_in_date: null, check_out_date: null,
-  check_in_time: null, check_out_time: null, confirmation_no: null, cost: null,
+  check_in_time: null, check_out_time: null, confirmation_no: null, cost: null, currency: null,
 }
 
 export async function parseAccommodationEmail(emailText: string): Promise<ParsedAccommodation> {
@@ -303,7 +305,8 @@ export async function parseAccommodationEmail(emailText: string): Promise<Parsed
     messages: [{
       role: 'user',
       content: `Extract hotel/accommodation booking details from this email. Today is ${today}. Reply ONLY with JSON (no other text):
-{"name":"Hotel Name","address":"Full address or null","check_in_date":"YYYY-MM-DD or null","check_out_date":"YYYY-MM-DD or null","check_in_time":"HH:MM or null","check_out_time":"HH:MM or null","confirmation_no":"CODE or null","cost":123.45}
+{"name":"Hotel Name","address":"Full address or null","check_in_date":"YYYY-MM-DD or null","check_out_date":"YYYY-MM-DD or null","check_in_time":"HH:MM or null","check_out_time":"HH:MM or null","confirmation_no":"CODE or null","cost":123.45,"currency":"EUR or null"}
+Rules: cost is the total price as a number without symbol; currency is its ISO 4217 code detected from the text (¥ -> JPY, € -> EUR, $ -> USD, £ -> GBP), null if there is no cost.
 
 Email:
 ${emailText.slice(0, 4000)}`,
@@ -336,13 +339,15 @@ export interface ParsedFlight {
    *  null si el modelo no pudo determinarlo (el llamador cae a 'flight' como
    *  antes). */
   transportType: 'flight' | 'train' | 'bus' | 'shinkansen' | 'ferry' | null
+  /** Ronda S4 — moneda ISO del coste detectada en el email ("JPY"); null si no hay coste o no se ve. */
+  currency: string | null
 }
 
 const EMPTY_FLIGHT: ParsedFlight = {
   airline: null, flightNumber: null,
   departureAirport: null, departureCity: null, departureDate: null, departureTime: null,
   arrivalAirport: null, arrivalCity: null, arrivalDate: null, arrivalTime: null,
-  confirmationNo: null, cost: null, transportType: null,
+  confirmationNo: null, cost: null, transportType: null, currency: null,
 }
 
 export async function parseFlightEmail(emailText: string): Promise<ParsedFlight[]> {
@@ -357,10 +362,11 @@ export async function parseFlightEmail(emailText: string): Promise<ParsedFlight[
       content: `Extract all transport segments from this booking confirmation email (flight, train, bus, or ferry — not just flights). Today is ${today}.
 Return each segment (outbound, return, connecting, etc.) as a separate object.
 Reply ONLY with a JSON array — no markdown, no other text:
-[{"airline":"Iberia","flightNumber":"IB6251","departureAirport":"MAD","departureCity":"Madrid","departureDate":"YYYY-MM-DD","departureTime":"HH:MM","arrivalAirport":"NRT","arrivalCity":"Tokyo","arrivalDate":"YYYY-MM-DD","arrivalTime":"HH:MM","confirmationNo":"ABC123","cost":450.00,"transportType":"flight"}]
+[{"airline":"Iberia","flightNumber":"IB6251","departureAirport":"MAD","departureCity":"Madrid","departureDate":"YYYY-MM-DD","departureTime":"HH:MM","arrivalAirport":"NRT","arrivalCity":"Tokyo","arrivalDate":"YYYY-MM-DD","arrivalTime":"HH:MM","confirmationNo":"ABC123","cost":450.00,"currency":"EUR","transportType":"flight"}]
 Rules:
 - Use null for any field not found in the email
 - cost: total booking price on first segment only, null on subsequent segments
+- currency: ISO 4217 code of the cost detected from the text (¥ -> JPY, € -> EUR, $ -> USD, £ -> GBP), null if there is no cost
 - Times in 24h format HH:MM
 - Dates as YYYY-MM-DD
 - "airline" doubles as the operator/carrier name for non-flight segments (e.g. "JR East", "Renfe", "Eurolines")

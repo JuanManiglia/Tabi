@@ -3,6 +3,8 @@ import { revalidatePath } from 'next/cache'
 import { createClient } from '@/lib/supabase/server'
 import { type Accommodation } from '@/lib/trips/accommodations'
 import { type SplitMode } from '@/lib/trips/budget'
+import { writeAmountOriginal } from '@/lib/actions/amountOriginal'
+import { type AmountOriginal } from '@/lib/currency/convert'
 
 export type AccommodationInput = {
   tripId: string
@@ -28,6 +30,11 @@ export type AccommodationInput = {
   /** Ronda S2 (migración 040) — modo de reparto explícito; si viene, MANDA
    *  sobre isShared recibido (is_shared = splitMode !== 'personal'). */
   splitMode?: SplitMode | null
+  /** Ronda S4 (migración 042) — importe original si se tecleó en otra moneda
+   *  que la del viaje. undefined = no tocar el que hubiera; null = borrarlo;
+   *  objeto = guardarlo. Se escribe en una UPDATE APARTE y best-effort (sin la
+   *  042 aplicada el coste se guarda igual, solo sin el original). */
+  original?: AmountOriginal | null
 }
 
 export async function createAccommodation(input: AccommodationInput): Promise<Accommodation> {
@@ -57,6 +64,12 @@ export async function createAccommodation(input: AccommodationInput): Promise<Ac
     .single()
   if (error) throw new Error(error.message)
   const accommodation = data as unknown as Accommodation
+
+  // Ronda S4 — importe original (migración 042), APARTE y best-effort.
+  if (input.original && await writeAmountOriginal(supabase, 'accommodations', accommodation.id, input.tripId, input.original)) {
+    accommodation.amount_original = input.original.amount
+    accommodation.currency_original = input.original.currency
+  }
 
   // Ronda S — participantes del reparto (migración 039), APARTE del insert
   // principal (que ya tuvo éxito) y best-effort: si expense_split_members no
@@ -102,6 +115,9 @@ export async function updateAccommodation(id: string, tripId: string, input: Par
   // Error PLANO con solo el mensaje — el PostgrestError crudo no sobrevive
   // limpio el límite de la server action (lección Bug D / updatePlaceDuration).
   if (error) throw new Error(error.message)
+
+  // Ronda S4 — importe original (migración 042), APARTE y best-effort.
+  await writeAmountOriginal(supabase, 'accommodations', id, tripId, input.original)
 
   // Ronda S — participantes del reparto (migración 039), APARTE de la
   // escritura principal (que ya tuvo éxito): best-effort, mismo patrón que
