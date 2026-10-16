@@ -14,7 +14,7 @@ import { AttachmentList } from './AttachmentList'
 import { SplitModeSelector } from './SplitModeSelector'
 import { CostEditor } from './CostEditor'
 import { normalizeSplitMemberIds } from './SplitMembersPicker'
-import { type BudgetMember, type SplitMode } from '@/lib/trips/budget'
+import { type BudgetMember, type SplitMode, costLabelFor } from '@/lib/trips/budget'
 import { type DayWithPlaces } from '@/lib/trips/places'
 import { type PlaceMap } from '@/components/itinerary/ItineraryBoard'
 import { type TravelMode } from '@/lib/trips/routes'
@@ -382,6 +382,8 @@ function AddFlightSheet({ open, tripId, tripPeopleCount, members, viewerId, onCl
     }
   }
 
+  // Hotfix — el botón y los toasts decían siempre "vuelo" aunque el tipo fuera tren/bus/ferry.
+  const typeLabel = TRANSPORT_CONFIG[form.transportType]?.label ?? 'Transporte'
   const handleSave = async () => {
     setSaving(true)
     try {
@@ -414,14 +416,15 @@ function AddFlightSheet({ open, tripId, tripPeopleCount, members, viewerId, onCl
       if (nextIdx < parsed.length) {
         setParsedIdx(nextIdx)
         setForm(parsedToForm(parsed[nextIdx]))
-        toast.success(`Vuelo ${parsedIdx + 1} guardado. Revisa el vuelo ${nextIdx + 1}.`)
+        toast.success(`${typeLabel} ${parsedIdx + 1} guardado. Revisa el ${typeLabel.toLowerCase()} ${nextIdx + 1}.`)
       } else {
-        toast.success('Vuelo guardado')
+        toast.success(`${typeLabel} guardado`)
         resetAll()
         onClose()
       }
-    } catch {
-      toast.error('No se pudo guardar el vuelo')
+    } catch (err) {
+      // D19 — el mensaje real de Supabase (RLS, columna ausente, CHECK) en vez de un genérico.
+      toast.error(err instanceof Error ? `No se pudo guardar: ${err.message}` : 'No se pudo guardar el transporte')
     } finally {
       setSaving(false)
     }
@@ -595,7 +598,7 @@ function AddFlightSheet({ open, tripId, tripPeopleCount, members, viewerId, onCl
                   <Field label="Nº confirmación">
                     <input type="text" value={form.confirmationNo} onChange={setField('confirmationNo')} placeholder="ABC12345" />
                   </Field>
-                  <Field label="Coste total">
+                  <Field label={costLabelFor(splitMode)}>
                     <input type="number" min="0" step="0.01" value={form.cost} onChange={setField('cost')} placeholder="0" />
                   </Field>
                   <SplitModeSelector
@@ -627,7 +630,7 @@ function AddFlightSheet({ open, tripId, tripPeopleCount, members, viewerId, onCl
                   leadingIcon={multipleSegments && parsedIdx < parsed.length - 1 ? <ChevronRight size={16} /> : <Plus size={16} />}
                   onClick={handleSave}
                 >
-                  {multipleSegments && parsedIdx < parsed.length - 1 ? `Guardar y ver vuelo ${parsedIdx + 2}` : 'Guardar vuelo'}
+                  {multipleSegments && parsedIdx < parsed.length - 1 ? `Guardar y ver ${typeLabel.toLowerCase()} ${parsedIdx + 2}` : `Guardar ${typeLabel.toLowerCase()}`}
                 </Button>
               </div>
             )}

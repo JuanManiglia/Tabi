@@ -55,7 +55,7 @@ export async function createAccommodation(input: AccommodationInput): Promise<Ac
     })
     .select()
     .single()
-  if (error) throw error
+  if (error) throw new Error(error.message)
   const accommodation = data as unknown as Accommodation
 
   // Ronda S — participantes del reparto (migración 039), APARTE del insert
@@ -129,6 +129,6 @@ export async function deleteAccommodation(id: string, tripId: string): Promise<v
     .delete()
     .eq('id', id)
     .eq('trip_id', tripId)
-  if (error) throw error
+  if (error) throw new Error(error.message)
   revalidatePath(`/trips/${tripId}`)
 }

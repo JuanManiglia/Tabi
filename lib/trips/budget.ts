@@ -314,3 +314,14 @@ export function computeBudgetTotals(
 
   return { ...acc, totalSpent, myTotal, byCategory, byCategoryMine, byDay, byDayMine, porPersona, myPersonalTotal, byTransportType, byTransportTypeMine }
 }
+
+/** Etiqueta del campo de importe según el modo de reparto (Ronda S2, hotfix
+ *  "no sé de dónde saca coste total"): lo que se teclea es POR PERSONA en
+ *  'per_person' (cada viajero paga ese importe), el TOTAL que se reparte en
+ *  'group', y simplemente el coste en 'personal'. Mismo texto en las hojas
+ *  de alta (vuelo/hospedaje/reserva) y en CostEditor. */
+export function costLabelFor(mode: SplitMode): string {
+  if (mode === 'per_person') return 'Coste por persona'
+  if (mode === 'group') return 'Coste total · se reparte'
+  return 'Coste'
+}

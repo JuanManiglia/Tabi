@@ -114,7 +114,8 @@ export async function createTripBooking(input: {
     })
     .select('*')
     .single()
-  if (error) return null
+  // D19 — antes devolvía null y la UI solo podía decir "¿está aplicada la 026?"
+  if (error) throw new Error(error.message)
   const booking = data as TripBooking
 
   // Ronda S — participantes del reparto (migración 039), best-effort y APARTE

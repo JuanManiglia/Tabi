@@ -8,7 +8,7 @@ import { useIsDesktop } from '@/lib/hooks/useIsDesktop'
 import { useCurrency, currencySymbol } from '@/lib/context/CurrencyContext'
 import { SplitModeSelector } from './SplitModeSelector'
 import { normalizeSplitMemberIds } from './SplitMembersPicker'
-import { effectiveSplitCount, shareOf, splitModeOf, groupCostOf, type BudgetMember, type SplitMode } from '@/lib/trips/budget'
+import { effectiveSplitCount, shareOf, splitModeOf, groupCostOf, costLabelFor, type BudgetMember, type SplitMode } from '@/lib/trips/budget'
 
 interface Props {
   cost: number | null
@@ -190,7 +190,7 @@ export function CostEditor({ cost, isShared, splitCount, tripPeopleCount, saving
         {/* Popover anclado — escritorio */}
         {!readOnly && isDesktop && open && (
           <div className="absolute top-full left-0 mt-1.5 z-20 w-64 bg-surface rounded-xl border border-ink/[0.08] shadow-card p-3.5">
-            <p className="text-[11px] font-semibold text-ink-muted mb-2.5">{label}</p>
+            <p className="text-[11px] font-semibold text-ink-muted mb-2.5">{label === 'Coste total' ? costLabelFor(editSplitMode) : label}</p>
             {form}
             <div className="flex gap-2 mt-3">
               <button
@@ -228,7 +228,7 @@ export function CostEditor({ cost, isShared, splitCount, tripPeopleCount, saving
               >
                 <div className="w-10 h-1 bg-ink/10 rounded-full mx-auto mb-4" />
                 <div className="flex items-center justify-between mb-5">
-                  <p className="font-semibold text-ink">{label}</p>
+                  <p className="font-semibold text-ink">{label === 'Coste total' ? costLabelFor(editSplitMode) : label}</p>
                   <button
                     onClick={() => setOpen(false)}
                     className="p-1.5 rounded-full hover:bg-surface-subtle text-ink-faint transition-colors"

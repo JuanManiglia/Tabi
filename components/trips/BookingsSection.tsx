@@ -12,7 +12,7 @@ import { AttachmentList } from './AttachmentList'
 import { SplitModeSelector } from './SplitModeSelector'
 import { CostEditor } from './CostEditor'
 import { normalizeSplitMemberIds } from './SplitMembersPicker'
-import { type BudgetMember, type SplitMode } from '@/lib/trips/budget'
+import { type BudgetMember, type SplitMode, costLabelFor } from '@/lib/trips/budget'
 
 // Ronda S2 — default del modo de reparto al crear una reserva nueva: un
 // billete/entrada (ticket) o un tour guiado se cobra POR CABEZA → 'per_person'
@@ -100,7 +100,9 @@ export function BookingsSection({
   const submit = async () => {
     if (!title.trim()) { toast.error('Ponle un título a la reserva'); return }
     setSaving(true)
-    const created = await createTripBooking({
+    let created: TripBooking | null = null
+    try {
+      created = await createTripBooking({
       tripId, kind, title,
       bookingDate:    date || null,
       bookingTime:    time || null,
@@ -112,7 +114,12 @@ export function BookingsSection({
       splitCount,
       splitMemberIds: splitMode !== 'personal' ? normalizeSplitMemberIds(splitMemberIds, members) : null,
       splitMode,
-    })
+      })
+    } catch (err) {
+      setSaving(false)
+      toast.error(err instanceof Error ? `No se pudo guardar: ${err.message}` : 'No se pudo guardar')
+      return
+    }
     setSaving(false)
     if (!created) { toast.error('No se pudo guardar. ¿Está aplicada la migración 026?'); return }
     setBookings(prev => [...prev, created].sort((a, b) => (a.booking_date ?? '9999') < (b.booking_date ?? '9999') ? -1 : 1))
@@ -285,7 +292,7 @@ export function BookingsSection({
                 step="0.01"
                 value={cost}
                 onChange={e => setCost(e.target.value)}
-                placeholder={`Coste en ${currency} (opcional)`}
+                placeholder={`${costLabelFor(splitMode)} en ${currency} (opcional)`}
                 className="w-full px-3 py-2 text-sm bg-surface-subtle border border-ink/[0.08] rounded-xl focus:outline-none focus:ring-2 focus:ring-brand-400/30 text-ink placeholder:text-ink-faint"
               />
 

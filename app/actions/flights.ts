@@ -69,7 +69,7 @@ export async function createFlight(input: FlightInput): Promise<Flight> {
     })
     .select('*')
     .single()
-  if (error) throw error
+  if (error) throw new Error(error.message)
 
   // Set transport_type best-effort: the base insert above never depends on the
   // column, so adding a flight keeps working even if migration 019 hasn't been
@@ -160,6 +160,6 @@ export async function deleteFlight(flightId: string, tripId: string): Promise<vo
     .delete()
     .eq('id', flightId)
     .eq('trip_id', tripId)
-  if (error) throw error
+  if (error) throw new Error(error.message)
   revalidatePath(`/trips/${tripId}`)
 }

@@ -13,7 +13,7 @@ import { type TripAttachment } from '@/app/actions/attachments'
 import { SplitModeSelector } from './SplitModeSelector'
 import { CostEditor } from './CostEditor'
 import { normalizeSplitMemberIds } from './SplitMembersPicker'
-import { type BudgetMember, type SplitMode } from '@/lib/trips/budget'
+import { type BudgetMember, type SplitMode, costLabelFor } from '@/lib/trips/budget'
 
 interface Props {
   tripId: string
@@ -319,8 +319,8 @@ function AddStaySheet({ open, tripId, tripPeopleCount, members, viewerId, onClos
       setSplitCount(2)
       setSplitMemberIds(null)
       toast.success('Alojamiento añadido')
-    } catch {
-      toast.error('No se pudo guardar')
+    } catch (err) {
+      toast.error(err instanceof Error ? `No se pudo guardar: ${err.message}` : 'No se pudo guardar')
     } finally {
       setSaving(false)
     }
@@ -424,7 +424,7 @@ function AddStaySheet({ open, tripId, tripPeopleCount, members, viewerId, onClos
                   <Field label="Nº confirmación">
                     <input type="text" value={form.confirmationNo} onChange={setField('confirmationNo')} placeholder="ABC123456" />
                   </Field>
-                  <Field label="Coste total">
+                  <Field label={costLabelFor(splitMode)}>
                     <input type="number" min="0" step="0.01" value={form.cost} onChange={setField('cost')} placeholder="0" />
                   </Field>
                   <SplitModeSelector
