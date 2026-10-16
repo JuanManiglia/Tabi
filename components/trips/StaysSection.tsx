@@ -1,8 +1,8 @@
 'use client'
-import { useState, useEffect, useRef, useCallback } from 'react'
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import { createPortal } from 'react-dom'
 import { AnimatePresence, motion } from 'framer-motion'
-import { BedDouble, Plus, X, Trash2, Loader2, Sparkles, MapPin } from 'lucide-react'
+import { BedDouble, Plus, X, Trash2, Loader2, Sparkles, MapPin, PencilLine, Check } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/Button'
@@ -18,7 +18,7 @@ import { type AmountOriginal, savedOriginalOf, originalForWrite } from '@/lib/cu
 import { readPreferredCurrency, writePreferredCurrency } from '@/lib/currency/preferred'
 import { AmountInput } from './AmountInput'
 import { normalizeSplitMemberIds } from './SplitMembersPicker'
-import { type BudgetMember, type SplitMode, costLabelFor } from '@/lib/trips/budget'
+import { type BudgetMember, type SplitMode, costLabelFor, splitModeOf } from '@/lib/trips/budget'
 
 interface Props {
   tripId: string
@@ -50,13 +50,65 @@ const nights = (a: Accommodation) => {
   return Math.round(ms / 86_400_000)
 }
 
+/** Orden de la lista: por fecha de entrada. */
+const sortStays = (list: Accommodation[]) => [...list].sort((a, b) => a.check_in_date.localeCompare(b.check_in_date))
+
 export function StaysSection({ tripId, stays, setStays, tripPeopleCount, canEdit, ownerId, members, viewerId, attachments, attachmentsAvailable, onAttachmentUploaded, onAttachmentDeleted }: Props) {
   const [sheetOpen, setSheet] = useState(false)
+  // Ronda S5 — editor completo: la MISMA hoja de alta con `initial`. `editing`
+  // se conserva al cerrar (animación de salida) y `editNonce` fuerza una hoja
+  // nueva en cada apertura, sembrada desde la fila actual.
+  const [editing, setEditing] = useState<Accommodation | null>(null)
+  const [editOpen, setEditOpen] = useState(false)
+  const [editNonce, setEditNonce] = useState(0)
   const tripCurrency = useCurrency()
 
   const handleCreated = (stay: Accommodation) => {
-    setStays(prev => [...prev, stay].sort((a, b) => a.check_in_date.localeCompare(b.check_in_date)))
+    setStays(prev => sortStays([...prev, stay]))
     setSheet(false)
+  }
+
+  const openEditor = (stay: Accommodation) => {
+    setEditing(stay)
+    setEditNonce(n => n + 1)
+    setEditOpen(true)
+  }
+
+  // Ronda S5 — guardar el editor completo: optimista en la lista compartida
+  // (D18, reordena por fecha de entrada) con revert si la acción devuelve error.
+  const handleEdit = async (stayId: string, input: AccommodationInput) => {
+    const prev = stays.find(s => s.id === stayId)
+    if (!prev) return
+    const { tripId: _t, original, ...fields } = input
+    void _t
+    const mode = input.splitMode ?? splitModeOf(prev)
+    const next: Accommodation = {
+      ...prev,
+      name: input.name,
+      address: input.address ?? null,
+      lat: input.lat ?? null,
+      lng: input.lng ?? null,
+      check_in_date: input.checkInDate,
+      check_out_date: input.checkOutDate,
+      check_in_time: input.checkInTime ?? null,
+      check_out_time: input.checkOutTime ?? null,
+      confirmation_no: input.confirmationNo ?? null,
+      cost: input.cost ?? null,
+      is_shared: mode !== 'personal',
+      split_count: input.splitCount ?? prev.split_count,
+      split_mode: mode,
+      split_member_ids: input.splitMemberIds ?? undefined,
+      ...(original !== undefined && { amount_original: original?.amount ?? null, currency_original: original?.currency ?? null }),
+    }
+    setStays(list => sortStays(list.map(s => s.id === stayId ? next : s)))
+    try {
+      const res = await updateAccommodation(stayId, tripId, { ...fields, original })
+      if (!res.ok) throw new Error(res.error)
+      toast.success('Alojamiento actualizado')
+    } catch (err) {
+      setStays(list => sortStays(list.map(s => s.id === stayId ? prev : s)))
+      toast.error(err instanceof Error ? `No se pudo guardar: ${err.message}` : 'No se pudo guardar el alojamiento')
+    }
   }
 
   const handleDelete = async (id: string) => {
@@ -104,6 +156,7 @@ export function StaysSection({ tripId, stays, setStays, tripPeopleCount, canEdit
             stay={stay}
             tripPeopleCount={tripPeopleCount}
             onDelete={() => handleDelete(stay.id)}
+            onEdit={() => openEditor(stay)}
             onCostChange={(cost, isShared, splitCount, paidBy, splitMemberIds, splitMode, original) => handleCostChange(stay.id, cost, isShared, splitCount, paidBy, splitMemberIds, splitMode, original)}
             canEdit={canEdit}
             ownerId={ownerId}
@@ -140,16 +193,32 @@ export function StaysSection({ tripId, stays, setStays, tripPeopleCount, canEdit
           onCreated={handleCreated}
         />
       )}
+
+      {canEdit && editing && (
+        <AddStaySheet
+          key={`${editing.id}:${editNonce}`}
+          open={editOpen}
+          initial={editing}
+          tripId={tripId}
+          tripPeopleCount={tripPeopleCount}
+          members={members}
+          viewerId={viewerId}
+          onClose={() => setEditOpen(false)}
+          onCreated={handleCreated}
+          onSaveEdit={input => handleEdit(editing.id, input)}
+        />
+      )}
     </div>
   )
 }
 
 // ─── Stay card ────────────────────────────────────────────────────────────────
 
-function StayCard({ stay, tripPeopleCount, onDelete, onCostChange, canEdit, ownerId, members, viewerId, attachments, attachmentsAvailable, onAttachmentUploaded, onAttachmentDeleted }: {
+function StayCard({ stay, tripPeopleCount, onDelete, onEdit, onCostChange, canEdit, ownerId, members, viewerId, attachments, attachmentsAvailable, onAttachmentUploaded, onAttachmentDeleted }: {
   stay: Accommodation
   tripPeopleCount: number
   onDelete: () => void
+  onEdit: () => void
   onCostChange: (cost: number | null, isShared: boolean, splitCount: number, paidBy: string | null, splitMemberIds: string[] | null, splitMode: SplitMode, original: AmountOriginal | null) => Promise<void>
   canEdit: boolean
   ownerId: string
@@ -175,7 +244,11 @@ function StayCard({ stay, tripPeopleCount, onDelete, onCostChange, canEdit, owne
             <BedDouble size={18} className="text-blue-600" />
           </div>
           <div className="min-w-0">
-            <p className="font-semibold text-ink leading-tight truncate">{stay.name}</p>
+            {canEdit ? (
+              <button type="button" onClick={onEdit} className="block max-w-full text-left font-semibold text-ink leading-tight truncate">{stay.name}</button>
+            ) : (
+              <p className="font-semibold text-ink leading-tight truncate">{stay.name}</p>
+            )}
             {stay.address && <p className="text-xs text-ink-faint mt-0.5 truncate">{stay.address}</p>}
             <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 mt-1.5">
               <p className="text-xs text-ink-muted">
@@ -221,13 +294,23 @@ function StayCard({ stay, tripPeopleCount, onDelete, onCostChange, canEdit, owne
           </div>
         </div>
         {canEdit && (
-          <button
-            onClick={onDelete}
-            className="p-1.5 rounded-lg text-ink-faint hover:text-red-500 opacity-0 group-hover:opacity-100 transition-[opacity,color] duration-150 flex-shrink-0"
-            aria-label="Eliminar alojamiento"
-          >
-            <Trash2 size={15} />
-          </button>
+          <div className="flex items-center flex-shrink-0 -mt-1.5 -mr-1.5">
+            <button
+              onClick={onEdit}
+              title="Editar"
+              aria-label="Editar alojamiento"
+              className="w-11 h-11 flex items-center justify-center rounded-lg text-ink-faint hover:text-ink sm:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100 transition-[opacity,color] duration-150"
+            >
+              <PencilLine size={16} />
+            </button>
+            <button
+              onClick={onDelete}
+              className="p-1.5 rounded-lg text-ink-faint hover:text-red-500 opacity-0 group-hover:opacity-100 transition-[opacity,color] duration-150"
+              aria-label="Eliminar alojamiento"
+            >
+              <Trash2 size={15} />
+            </button>
+          </div>
         )}
       </div>
     </div>
@@ -241,7 +324,27 @@ const EMPTY_FORM = {
   checkInTime: '', checkOutTime: '', confirmationNo: '', cost: '',
 }
 
-function AddStaySheet({ open, tripId, tripPeopleCount, members, viewerId, onClose, onCreated }: {
+/** Fila guardada → estado del formulario (modo edición). El importe se muestra
+ *  como se tecleó (original en su moneda) si lo hay; si no, el coste guardado. */
+function stayToForm(a: Accommodation, tripCurrency: string): typeof EMPTY_FORM {
+  const saved = savedOriginalOf(a, tripCurrency)
+  const cost = saved ? saved.amount : a.cost
+  return {
+    name: a.name,
+    address: a.address ?? '',
+    checkInDate: a.check_in_date,
+    checkOutDate: a.check_out_date,
+    checkInTime: a.check_in_time?.slice(0, 5) ?? '',
+    checkOutTime: a.check_out_time?.slice(0, 5) ?? '',
+    confirmationNo: a.confirmation_no ?? '',
+    cost: cost != null ? String(cost) : '',
+  }
+}
+
+function AddStaySheet({ open, initial, onSaveEdit, tripId, tripPeopleCount, members, viewerId, onClose, onCreated }: {
+  /** Ronda S5 — con `initial` la hoja es el editor completo de esa fila. */
+  initial?: Accommodation
+  onSaveEdit?: (input: AccommodationInput) => void
   open: boolean
   tripId: string
   tripPeopleCount: number
@@ -250,27 +353,37 @@ function AddStaySheet({ open, tripId, tripPeopleCount, members, viewerId, onClos
   onClose: () => void
   onCreated: (stay: Accommodation) => void
 }) {
+  const editing = initial != null
   const [mode,      setMode]     = useState<'manual' | 'email'>('manual')
   const [emailText, setEmail]    = useState('')
   const [parsing,   setParsing]  = useState(false)
-  const [form,      setForm]     = useState(EMPTY_FORM)
-  const [placeLat,  setPlaceLat] = useState<number | null>(null)
-  const [placeLng,  setPlaceLng] = useState<number | null>(null)
+  const tripCurrency = useCurrency()
+  const [form,      setForm]     = useState(() => initial ? stayToForm(initial, tripCurrency) : EMPTY_FORM)
+  // Al editar se conservan las coordenadas hasta que se cambie nombre o dirección.
+  const [placeLat,  setPlaceLat] = useState<number | null>(initial?.lat ?? null)
+  const [placeLng,  setPlaceLng] = useState<number | null>(initial?.lng ?? null)
   // Ronda S2 — hospedaje nace en 'group': se divide ÷N, no se multiplica
   // (a diferencia del transporte, que es un precio per cápita).
-  const [splitMode, setSplitMode] = useState<SplitMode>('group')
-  const [splitCount, setSplitCount] = useState(2)
-  const [splitMemberIds, setSplitMemberIds] = useState<string[] | null>(null)
+  const [splitMode, setSplitMode] = useState<SplitMode>(() => initial ? splitModeOf(initial) : 'group')
+  const [splitCount, setSplitCount] = useState(() => initial ? Math.max(2, initial.split_count) : 2)
+  const [splitMemberIds, setSplitMemberIds] = useState<string[] | null>(() => initial?.split_member_ids ?? null)
   const [saving,    setSaving]   = useState(false)
   const [mounted,   setMounted]  = useState(false)
   // Ronda S4 — moneda del importe (recordada por viaje; la del email si la trae)
   // y conversión a la del viaje, compartida con el resto de editores de coste.
-  const tripCurrency = useCurrency()
-  const [costCurrency, setCostCurrency] = useState(tripCurrency)
-  const conv = useAmountConversion(form.cost, costCurrency, tripCurrency, { enabled: open })
+  const savedOriginal = initial ? savedOriginalOf(initial, tripCurrency) : null
+  const [costCurrency, setCostCurrency] = useState(savedOriginal?.currency ?? tripCurrency)
+  // Al editar sin tocar importe ni moneda se conserva el coste guardado (sin
+  // reconvertir al cambio de hoy).
+  const savedAmount = useMemo(
+    () => (initial && savedOriginal && initial.cost != null ? { cost: initial.cost, original: savedOriginal } : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [initial?.cost, savedOriginal?.amount, savedOriginal?.currency],
+  )
+  const conv = useAmountConversion(form.cost, costCurrency, tripCurrency, { enabled: open, saved: savedAmount })
 
   useEffect(() => { setMounted(true) }, [])
-  useEffect(() => { if (open) setCostCurrency(readPreferredCurrency(tripId, tripCurrency)) }, [open, tripId, tripCurrency])
+  useEffect(() => { if (open && !editing) setCostCurrency(readPreferredCurrency(tripId, tripCurrency)) }, [open, editing, tripId, tripCurrency])
 
   const setField = (k: keyof typeof EMPTY_FORM) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
     setForm(prev => ({ ...prev, [k]: e.target.value }))
@@ -322,11 +435,19 @@ function AddStaySheet({ open, tripId, tripPeopleCount, members, viewerId, onClos
         checkOutTime:   form.checkOutTime || null,
         confirmationNo: form.confirmationNo.trim() || null,
         cost:           conv.cost,
-        original:       conv.original,
+        original:       editing ? originalForWrite(conv.original, savedOriginal != null) : conv.original,
         isShared:       splitMode !== 'personal',
-        splitCount,
+        splitCount:     splitMode === 'personal' ? 1 : splitCount,
         splitMemberIds: splitMode !== 'personal' ? normalizeSplitMemberIds(splitMemberIds, members ?? []) : null,
         splitMode,
+      }
+      // Ronda S5 — editar: el padre actualiza la lista al instante y hace el
+      // update (con revert si falla); la hoja se cierra sin esperar.
+      if (editing && onSaveEdit) {
+        onSaveEdit(input)
+        if (conv.cost != null) writePreferredCurrency(tripId, costCurrency)
+        onClose()
+        return
       }
       const res = await createAccommodation(input)
       if (!res.ok) throw new Error(res.error)
@@ -367,13 +488,14 @@ function AddStaySheet({ open, tripId, tripPeopleCount, members, viewerId, onClos
             <div className="flex-shrink-0 px-5 pt-3 pb-4 border-b border-ink/[0.06]">
               <div className="w-10 h-1 bg-ink/10 rounded-full mx-auto mb-4" />
               <div className="flex items-center justify-between">
-                <p className="font-semibold text-ink">Añadir alojamiento</p>
+                <p className="font-semibold text-ink">{editing ? 'Editar alojamiento' : 'Añadir alojamiento'}</p>
                 <button onClick={onClose} className="p-1.5 rounded-full hover:bg-surface-subtle text-ink-faint">
                   <X size={18} />
                 </button>
               </div>
 
-              {/* Mode toggle */}
+              {/* Mode toggle (no al editar: un email no se edita) */}
+              {!editing && (
               <div className="flex gap-2 mt-3">
                 {([['manual', 'Manual'], ['email', 'Pegar email']] as const).map(([m, label]) => (
                   <button
@@ -389,6 +511,7 @@ function AddStaySheet({ open, tripId, tripPeopleCount, members, viewerId, onClos
                   </button>
                 ))}
               </div>
+              )}
             </div>
 
             {/* Scrollable body */}
@@ -474,8 +597,8 @@ function AddStaySheet({ open, tripId, tripPeopleCount, members, viewerId, onClos
             {/* Footer */}
             {mode === 'manual' && (
               <div className="flex-shrink-0 px-5 pb-8 pt-3 border-t border-ink/[0.06]">
-                <Button variant="primary" size="lg" fullWidth loading={saving} disabled={conv.pending} onClick={handleSave}>
-                  Guardar alojamiento
+                <Button variant="primary" size="lg" fullWidth loading={saving} disabled={conv.pending} leadingIcon={editing ? <Check size={16} /> : undefined} onClick={handleSave}>
+                  {editing ? 'Guardar cambios' : 'Guardar alojamiento'}
                 </Button>
               </div>
             )}

@@ -1,6 +1,6 @@
 'use client'
-import { useEffect, useState } from 'react'
-import { Bookmark, Car, Check, ChevronRight, Compass, Info, MapPin, Plus, Sparkles, Ticket, Trash2, Utensils } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
+import { Bookmark, Car, Check, ChevronRight, Compass, Info, MapPin, PencilLine, Plus, Sparkles, Ticket, Trash2, Utensils } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/Button'
@@ -17,7 +17,7 @@ import { AttachmentList } from './AttachmentList'
 import { SplitModeSelector } from './SplitModeSelector'
 import { CostEditor } from './CostEditor'
 import { normalizeSplitMemberIds } from './SplitMembersPicker'
-import { type BudgetMember, type SplitMode, costLabelFor } from '@/lib/trips/budget'
+import { type BudgetMember, type SplitMode, costLabelFor, splitModeOf } from '@/lib/trips/budget'
 
 // Ronda S2 — default del modo de reparto al crear una reserva nueva: un
 // billete/entrada (ticket) o un tour guiado se cobra POR CABEZA → 'per_person'
@@ -39,6 +39,10 @@ const KINDS: Record<BookingKind, { label: string; icon: React.ElementType; tile:
   restaurant: { label: 'Restaurante', icon: Utensils, tile: 'bg-orange-100 dark:bg-orange-500/15',   color: 'text-orange-600 dark:text-orange-300',   placeholder: 'Cena en Ichiran Shibuya' },
   other:      { label: 'Otra',        icon: Bookmark, tile: 'bg-sky-100 dark:bg-sky-500/15',         color: 'text-sky-600 dark:text-sky-300',         placeholder: 'Consigna de equipaje' },
 }
+
+/** Orden de la lista: por fecha de la reserva, las que no la tienen al final. */
+const sortBookings = (list: TripBooking[]) =>
+  [...list].sort((a, b) => (a.booking_date ?? '9999') < (b.booking_date ?? '9999') ? -1 : 1)
 
 const fmtDate = (d: string | null) =>
   d ? new Date(d + 'T00:00:00').toLocaleDateString('es-ES', { weekday: 'short', day: 'numeric', month: 'short' }) : null
@@ -82,6 +86,9 @@ export function BookingsSection({
 
   const [adding,    setAdding]    = useState(false)
   const [saving,    setSaving]    = useState(false)
+  // Ronda S5 — editar: el MISMO formulario de alta, precargado desde la
+  // reserva y mostrado en el sitio de su tarjeta. null = alta.
+  const [editingId, setEditingId] = useState<string | null>(null)
 
   // Form
   const [kind,   setKind]   = useState<BookingKind>(carMode ? 'car' : 'tour')
@@ -94,7 +101,16 @@ export function BookingsSection({
   const [cost, setCost] = useState('')
   // Ronda S4 — moneda del importe (recordada por viaje; la del email si la trae).
   const [costCurrency, setCostCurrency] = useState(currency)
-  const conv = useAmountConversion(cost, costCurrency, currency, { enabled: adding })
+  const editingBooking = editingId ? bookings.find(b => b.id === editingId) ?? null : null
+  const editSavedOriginal = editingBooking ? savedOriginalOf(editingBooking, currency) : null
+  // Al editar sin tocar importe ni moneda se conserva el coste guardado (sin
+  // reconvertir al cambio de hoy).
+  const editSaved = useMemo(
+    () => (editingBooking && editSavedOriginal && editingBooking.cost != null ? { cost: editingBooking.cost, original: editSavedOriginal } : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [editingBooking?.id, editingBooking?.cost, editSavedOriginal?.amount, editSavedOriginal?.currency],
+  )
+  const conv = useAmountConversion(cost, costCurrency, currency, { enabled: adding, saved: editSaved })
   const [splitMode, setSplitMode] = useState<SplitMode>(DEFAULT_SPLIT_MODE[carMode ? 'car' : 'tour'])
   const [splitCount, setSplitCount] = useState(2)
   const [splitMemberIds, setSplitMemberIds] = useState<string[] | null>(null)
@@ -153,7 +169,25 @@ export function BookingsSection({
     setAdding(true)
   }
 
-  const closeAdd = () => { setAdding(false); resetForm() }
+  const closeAdd = () => { setAdding(false); setEditingId(null); resetForm() }
+
+  /** Ronda S5 — abre el formulario en modo edición con todos los campos de la reserva. */
+  const openEdit = (b: TripBooking) => {
+    const saved = savedOriginalOf(b, currency)
+    setEditingId(b.id)
+    setKind(b.kind)
+    setTitle(b.title)
+    setDate(b.booking_date ?? ''); setTime(b.booking_time ? b.booking_time.slice(0, 5) : '')
+    setEndDate(b.end_date ?? '')
+    setLocation(b.location ?? ''); setConfirmationNo(b.confirmation_no ?? '')
+    setCost(saved ? String(saved.amount) : b.cost != null ? String(b.cost) : '')
+    setCostCurrency(saved?.currency ?? currency)
+    setSplitMode(splitModeOf(b)); setSplitCount(Math.max(2, b.split_count)); setSplitMemberIds(b.split_member_ids ?? null)
+    setNotes(b.notes ?? '')
+    setEmailText(''); setParsed([]); setParsedIdx(0)
+    setAddMode('manual')
+    setAdding(true)
+  }
 
   const handleParse = async () => {
     if (!emailText.trim()) return
@@ -178,6 +212,53 @@ export function BookingsSection({
 
   const submit = async () => {
     if (!title.trim()) { toast.error('Ponle un título a la reserva'); return }
+
+    // Ronda S5 — editar: optimista en la lista compartida (D18) con revert si
+    // la acción devuelve error; el formulario se cierra sin esperar.
+    if (editingId) {
+      const prev = bookings.find(b => b.id === editingId)
+      if (!prev) { closeAdd(); return }
+      const original = originalForWrite(conv.original, savedOriginalOf(prev, currency) != null)
+      const fields = {
+        kind,
+        title: title.trim(),
+        bookingDate:    date || null,
+        bookingTime:    time || null,
+        endDate:        kind === 'car' ? (endDate || null) : null,
+        location:       location.trim() || null,
+        confirmationNo: confirmationNo.trim() || null,
+        cost:           conv.cost,
+        notes:          notes.trim() || null,
+        isShared:       splitMode !== 'personal',
+        splitCount:     splitMode === 'personal' ? 1 : splitCount,
+        splitMemberIds: splitMode !== 'personal' ? normalizeSplitMemberIds(splitMemberIds, members) : null,
+        splitMode,
+        original,
+      }
+      const next: TripBooking = {
+        ...prev,
+        kind: fields.kind, title: fields.title,
+        booking_date: fields.bookingDate, booking_time: fields.bookingTime, end_date: fields.endDate,
+        location: fields.location, confirmation_no: fields.confirmationNo, cost: fields.cost, notes: fields.notes,
+        is_shared: fields.isShared, split_count: fields.splitCount, split_mode: splitMode,
+        split_member_ids: fields.splitMemberIds ?? undefined,
+        ...(original !== undefined && { amount_original: original?.amount ?? null, currency_original: original?.currency ?? null }),
+      }
+      const id = editingId
+      setBookings(list => sortBookings(list.map(b => b.id === id ? next : b)))
+      if (conv.cost != null) writePreferredCurrency(tripId, costCurrency)
+      closeAdd()
+      try {
+        const res = await updateTripBooking(id, tripId, fields)
+        if (!res.ok) throw new Error(res.error)
+        toast.success('Reserva actualizada')
+      } catch (err) {
+        setBookings(list => sortBookings(list.map(b => b.id === id ? prev : b)))
+        toast.error(err instanceof Error ? `No se pudo guardar: ${err.message}` : 'No se pudo guardar')
+      }
+      return
+    }
+
     setSaving(true)
     let created: TripBooking | null = null
     try {
@@ -205,7 +286,7 @@ export function BookingsSection({
     }
     setSaving(false)
     if (!created) { toast.error('No se pudo guardar. ¿Está aplicada la migración 026?'); return }
-    setBookings(prev => [...prev, created].sort((a, b) => (a.booking_date ?? '9999') < (b.booking_date ?? '9999') ? -1 : 1))
+    setBookings(prev => sortBookings([...prev, created]))
     track('booking_created', { kind })
     if (conv.cost != null) writePreferredCurrency(tripId, costCurrency)
 
@@ -266,55 +347,10 @@ export function BookingsSection({
     )
   }
 
-  return (
-    <div className={carMode ? 'mt-8 max-w-xl space-y-3' : 'max-w-xl space-y-3'}>
-      {carMode && (
-        <h3 className="text-[11px] font-bold uppercase tracking-widest text-ink-faint">Coche de alquiler</h3>
-      )}
-
-      {!bookingsAvailable ? (
-        <div className="rounded-2xl border border-dashed border-ink/[0.12] bg-surface p-4">
-          <p className="text-xs text-ink-muted">
-            Las reservas necesitan la migración <span className="font-mono">026_trip_bookings.sql</span> en Supabase.
-          </p>
-        </div>
-      ) : (
-        <>
-          {/* Empty state — mismo patrón que Hospedaje/Transporte */}
-          {!carMode && visible.length === 0 && !adding && (
-            <div className="flex flex-col items-center text-center py-12">
-              <div className="w-14 h-14 rounded-2xl bg-surface-subtle flex items-center justify-center mb-4">
-                <Ticket size={24} className="text-ink-faint" />
-              </div>
-              <p className="font-display text-display-xs text-ink font-semibold">Sin reservas</p>
-              <p className="text-ink-muted text-sm mt-2 text-balance">
-                Guarda tours, entradas con hora y restaurantes — con su confirmación, coste y PDFs adjuntos.
-              </p>
-            </div>
-          )}
-
-          {visible.map(b => (
-            <BookingCard
-              key={b.id}
-              booking={b}
-              tripPeopleCount={tripPeopleCount}
-              onDelete={() => remove(b)}
-              onCostChange={(cost, isShared, splitCount, paidBy, splitMemberIds, splitMode, original) => handleCostChange(b.id, cost, isShared, splitCount, paidBy, splitMemberIds, splitMode, original)}
-              canEdit={canEdit}
-              ownerId={ownerId}
-              members={members}
-              viewerId={viewerId}
-              attachments={attachments}
-              attachmentsAvailable={attachmentsAvailable}
-              onAttachmentUploaded={onAttachmentUploaded}
-              onAttachmentDeleted={onAttachmentDeleted}
-            />
-          ))}
-
-          {!canEdit ? null : adding ? (
+  const formBox = (
             <div className="bg-surface rounded-2xl border border-ink/[0.06] shadow-card p-4 space-y-3">
               {/* Modo de alta — mismo par que AddFlightSheet (solo antes de extraer) */}
-              {parsed.length === 0 && (
+              {parsed.length === 0 && !editingId && (
                 <div className="flex gap-2">
                   {([['email', 'Pegar email', true], ['manual', 'Manual', false]] as const).map(([m, label, hasIcon]) => (
                     <button
@@ -364,6 +400,9 @@ export function BookingsSection({
                 </>
               ) : (
               <>
+              {editingId && (
+                <p className="font-semibold text-ink">Editar reserva</p>
+              )}
               {parsed.length > 1 && (
                 <p className="text-xs text-ink-faint">Reserva {parsedIdx + 1} de {parsed.length}</p>
               )}
@@ -408,7 +447,7 @@ export function BookingsSection({
                 value={title}
                 onChange={e => setTitle(e.target.value)}
                 placeholder={KINDS[kind].placeholder}
-                autoFocus
+                autoFocus={!editingId}
                 className="w-full px-3 py-2.5 text-sm bg-surface-subtle border border-ink/[0.08] rounded-xl focus:outline-none focus:ring-2 focus:ring-brand-400/30 text-ink placeholder:text-ink-faint"
               />
 
@@ -483,7 +522,7 @@ export function BookingsSection({
                   leadingIcon={parsedIdx < parsed.length - 1 ? <ChevronRight size={13} /> : <Check size={13} />}
                   onClick={submit}
                 >
-                  {parsedIdx < parsed.length - 1 ? `Guardar y ver reserva ${parsedIdx + 2} de ${parsed.length}` : 'Guardar reserva'}
+                  {editingId ? 'Guardar cambios' : parsedIdx < parsed.length - 1 ? `Guardar y ver reserva ${parsedIdx + 2} de ${parsed.length}` : 'Guardar reserva'}
                 </Button>
                 <Button variant="ghost" size="sm" onClick={closeAdd}>
                   Cancelar
@@ -492,6 +531,58 @@ export function BookingsSection({
               </>
               )}
             </div>
+  )
+
+  return (
+    <div className={carMode ? 'mt-8 max-w-xl space-y-3' : 'max-w-xl space-y-3'}>
+      {carMode && (
+        <h3 className="text-[11px] font-bold uppercase tracking-widest text-ink-faint">Coche de alquiler</h3>
+      )}
+
+      {!bookingsAvailable ? (
+        <div className="rounded-2xl border border-dashed border-ink/[0.12] bg-surface p-4">
+          <p className="text-xs text-ink-muted">
+            Las reservas necesitan la migración <span className="font-mono">026_trip_bookings.sql</span> en Supabase.
+          </p>
+        </div>
+      ) : (
+        <>
+          {/* Empty state — mismo patrón que Hospedaje/Transporte */}
+          {!carMode && visible.length === 0 && !adding && (
+            <div className="flex flex-col items-center text-center py-12">
+              <div className="w-14 h-14 rounded-2xl bg-surface-subtle flex items-center justify-center mb-4">
+                <Ticket size={24} className="text-ink-faint" />
+              </div>
+              <p className="font-display text-display-xs text-ink font-semibold">Sin reservas</p>
+              <p className="text-ink-muted text-sm mt-2 text-balance">
+                Guarda tours, entradas con hora y restaurantes — con su confirmación, coste y PDFs adjuntos.
+              </p>
+            </div>
+          )}
+
+          {visible.map(b => (
+            canEdit && adding && editingId === b.id ? <div key={b.id}>{formBox}</div> : (
+            <BookingCard
+              key={b.id}
+              booking={b}
+              onEdit={() => openEdit(b)}
+              tripPeopleCount={tripPeopleCount}
+              onDelete={() => remove(b)}
+              onCostChange={(cost, isShared, splitCount, paidBy, splitMemberIds, splitMode, original) => handleCostChange(b.id, cost, isShared, splitCount, paidBy, splitMemberIds, splitMode, original)}
+              canEdit={canEdit}
+              ownerId={ownerId}
+              members={members}
+              viewerId={viewerId}
+              attachments={attachments}
+              attachmentsAvailable={attachmentsAvailable}
+              onAttachmentUploaded={onAttachmentUploaded}
+              onAttachmentDeleted={onAttachmentDeleted}
+            />
+            )
+          ))}
+
+          {!canEdit ? null : adding ? (
+            editingId ? null : formBox
           ) : (
             <button
               onClick={() => openAdd(carMode ? 'car' : 'tour')}
@@ -509,10 +600,11 @@ export function BookingsSection({
 
 // ─── Booking card ─────────────────────────────────────────────────────────────
 
-function BookingCard({ booking, tripPeopleCount, onDelete, onCostChange, canEdit, ownerId, members, viewerId, attachments, attachmentsAvailable, onAttachmentUploaded, onAttachmentDeleted }: {
+function BookingCard({ booking, tripPeopleCount, onDelete, onEdit, onCostChange, canEdit, ownerId, members, viewerId, attachments, attachmentsAvailable, onAttachmentUploaded, onAttachmentDeleted }: {
   booking: TripBooking
   tripPeopleCount: number
   onDelete: () => void
+  onEdit: () => void
   onCostChange: (cost: number | null, isShared: boolean, splitCount: number, paidBy: string | null, splitMemberIds: string[] | null, splitMode: SplitMode, original: AmountOriginal | null) => Promise<void>
   canEdit: boolean
   ownerId: string
@@ -539,7 +631,11 @@ function BookingCard({ booking, tripPeopleCount, onDelete, onCostChange, canEdit
             <Icon size={18} className={cfg.color} />
           </div>
           <div className="min-w-0 flex-1">
-            <p className="font-semibold text-ink leading-tight truncate">{booking.title}</p>
+            {canEdit ? (
+              <button type="button" onClick={onEdit} className="block max-w-full text-left font-semibold text-ink leading-tight truncate">{booking.title}</button>
+            ) : (
+              <p className="font-semibold text-ink leading-tight truncate">{booking.title}</p>
+            )}
             <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 mt-1">
               <span className={cn('text-[10.5px] font-semibold uppercase tracking-wide', cfg.color)}>{cfg.label}</span>
               {(booking.booking_date || booking.booking_time) && (
@@ -592,13 +688,23 @@ function BookingCard({ booking, tripPeopleCount, onDelete, onCostChange, canEdit
           </div>
         </div>
         {canEdit && (
-          <button
-            onClick={onDelete}
-            className="p-1.5 rounded-lg text-ink-faint hover:text-red-500 opacity-0 group-hover:opacity-100 transition-[opacity,color] duration-150 flex-shrink-0"
-            aria-label="Eliminar reserva"
-          >
-            <Trash2 size={15} />
-          </button>
+          <div className="flex items-center flex-shrink-0 -mt-1.5 -mr-1.5">
+            <button
+              onClick={onEdit}
+              title="Editar"
+              aria-label="Editar reserva"
+              className="w-11 h-11 flex items-center justify-center rounded-lg text-ink-faint hover:text-ink sm:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100 transition-[opacity,color] duration-150"
+            >
+              <PencilLine size={16} />
+            </button>
+            <button
+              onClick={onDelete}
+              className="p-1.5 rounded-lg text-ink-faint hover:text-red-500 opacity-0 group-hover:opacity-100 transition-[opacity,color] duration-150"
+              aria-label="Eliminar reserva"
+            >
+              <Trash2 size={15} />
+            </button>
+          </div>
         )}
       </div>
     </div>

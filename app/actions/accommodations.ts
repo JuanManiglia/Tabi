@@ -105,6 +105,8 @@ async function updateAccommodationImpl(id: string, tripId: string, input: Partia
     .update({
       ...(input.name           !== undefined && { name: input.name }),
       ...(input.address        !== undefined && { address: input.address }),
+      ...(input.lat            !== undefined && { lat: input.lat }),
+      ...(input.lng            !== undefined && { lng: input.lng }),
       ...(input.checkInDate    !== undefined && { check_in_date: input.checkInDate }),
       ...(input.checkOutDate   !== undefined && { check_out_date: input.checkOutDate }),
       ...(input.checkInTime    !== undefined && { check_in_time: input.checkInTime }),

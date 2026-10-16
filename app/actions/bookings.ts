@@ -163,35 +163,58 @@ export async function createTripBooking(...args: Parameters<typeof createTripBoo
   return actionResult(() => createTripBookingImpl(...args))
 }
 
-/** Edición mínima desde la tarjeta (Ronda H): coste + reparto — el resto de
- *  campos de la reserva no tiene editor todavía (solo alta + borrado). */
+/** Edición de una reserva (Ronda H: coste + reparto; Ronda S5: TODOS los
+ *  campos). Todo opcional: undefined = no tocar la columna, así el atajo de
+ *  coste de la tarjeta (CostEditor) sigue mandando solo coste + reparto. */
+export type TripBookingUpdateInput = {
+  kind?: BookingKind
+  title?: string
+  bookingDate?: string | null
+  bookingTime?: string | null
+  endDate?: string | null
+  location?: string | null
+  confirmationNo?: string | null
+  cost?: number | null
+  notes?: string | null
+  isShared?: boolean
+  splitCount?: number
+  paidBy?: string | null
+  /** Ronda S (migración 039) — mismo contrato que updatePlaceExpense:
+   *  undefined = no tocar filas existentes; null/[] = borrarlas (vuelve al
+   *  reparto dinámico de siempre); array = subconjunto concreto. */
+  splitMemberIds?: string[] | null
+  /** Ronda S2 (migración 040) — modo de reparto explícito; si viene, MANDA
+   *  sobre isShared recibido. */
+  splitMode?: SplitMode | null
+  /** Ronda S4 (migración 042) — ver createTripBooking.original. */
+  original?: AmountOriginal | null
+}
+
 async function updateTripBookingImpl(
   bookingId: string,
   tripId: string,
-  input: {
-    cost: number | null
-    isShared: boolean
-    splitCount: number
-    paidBy?: string | null
-    /** Ronda S (migración 039) — mismo contrato que updatePlaceExpense:
-     *  undefined = no tocar filas existentes; null/[] = borrarlas (vuelve al
-     *  reparto dinámico de siempre); array = subconjunto concreto. */
-    splitMemberIds?: string[] | null
-    /** Ronda S2 (migración 040) — modo de reparto explícito; si viene, MANDA
-     *  sobre isShared recibido. */
-    splitMode?: SplitMode | null
-    /** Ronda S4 (migración 042) — ver createTripBooking.original. */
-    original?: AmountOriginal | null
-  },
+  input: TripBookingUpdateInput,
 ): Promise<void> {
+  const title = input.title !== undefined ? input.title.trim() : undefined
+  if (title !== undefined && !title) throw new Error('Ponle un título a la reserva')
   const supabase = await createClient()
   const isShared = input.splitMode !== undefined ? input.splitMode !== 'personal' : input.isShared
   const { error } = await (supabase as any)
     .from('trip_bookings')
     .update({
-      cost: input.cost, is_shared: isShared, split_count: input.splitCount,
-      ...(input.paidBy !== undefined && { paid_by: input.paidBy }),
-      ...(input.splitMode !== undefined && { split_mode: input.splitMode }),
+      ...(input.kind           !== undefined && { kind: input.kind }),
+      ...(title                !== undefined && { title }),
+      ...(input.bookingDate    !== undefined && { booking_date: input.bookingDate || null }),
+      ...(input.bookingTime    !== undefined && { booking_time: input.bookingTime || null }),
+      ...(input.endDate        !== undefined && { end_date: input.endDate || null }),
+      ...(input.location       !== undefined && { location: input.location?.trim() || null }),
+      ...(input.confirmationNo !== undefined && { confirmation_no: input.confirmationNo?.trim() || null }),
+      ...(input.cost           !== undefined && { cost: input.cost }),
+      ...(input.notes          !== undefined && { notes: input.notes?.trim() || null }),
+      ...(isShared             !== undefined && { is_shared: isShared }),
+      ...(input.splitCount     !== undefined && { split_count: input.splitCount }),
+      ...(input.paidBy         !== undefined && { paid_by: input.paidBy }),
+      ...(input.splitMode      !== undefined && { split_mode: input.splitMode }),
     })
     .eq('id', bookingId)
     .eq('trip_id', tripId)
@@ -209,7 +232,7 @@ async function updateTripBookingImpl(
     try {
       const sb = supabase as any
       await sb.from('expense_split_members').delete().eq('parent_type', 'trip_booking').eq('parent_id', bookingId)
-      if (isShared && input.splitMemberIds && input.splitMemberIds.length > 0) {
+      if (isShared !== false && input.splitMemberIds && input.splitMemberIds.length > 0) {
         await sb.from('expense_split_members').insert(
           input.splitMemberIds.map(userId => ({ parent_type: 'trip_booking', parent_id: bookingId, trip_id: tripId, user_id: userId })),
         )
