@@ -82,6 +82,9 @@ export async function createTripBooking(input: {
   location?: string | null
   confirmationNo?: string | null
   cost?: number | null
+  /** Ronda S4 — nota libre (la columna existe desde la 026); al extraer de un
+   *  email lleva "para N personas" y el horario de llegada. */
+  notes?: string | null
   isShared?: boolean
   splitCount?: number
   /** Ronda S (migración 039) — participantes del reparto, si se usó el
@@ -108,6 +111,7 @@ export async function createTripBooking(input: {
       location:        input.location?.trim() || null,
       confirmation_no: input.confirmationNo?.trim() || null,
       cost:            input.cost ?? null,
+      notes:           input.notes?.trim() || null,
       is_shared:       isShared,
       split_count:     isShared ? Math.max(2, input.splitCount ?? 2) : 1,
       ...(input.splitMode !== undefined && { split_mode: input.splitMode }),

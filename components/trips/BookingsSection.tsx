@@ -1,12 +1,13 @@
 'use client'
 import { useEffect, useState } from 'react'
-import { Bookmark, Car, Check, Compass, MapPin, Plus, Ticket, Trash2, Utensils } from 'lucide-react'
+import { Bookmark, Car, Check, ChevronRight, Compass, Info, MapPin, Plus, Sparkles, Ticket, Trash2, Utensils } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/Button'
 import { useCurrency } from '@/lib/context/CurrencyContext'
 import { getTripBookings, createTripBooking, updateTripBooking, deleteTripBooking, type BookingKind, type TripBooking } from '@/app/actions/bookings'
 import { type TripAttachment } from '@/app/actions/attachments'
+import { parseBookingEmail, type ParsedBooking } from '@/app/actions/ai'
 import { track } from '@/lib/analytics'
 import { AttachmentList } from './AttachmentList'
 import { SplitModeSelector } from './SplitModeSelector'
@@ -41,7 +42,7 @@ const fmtDate = (d: string | null) =>
 export function BookingsSection({
   tripId, mode = 'general', tripPeopleCount, canEdit, ownerId, members, viewerId,
   bookings, setBookings, bookingsAvailable, online,
-  attachments, attachmentsAvailable, onAttachmentUploaded, onAttachmentDeleted,
+  attachments, attachmentsAvailable, onAttachmentUploaded, onAttachmentDeleted, parseEmail = parseBookingEmail,
 }: {
   tripId: string
   mode?: 'car' | 'general'
@@ -67,6 +68,9 @@ export function BookingsSection({
   attachmentsAvailable: boolean
   onAttachmentUploaded: (att: TripAttachment) => void
   onAttachmentDeleted: (id: string) => void
+  /** Ronda S4 — extractor del email; inyectable para el harness de debug
+   *  (verificación sin llamar a la IA real). Por defecto, la server action. */
+  parseEmail?: (text: string) => Promise<ParsedBooking[]>
 }) {
   const currency = useCurrency()
   const carMode  = mode === 'car'
@@ -87,6 +91,15 @@ export function BookingsSection({
   const [splitMode, setSplitMode] = useState<SplitMode>(DEFAULT_SPLIT_MODE[carMode ? 'car' : 'tour'])
   const [splitCount, setSplitCount] = useState(2)
   const [splitMemberIds, setSplitMemberIds] = useState<string[] | null>(null)
+  const [notes, setNotes] = useState('')
+
+  // Ronda S4 — alta desde email: mismo par de modos que AddFlightSheet
+  // (Pegar email por defecto al abrir; Manual tras extraer o a elección).
+  const [addMode,   setAddMode]   = useState<'manual' | 'email'>('email')
+  const [emailText, setEmailText] = useState('')
+  const [parsing,   setParsing]   = useState(false)
+  const [parsed,    setParsed]    = useState<ParsedBooking[]>([])
+  const [parsedIdx, setParsedIdx] = useState(0)
 
   // Ronda S3 — refresco silencioso al abrir la sección (stale-while-revalidate,
   // sin esqueleto: los datos ya pintaron desde la precarga de la página).
@@ -96,6 +109,69 @@ export function BookingsSection({
     if (!online) return
     getTripBookings(tripId).then(res => { if (res.available) setBookings(res.bookings) }).catch(() => {})
   }, [tripId, online, setBookings])
+
+  /** Precarga el formulario con una reserva extraída del email (el chip del
+   *  tipo queda YA elegido por la IA, editable). */
+  const fillFrom = (p: ParsedBooking) => {
+    // En Transporte (mode car): si la IA devuelve otro tipo pero hay fecha de
+    // devolución, es un coche; si no, se respeta lo que clasificó.
+    const k: BookingKind = carMode && p.kind !== 'car' && p.endDate ? 'car' : p.kind
+    const mode = DEFAULT_SPLIT_MODE[k]
+    const people = p.people != null && p.people > 1 ? p.people : null
+    // El modelo devuelve el TOTAL de la reserva; en un modo "por persona" el
+    // campo de coste es el precio de UNA persona.
+    const unit = p.cost != null && people && mode === 'per_person' ? Math.round((p.cost / people) * 100) / 100 : p.cost
+    // Sin selector de moneda todavía: un importe en otra divisa NO se vuelca
+    // en el campo de coste (se guardaría sin convertir); se deja en las notas.
+    const foreign = p.currency != null && p.currency !== currency
+    const noteParts = [
+      p.notes,
+      people ? `Para ${people} personas` : null,
+      foreign && p.cost != null ? `Importe en el email: ${p.cost.toLocaleString('es-ES')} ${p.currency}` : null,
+    ].filter(Boolean)
+    setKind(k); setSplitMode(mode); setSplitCount(2); setSplitMemberIds(null)
+    setTitle(p.title)
+    setDate(p.bookingDate ?? ''); setTime(p.bookingTime ? p.bookingTime.slice(0, 5) : '')
+    setEndDate(p.endDate ?? '')
+    setLocation(p.location ?? ''); setConfirmationNo(p.confirmationNo ?? '')
+    setCost(unit != null && !foreign ? String(unit) : '')
+    setNotes(noteParts.join(' · '))
+  }
+
+  const resetForm = () => {
+    setTitle(''); setDate(''); setTime(''); setEndDate(''); setLocation(''); setConfirmationNo(''); setCost(''); setNotes('')
+    setSplitCount(2); setSplitMemberIds(null)
+    setEmailText(''); setParsed([]); setParsedIdx(0); setAddMode('email')
+  }
+
+  const openAdd = (k: BookingKind) => {
+    setKind(k); setSplitMode(DEFAULT_SPLIT_MODE[k])
+    resetForm()
+    setAdding(true)
+  }
+
+  const closeAdd = () => { setAdding(false); resetForm() }
+
+  const handleParse = async () => {
+    if (!emailText.trim()) return
+    setParsing(true)
+    try {
+      const results = await parseEmail(emailText)
+      if (results.length === 0) {
+        toast.error('No se encontró ninguna reserva en el texto. Prueba con más texto del email o añádela a mano.')
+        return
+      }
+      setParsed(results)
+      setParsedIdx(0)
+      fillFrom(results[0])
+      setAddMode('manual')
+      toast.success(results.length > 1 ? `${results.length} reservas encontradas` : 'Datos extraídos del email')
+    } catch {
+      toast.error('No se pudieron extraer los datos')
+    } finally {
+      setParsing(false)
+    }
+  }
 
   const submit = async () => {
     if (!title.trim()) { toast.error('Ponle un título a la reserva'); return }
@@ -110,6 +186,7 @@ export function BookingsSection({
       location:       location || null,
       confirmationNo: confirmationNo || null,
       cost:           cost.trim() ? parseFloat(cost) : null,
+      notes:          notes.trim() || null,
       isShared:       splitMode !== 'personal',
       splitCount,
       splitMemberIds: splitMode !== 'personal' ? normalizeSplitMemberIds(splitMemberIds, members) : null,
@@ -124,10 +201,20 @@ export function BookingsSection({
     if (!created) { toast.error('No se pudo guardar. ¿Está aplicada la migración 026?'); return }
     setBookings(prev => [...prev, created].sort((a, b) => (a.booking_date ?? '9999') < (b.booking_date ?? '9999') ? -1 : 1))
     track('booking_created', { kind })
+
+    // Varias reservas del mismo email: avanza a la siguiente sin cerrar.
+    const nextIdx = parsedIdx + 1
+    if (nextIdx < parsed.length) {
+      setParsedIdx(nextIdx)
+      fillFrom(parsed[nextIdx])
+      toast.success(`Reserva ${parsedIdx + 1} guardada. Revisa la ${nextIdx + 1}.`)
+      return
+    }
+    const fromEmail = parsed.length > 0
     setAdding(false)
-    setTitle(''); setDate(''); setTime(''); setEndDate(''); setLocation(''); setConfirmationNo(''); setCost('')
-    setSplitMode(DEFAULT_SPLIT_MODE[kind]); setSplitCount(2); setSplitMemberIds(null)
-    toast.success('Reserva añadida')
+    resetForm()
+    setSplitMode(DEFAULT_SPLIT_MODE[kind])
+    toast.success(fromEmail ? 'Reserva guardada' : 'Reserva añadida')
   }
 
   const remove = async (b: TripBooking) => {
@@ -160,7 +247,7 @@ export function BookingsSection({
     return (
       <div className="mt-8 max-w-xl">
         <button
-          onClick={() => { setKind('car'); setSplitMode(DEFAULT_SPLIT_MODE.car); setAdding(true) }}
+          onClick={() => openAdd('car')}
           className="w-full flex items-center justify-center gap-2 py-3 rounded-2xl border-2 border-dashed border-ink/[0.08] hover:border-brand-400/40 text-sm text-ink-muted hover:text-brand-400 transition-colors"
         >
           <Car size={16} />
@@ -217,10 +304,77 @@ export function BookingsSection({
 
           {!canEdit ? null : adding ? (
             <div className="bg-surface rounded-2xl border border-ink/[0.06] shadow-card p-4 space-y-3">
-              {/* Kind selector (fijo a coche en Transporte) */}
-              {!carMode && (
+              {/* Modo de alta — mismo par que AddFlightSheet (solo antes de extraer) */}
+              {parsed.length === 0 && (
+                <div className="flex gap-2">
+                  {([['email', 'Pegar email', true], ['manual', 'Manual', false]] as const).map(([m, label, hasIcon]) => (
+                    <button
+                      key={m}
+                      type="button"
+                      onClick={() => setAddMode(m)}
+                      className={cn(
+                        'flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium transition-all',
+                        addMode === m ? 'bg-brand-400 text-white' : 'bg-surface-subtle text-ink-muted',
+                      )}
+                    >
+                      {hasIcon && <Sparkles size={11} />}
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {addMode === 'email' ? (
+                <>
+                  <textarea
+                    value={emailText}
+                    onChange={e => setEmailText(e.target.value)}
+                    rows={9}
+                    placeholder="Pega aquí el email de confirmación (tour, entrada, restaurante, coche de alquiler, pase…)"
+                    className="w-full text-sm text-ink bg-surface-subtle border border-ink/[0.08] rounded-xl px-3 py-2.5 resize-none focus:outline-none focus:ring-2 focus:ring-brand-400/30 placeholder:text-ink-faint"
+                  />
+                  <Button
+                    variant="primary" size="lg" fullWidth
+                    loading={parsing}
+                    disabled={!emailText.trim()}
+                    leadingIcon={<Sparkles size={16} />}
+                    onClick={handleParse}
+                  >
+                    {parsing ? 'Extrayendo datos…' : 'Extraer datos'}
+                  </Button>
+                  <button
+                    type="button"
+                    onClick={() => setAddMode('manual')}
+                    className="w-full text-xs text-ink-faint hover:text-ink-muted py-1 transition-colors"
+                  >
+                    O añadir manualmente
+                  </button>
+                  <Button variant="ghost" size="sm" onClick={closeAdd}>
+                    Cancelar
+                  </Button>
+                </>
+              ) : (
+              <>
+              {parsed.length > 1 && (
+                <p className="text-xs text-ink-faint">Reserva {parsedIdx + 1} de {parsed.length}</p>
+              )}
+              {/* Aviso suave: el email parece de otra sección (sin navegar solo) */}
+              {parsed[parsedIdx]?.suggestedSection && (
+                <div className="flex items-start gap-2 rounded-xl bg-surface-subtle border border-ink/[0.06] px-3 py-2.5">
+                  <Info size={14} className="text-brand-400 flex-shrink-0 mt-0.5" />
+                  <p className="text-xs text-ink-muted">
+                    {parsed[parsedIdx].suggestedSection === 'flights'
+                      ? 'Esto parece un vuelo, tren o bus · Añádelo en Transporte'
+                      : 'Esto parece un hotel · Añádelo en Hospedaje'}
+                  </p>
+                </div>
+              )}
+
+              {/* Kind selector (fijo a coche en Transporte, salvo que la IA
+                  haya clasificado otra cosa: entonces se ve y es editable) */}
+              {(!carMode || (parsed.length > 0 && kind !== 'car')) && (
               <div className="flex gap-1.5 flex-wrap">
-                {visibleKinds.map(k => {
+                {(carMode ? (Object.keys(KINDS) as BookingKind[]) : visibleKinds).map(k => {
                   const cfg = KINDS[k]
                   const KIcon = cfg.icon
                   const on = kind === k
@@ -296,6 +450,13 @@ export function BookingsSection({
                 className="w-full px-3 py-2 text-sm bg-surface-subtle border border-ink/[0.08] rounded-xl focus:outline-none focus:ring-2 focus:ring-brand-400/30 text-ink placeholder:text-ink-faint"
               />
 
+              <input
+                value={notes}
+                onChange={e => setNotes(e.target.value)}
+                placeholder="Notas (opcional)"
+                className="w-full px-3 py-2 text-sm bg-surface-subtle border border-ink/[0.08] rounded-xl focus:outline-none focus:ring-2 focus:ring-brand-400/30 text-ink placeholder:text-ink-faint"
+              />
+
               <SplitModeSelector
                 mode={splitMode}
                 onModeChange={setSplitMode}
@@ -309,17 +470,23 @@ export function BookingsSection({
               />
 
               <div className="flex gap-2">
-                <Button variant="primary" size="sm" loading={saving} leadingIcon={<Check size={13} />} onClick={submit}>
-                  Guardar reserva
+                <Button
+                  variant="primary" size="sm" loading={saving}
+                  leadingIcon={parsedIdx < parsed.length - 1 ? <ChevronRight size={13} /> : <Check size={13} />}
+                  onClick={submit}
+                >
+                  {parsedIdx < parsed.length - 1 ? `Guardar y ver reserva ${parsedIdx + 2} de ${parsed.length}` : 'Guardar reserva'}
                 </Button>
-                <Button variant="ghost" size="sm" onClick={() => setAdding(false)}>
+                <Button variant="ghost" size="sm" onClick={closeAdd}>
                   Cancelar
                 </Button>
               </div>
+              </>
+              )}
             </div>
           ) : (
             <button
-              onClick={() => { const k = carMode ? 'car' : 'tour'; setKind(k); setSplitMode(DEFAULT_SPLIT_MODE[k]); setAdding(true) }}
+              onClick={() => openAdd(carMode ? 'car' : 'tour')}
               className="w-full flex items-center justify-center gap-2 py-3 rounded-2xl border-2 border-dashed border-ink/[0.08] hover:border-brand-400/40 text-sm text-ink-muted hover:text-brand-400 transition-colors"
             >
               <Plus size={16} />
@@ -379,6 +546,9 @@ function BookingCard({ booking, tripPeopleCount, onDelete, onCostChange, canEdit
               <p className="flex items-center gap-1 text-xs text-ink-faint mt-1 truncate">
                 <MapPin size={10} className="flex-shrink-0" />{booking.location}
               </p>
+            )}
+            {booking.notes && (
+              <p className="text-xs text-ink-faint mt-1">{booking.notes}</p>
             )}
             <div className="flex items-center gap-3 mt-1 flex-wrap">
               {booking.confirmation_no && (

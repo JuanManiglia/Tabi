@@ -389,6 +389,106 @@ ${emailText.slice(0, 4000)}`,
   }
 }
 
+// ─── Booking email parser (Ronda S4) ──────────────────────────────────────────
+// Un email de reservas (tour, entrada, restaurante, coche, pase…) puede traer
+// VARIAS reservas; el modelo las separa y clasifica cada una en un `kind`.
+
+export interface ParsedBooking {
+  kind: 'car' | 'tour' | 'ticket' | 'restaurant' | 'other'
+  title: string
+  bookingDate: string | null   // YYYY-MM-DD
+  bookingTime: string | null   // HH:MM
+  /** Solo coche de alquiler: fecha de devolución. */
+  endDate: string | null       // YYYY-MM-DD
+  location: string | null
+  confirmationNo: string | null
+  cost: number | null
+  /** ISO 4217 detectada del texto ("JPY", "EUR"…). */
+  currency: string | null
+  people: number | null
+  notes: string | null
+  /** Si el email es claramente un vuelo/tren/bus/ferry o un hotel, a qué
+   *  sección pertenece en realidad (la fila se devuelve igual como 'other'). */
+  suggestedSection: 'flights' | 'stays' | null
+}
+
+const BOOKING_KINDS = ['car', 'tour', 'ticket', 'restaurant', 'other'] as const
+
+const str = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? v.trim() : null)
+const num = (v: unknown): number | null => {
+  const n = typeof v === 'number' ? v : typeof v === 'string' ? parseFloat(v) : NaN
+  return Number.isFinite(n) ? n : null
+}
+
+function sanitizeBooking(raw: Record<string, unknown>): ParsedBooking | null {
+  const title = str(raw.title)
+  if (!title) return null
+  const kind = BOOKING_KINDS.includes(raw.kind as (typeof BOOKING_KINDS)[number]) ? (raw.kind as ParsedBooking['kind']) : 'other'
+  const section = raw.suggestedSection === 'flights' || raw.suggestedSection === 'stays' ? raw.suggestedSection : null
+  const people = num(raw.people)
+  return {
+    kind,
+    title,
+    bookingDate: str(raw.bookingDate),
+    bookingTime: str(raw.bookingTime),
+    endDate: str(raw.endDate),
+    location: str(raw.location),
+    confirmationNo: str(raw.confirmationNo),
+    cost: num(raw.cost),
+    currency: str(raw.currency)?.toUpperCase() ?? null,
+    people: people != null && people > 0 ? Math.round(people) : null,
+    notes: str(raw.notes),
+    suggestedSection: section,
+  }
+}
+
+export async function parseBookingEmail(emailText: string): Promise<ParsedBooking[]> {
+  if (!(await enforceQuota('ai'))) return []
+  const client = new Anthropic()
+  const today  = new Date().toISOString().split('T')[0]
+  const msg = await client.messages.create({
+    model: 'claude-haiku-4-5-20251001',
+    max_tokens: 1024,
+    messages: [{
+      role: 'user',
+      content: `Extract every booking from this confirmation email (tour, ticket, restaurant, rental car, pass, etc.). Today is ${today}.
+An email can contain SEVERAL bookings (e.g. a museum ticket and an observation deck): return one object per booking.
+Reply ONLY with a JSON array — no markdown, no other text:
+[{"kind":"ticket","title":"teamLab Planets","bookingDate":"YYYY-MM-DD","bookingTime":"HH:MM","endDate":null,"location":"Toyosu, Tokyo","confirmationNo":"ABC123","cost":7600,"currency":"JPY","people":2,"notes":"QR code in the email","suggestedSection":null}]
+Rules:
+- Never invent data: use null for any field not in the email
+- kind is exactly one of:
+  - "ticket": admission ticket or pass for a date/time slot (museum, teamLab, USJ, Ghibli, temple, Skytree)
+  - "tour": guided visit, excursion or experience (tea ceremony, cooking class, day trip)
+  - "restaurant": table, omakase, kaiseki
+  - "car": rental car (set endDate to the return date)
+  - "other": luggage storage, pocket wifi/eSIM, transport passes (Hakone Free Pass, JR Pass), luggage delivery, anything else
+- endDate: only for kind "car" (return date), otherwise null
+- Dates as YYYY-MM-DD, times 24h HH:MM
+- cost: numeric total for that booking, no currency symbol or thousands separators; currency: ISO code detected from the text (¥ or "yen" -> JPY, € -> EUR, $ -> USD, £ -> GBP)
+- people: number of people/tickets if mentioned, else null
+- location: short place, address or meeting point
+- notes: ONE short useful line written in Spanish (arrival time, QR in the email, what to bring) or null
+- suggestedSection: "flights" if it is clearly a flight/train/bus/ferry ticket, "stays" if it is clearly a hotel/ryokan/apartment, otherwise null. In those cases still return the row with kind "other" so the user can decide.
+
+Email:
+${emailText.slice(0, 4000)}`,
+    }],
+  })
+  const text  = msg.content[0].type === 'text' ? msg.content[0].text : '[]'
+  const match = text.match(/\[[\s\S]*\]/)
+  if (!match) return []
+  try {
+    const raw = JSON.parse(match[0])
+    if (!Array.isArray(raw)) return []
+    return raw
+      .map(r => (r && typeof r === 'object' ? sanitizeBooking(r as Record<string, unknown>) : null))
+      .filter((b): b is ParsedBooking => b !== null)
+  } catch {
+    return []
+  }
+}
+
 // ─── Porqués del sugeridor de saltos (Ronda R, R5) ─────────────────────────────
 // SkipSuggestionsBanner (daySuggestor.ts) ya calcula una `reason` DETERMINISTA
 // por parada ("cierra a las 17:00 · llegarías a las 15:40") — esto la
