@@ -4,6 +4,7 @@ import { createClient } from '@/lib/supabase/server'
 import { type PlaceCategory } from '@/lib/trips/places'
 import { type TravelMode } from '@/lib/trips/routes'
 import { type SplitMode } from '@/lib/trips/budget'
+import { actionResult, dbError, type ActionResult } from '@/lib/actions/result'
 import { writeAmountOriginal } from '@/lib/actions/amountOriginal'
 import { type AmountOriginal } from '@/lib/currency/convert'
 import { awardXp, reevaluateBadges } from '@/lib/gamification/server'
@@ -80,7 +81,7 @@ export async function createPlace(payload: {
   return { id: data.id }
 }
 
-export async function updatePlaceExpense(
+async function updatePlaceExpenseImpl(
   placeId: string,
   cost: number | null,
   isShared: boolean,
@@ -123,7 +124,7 @@ export async function updatePlaceExpense(
     .eq('trip_id', tripId)
   // Error PLANO con solo el mensaje (lección Bug D / updatePlaceDuration) —
   // el PostgrestError crudo no sobrevive limpio el límite de la server action.
-  if (error) throw new Error(error.message)
+  if (error) throw dbError(error)
 
   // Ronda S4 — importe original (migración 042), APARTE y best-effort.
   await writeAmountOriginal(supabase, 'places', placeId, tripId, original)
@@ -144,6 +145,12 @@ export async function updatePlaceExpense(
       }
     } catch { /* pre-migración 039 — el reparto sigue siendo ÷splitCount entre todos, como hoy */ }
   }
+}
+
+/** Devuelve el resultado en vez de lanzar: en producción Next sanitiza los
+ *  errores lanzados y el cliente no vería el mensaje real (ver lib/actions/result.ts). */
+export async function updatePlaceExpense(...args: Parameters<typeof updatePlaceExpenseImpl>): Promise<ActionResult> {
+  return actionResult(() => updatePlaceExpenseImpl(...args))
 }
 
 export async function updateSegmentNote(placeId: string, note: string, tripId: string): Promise<void> {

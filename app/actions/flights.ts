@@ -3,6 +3,7 @@ import { revalidatePath } from 'next/cache'
 import { createClient } from '@/lib/supabase/server'
 import { type Flight, type TransportType } from '@/lib/trips/flights'
 import { type SplitMode } from '@/lib/trips/budget'
+import { actionResult, dbError, type ActionResult } from '@/lib/actions/result'
 import { writeAmountOriginal } from '@/lib/actions/amountOriginal'
 import { type AmountOriginal } from '@/lib/currency/convert'
 
@@ -38,7 +39,7 @@ export interface FlightInput {
   original?: AmountOriginal | null
 }
 
-export async function createFlight(input: FlightInput): Promise<Flight> {
+async function createFlightImpl(input: FlightInput): Promise<Flight> {
   const supabase = await createClient()
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const sb = supabase as any
@@ -76,7 +77,7 @@ export async function createFlight(input: FlightInput): Promise<Flight> {
     })
     .select('*')
     .single()
-  if (error) throw new Error(error.message)
+  if (error) throw dbError(error)
 
   // Set transport_type best-effort: the base insert above never depends on the
   // column, so adding a flight keeps working even if migration 019 hasn't been
@@ -111,9 +112,15 @@ export async function createFlight(input: FlightInput): Promise<Flight> {
   return data as Flight
 }
 
+/** Devuelve el resultado en vez de lanzar: en producción Next sanitiza los
+ *  errores lanzados y el cliente no vería el mensaje real (ver lib/actions/result.ts). */
+export async function createFlight(input: FlightInput): Promise<ActionResult<Flight>> {
+  return actionResult(() => createFlightImpl(input))
+}
+
 /** Edición mínima desde la tarjeta (Ronda H): coste + reparto — el resto de
  *  campos del vuelo no tiene editor todavía (solo alta + borrado). */
-export async function updateFlight(
+async function updateFlightImpl(
   flightId: string,
   tripId: string,
   input: {
@@ -146,7 +153,7 @@ export async function updateFlight(
     .eq('trip_id', tripId)
   // Error PLANO con solo el mensaje (lección Bug D / updatePlaceDuration) —
   // el PostgrestError crudo no sobrevive limpio el límite de la server action.
-  if (error) throw new Error(error.message)
+  if (error) throw dbError(error)
 
   // Ronda S4 — importe original (migración 042), APARTE y best-effort.
   await writeAmountOriginal(supabase, 'flights', flightId, tripId, input.original)
@@ -168,6 +175,10 @@ export async function updateFlight(
   }
 
   revalidatePath(`/trips/${tripId}`)
+}
+
+export async function updateFlight(...args: Parameters<typeof updateFlightImpl>): Promise<ActionResult> {
+  return actionResult(() => updateFlightImpl(...args))
 }
 
 export async function deleteFlight(flightId: string, tripId: string): Promise<void> {

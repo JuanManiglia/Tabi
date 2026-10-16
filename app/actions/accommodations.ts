@@ -3,6 +3,7 @@ import { revalidatePath } from 'next/cache'
 import { createClient } from '@/lib/supabase/server'
 import { type Accommodation } from '@/lib/trips/accommodations'
 import { type SplitMode } from '@/lib/trips/budget'
+import { actionResult, dbError, type ActionResult } from '@/lib/actions/result'
 import { writeAmountOriginal } from '@/lib/actions/amountOriginal'
 import { type AmountOriginal } from '@/lib/currency/convert'
 
@@ -37,7 +38,7 @@ export type AccommodationInput = {
   original?: AmountOriginal | null
 }
 
-export async function createAccommodation(input: AccommodationInput): Promise<Accommodation> {
+async function createAccommodationImpl(input: AccommodationInput): Promise<Accommodation> {
   const supabase = await createClient()
   const isShared = input.splitMode !== undefined ? input.splitMode !== 'personal' : (input.isShared ?? false)
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -62,7 +63,7 @@ export async function createAccommodation(input: AccommodationInput): Promise<Ac
     })
     .select()
     .single()
-  if (error) throw new Error(error.message)
+  if (error) throw dbError(error)
   const accommodation = data as unknown as Accommodation
 
   // Ronda S4 — importe original (migración 042), APARTE y best-effort.
@@ -88,7 +89,13 @@ export async function createAccommodation(input: AccommodationInput): Promise<Ac
   return accommodation
 }
 
-export async function updateAccommodation(id: string, tripId: string, input: Partial<AccommodationInput>): Promise<void> {
+/** Devuelve el resultado en vez de lanzar: en producción Next sanitiza los
+ *  errores lanzados y el cliente no vería el mensaje real (ver lib/actions/result.ts). */
+export async function createAccommodation(input: AccommodationInput): Promise<ActionResult<Accommodation>> {
+  return actionResult(() => createAccommodationImpl(input))
+}
+
+async function updateAccommodationImpl(id: string, tripId: string, input: Partial<AccommodationInput>): Promise<void> {
   const supabase = await createClient()
   // Ronda S2 — si viene splitMode, MANDA sobre isShared (single source of truth).
   const isShared = input.splitMode !== undefined ? input.splitMode !== 'personal' : input.isShared
@@ -114,7 +121,7 @@ export async function updateAccommodation(id: string, tripId: string, input: Par
     .eq('trip_id', tripId)
   // Error PLANO con solo el mensaje — el PostgrestError crudo no sobrevive
   // limpio el límite de la server action (lección Bug D / updatePlaceDuration).
-  if (error) throw new Error(error.message)
+  if (error) throw dbError(error)
 
   // Ronda S4 — importe original (migración 042), APARTE y best-effort.
   await writeAmountOriginal(supabase, 'accommodations', id, tripId, input.original)
@@ -135,6 +142,10 @@ export async function updateAccommodation(id: string, tripId: string, input: Par
   }
 
   revalidatePath(`/trips/${tripId}`)
+}
+
+export async function updateAccommodation(...args: Parameters<typeof updateAccommodationImpl>): Promise<ActionResult> {
+  return actionResult(() => updateAccommodationImpl(...args))
 }
 
 export async function deleteAccommodation(id: string, tripId: string): Promise<void> {

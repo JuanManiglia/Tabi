@@ -478,7 +478,9 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
       : null
     onPlacePatched?.(id, { cost, is_shared: shared, split_count: count, paid_by: paidBy, split_member_ids: splitIds, split_mode: mode, amount_original: original?.amount ?? null, currency_original: original?.currency ?? null })
     try {
-      await updatePlaceExpense(id, cost, shared, count, tripId, paidBy, splitIds, mode, originalForWrite(original, savedOriginalOf(livePlace ?? {}, currency) != null))
+      const res = await updatePlaceExpense(id, cost, shared, count, tripId, paidBy, splitIds, mode, originalForWrite(original, savedOriginalOf(livePlace ?? {}, currency) != null))
+      // Ronda S4 — la acción DEVUELVE el error (en producción lanzar lo sanitiza).
+      if (!res.ok) throw new Error(res.error)
       setExpenseSheetOpen(false)
     } catch (e) {
       if (prev) onPlacePatched?.(id, prev)

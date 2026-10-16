@@ -1,6 +1,7 @@
 'use server'
 import { createClient } from '@/lib/supabase/server'
 import { type SplitMode } from '@/lib/trips/budget'
+import { actionResult, dbError, type ActionResult } from '@/lib/actions/result'
 import { writeAmountOriginal } from '@/lib/actions/amountOriginal'
 import { type AmountOriginal } from '@/lib/currency/convert'
 
@@ -79,7 +80,7 @@ export async function getTripBookings(tripId: string): Promise<{ available: bool
   return { available: true, bookings }
 }
 
-export async function createTripBooking(input: {
+async function createTripBookingImpl(input: {
   tripId: string
   kind: BookingKind
   title: string
@@ -106,9 +107,9 @@ export async function createTripBooking(input: {
    *  objeto = guardarlo. Se escribe en una UPDATE APARTE y best-effort (sin la
    *  042 aplicada el coste se guarda igual, solo sin el original). */
   original?: AmountOriginal | null
-}): Promise<TripBooking | null> {
+}): Promise<TripBooking> {
   const title = input.title.trim()
-  if (!title) return null
+  if (!title) throw new Error('Ponle un título a la reserva')
   const supabase = await createClient()
   const isShared = input.splitMode !== undefined ? input.splitMode !== 'personal' : (input.isShared ?? false)
   const { data, error } = await (supabase as any)
@@ -131,7 +132,7 @@ export async function createTripBooking(input: {
     .select('*')
     .single()
   // D19 — antes devolvía null y la UI solo podía decir "¿está aplicada la 026?"
-  if (error) throw new Error(error.message)
+  if (error) throw dbError(error)
   const booking = data as TripBooking
 
   // Ronda S4 — importe original (migración 042), APARTE y best-effort.
@@ -156,9 +157,15 @@ export async function createTripBooking(input: {
   return booking
 }
 
+/** Devuelve el resultado en vez de lanzar: en producción Next sanitiza los
+ *  errores lanzados y el cliente no vería el mensaje real (ver lib/actions/result.ts). */
+export async function createTripBooking(...args: Parameters<typeof createTripBookingImpl>): Promise<ActionResult<TripBooking>> {
+  return actionResult(() => createTripBookingImpl(...args))
+}
+
 /** Edición mínima desde la tarjeta (Ronda H): coste + reparto — el resto de
  *  campos de la reserva no tiene editor todavía (solo alta + borrado). */
-export async function updateTripBooking(
+async function updateTripBookingImpl(
   bookingId: string,
   tripId: string,
   input: {
@@ -190,7 +197,7 @@ export async function updateTripBooking(
     .eq('trip_id', tripId)
   // Error PLANO con solo el mensaje (lección Bug D / updatePlaceDuration) —
   // el PostgrestError crudo no sobrevive limpio el límite de la server action.
-  if (error) throw new Error(error.message)
+  if (error) throw dbError(error)
 
   // Ronda S4 — importe original (migración 042), APARTE y best-effort.
   await writeAmountOriginal(supabase, 'trip_bookings', bookingId, tripId, input.original)
@@ -209,6 +216,10 @@ export async function updateTripBooking(
       }
     } catch { /* pre-migración 039 — el reparto sigue siendo dinámico entre todos, como hoy */ }
   }
+}
+
+export async function updateTripBooking(...args: Parameters<typeof updateTripBookingImpl>): Promise<ActionResult> {
+  return actionResult(() => updateTripBookingImpl(...args))
 }
 
 export async function deleteTripBooking(bookingId: string, tripId: string): Promise<boolean> {

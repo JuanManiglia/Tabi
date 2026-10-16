@@ -181,7 +181,7 @@ export function BookingsSection({
     setSaving(true)
     let created: TripBooking | null = null
     try {
-      created = await createTripBooking({
+      const res = await createTripBooking({
       tripId, kind, title,
       bookingDate:    date || null,
       bookingTime:    time || null,
@@ -196,6 +196,8 @@ export function BookingsSection({
       splitMemberIds: splitMode !== 'personal' ? normalizeSplitMemberIds(splitMemberIds, members) : null,
       splitMode,
       })
+      if (!res.ok) throw new Error(res.error)
+      created = res.data
     } catch (err) {
       setSaving(false)
       toast.error(err instanceof Error ? `No se pudo guardar: ${err.message}` : 'No se pudo guardar')
@@ -234,7 +236,9 @@ export function BookingsSection({
     const prev = bookings.find(b => b.id === bookingId) ?? null
     setBookings(list => list.map(b => b.id === bookingId ? { ...b, cost, is_shared: isShared, split_count: splitCount, paid_by: paidBy, split_member_ids: splitMemberIds, split_mode: splitMode, amount_original: original?.amount ?? null, currency_original: original?.currency ?? null } : b))
     try {
-      await updateTripBooking(bookingId, tripId, { cost, isShared, splitCount, paidBy, splitMemberIds, splitMode, original: originalForWrite(original, prev != null && savedOriginalOf(prev, currency) != null) })
+      const res = await updateTripBooking(bookingId, tripId, { cost, isShared, splitCount, paidBy, splitMemberIds, splitMode, original: originalForWrite(original, prev != null && savedOriginalOf(prev, currency) != null) })
+      // Ronda S4 — la acción DEVUELVE el error (en producción lanzar lo sanitiza).
+      if (!res.ok) throw new Error(res.error)
     } catch (err) {
       if (prev) setBookings(list => list.map(b => b.id === bookingId ? prev : b))
       toast.error(err instanceof Error ? err.message : 'No se pudo guardar')

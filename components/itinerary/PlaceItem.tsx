@@ -182,9 +182,14 @@ export function PlaceItem({
     const prev = { cost: costValue, shared: isShared, count: splitCount, paidBy: place.paid_by, splitIds: splitMemberIds, mode: splitMode, original: placeOriginal }
     setCostValue(cost); setIsShared(shared); setSplitCount(count); setSplitMemberIds(splitIds); setSplitMode(mode)
     onExpenseChange?.(place.id, cost, shared, count, paidBy, mode, original)
-    try { await updatePlaceExpense(place.id, cost, shared, count, tripId, paidBy, splitIds, mode, originalForWrite(original, prev.original != null)); setSheetOpen(false) }
-    catch {
-      toast.error('Error al guardar gasto')
+    try {
+      const res = await updatePlaceExpense(place.id, cost, shared, count, tripId, paidBy, splitIds, mode, originalForWrite(original, prev.original != null))
+      // Ronda S4 — la acción DEVUELVE el error (en producción lanzar lo sanitiza).
+      if (!res.ok) throw new Error(res.error)
+      setSheetOpen(false)
+    }
+    catch (e) {
+      toast.error(e instanceof Error && e.message ? `No se pudo guardar el gasto: ${e.message}` : 'Error al guardar gasto')
       setCostValue(prev.cost); setIsShared(prev.shared); setSplitCount(prev.count); setSplitMemberIds(prev.splitIds); setSplitMode(prev.mode)
       onExpenseChange?.(place.id, prev.cost, prev.shared, prev.count, prev.paidBy, prev.mode, prev.original)
     } finally { setSavingExpense(false) }

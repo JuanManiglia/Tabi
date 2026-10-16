@@ -138,6 +138,11 @@ pisaba. Patrón obligatorio: parchear `items` en el padre (como `onExpenseChange
 `throw error` de PostgREST cruza el límite de la action como dump ilegible; siempre
 `throw new Error(error.message)`. PostgREST además responde "éxito, 0 filas" cuando
 RLS filtra un UPDATE/DELETE — el optimismo de UI debe contar con ello.
+**Ronda S4:** en producción Next sanitiza los errores lanzados por una server action (el
+cliente ve "An error occurred in the Server Components render… digest"), así que el
+`throw` solo sirve en dev. Las acciones de guardado de coste/reserva devuelven
+`{ ok: true, data } | { ok: false, error }` (`lib/actions/result.ts`) y la UI muestra
+`res.error` en el toast tras revertir el optimismo.
 
 ### D20 · Cuidado con los unions copiados (2026-08-03)
 `RouteMode`, `Mode` y casts inline duplican el union `TravelMode` y **tsc no avisa** si

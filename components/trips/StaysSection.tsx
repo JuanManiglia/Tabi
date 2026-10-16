@@ -75,7 +75,9 @@ export function StaysSection({ tripId, stays, setStays, tripPeopleCount, canEdit
     const prev = stays.find(s => s.id === stayId) ?? null
     setStays(list => list.map(s => s.id === stayId ? { ...s, cost, is_shared: isShared, split_count: splitCount, paid_by: paidBy, split_member_ids: splitMemberIds, split_mode: splitMode, amount_original: original?.amount ?? null, currency_original: original?.currency ?? null } : s))
     try {
-      await updateAccommodation(stayId, tripId, { cost, isShared, splitCount, paidBy, splitMemberIds, splitMode, original: originalForWrite(original, prev != null && savedOriginalOf(prev, tripCurrency) != null) })
+      const res = await updateAccommodation(stayId, tripId, { cost, isShared, splitCount, paidBy, splitMemberIds, splitMode, original: originalForWrite(original, prev != null && savedOriginalOf(prev, tripCurrency) != null) })
+      // Ronda S4 — la acción DEVUELVE el error (en producción lanzar lo sanitiza).
+      if (!res.ok) throw new Error(res.error)
     } catch (err) {
       if (prev) setStays(list => list.map(s => s.id === stayId ? prev : s))
       toast.error(err instanceof Error ? err.message : 'No se pudo guardar')
@@ -326,7 +328,9 @@ function AddStaySheet({ open, tripId, tripPeopleCount, members, viewerId, onClos
         splitMemberIds: splitMode !== 'personal' ? normalizeSplitMemberIds(splitMemberIds, members ?? []) : null,
         splitMode,
       }
-      const stay = await createAccommodation(input)
+      const res = await createAccommodation(input)
+      if (!res.ok) throw new Error(res.error)
+      const stay = res.data
       onCreated(stay)
       if (conv.cost != null) writePreferredCurrency(tripId, costCurrency)
       setForm(EMPTY_FORM)

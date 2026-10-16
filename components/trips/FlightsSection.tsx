@@ -97,7 +97,9 @@ export function FlightsSection({ tripId, flights, setFlights, tripPeopleCount, c
     const prev = flights.find(f => f.id === flightId) ?? null
     setFlights(list => list.map(f => f.id === flightId ? { ...f, cost, is_shared: isShared, split_count: splitCount, paid_by: paidBy, split_member_ids: splitMemberIds, split_mode: splitMode, amount_original: original?.amount ?? null, currency_original: original?.currency ?? null } : f))
     try {
-      await updateFlight(flightId, tripId, { cost, isShared, splitCount, paidBy, splitMemberIds, splitMode, original: originalForWrite(original, prev != null && savedOriginalOf(prev, tripCurrency) != null) })
+      const res = await updateFlight(flightId, tripId, { cost, isShared, splitCount, paidBy, splitMemberIds, splitMode, original: originalForWrite(original, prev != null && savedOriginalOf(prev, tripCurrency) != null) })
+      // Ronda S4 — la acción DEVUELVE el error (en producción lanzar lo sanitiza).
+      if (!res.ok) throw new Error(res.error)
     } catch (err) {
       if (prev) setFlights(list => list.map(f => f.id === flightId ? prev : f))
       toast.error(err instanceof Error ? err.message : 'No se pudo guardar')
@@ -430,7 +432,9 @@ function AddFlightSheet({ open, tripId, tripPeopleCount, members, viewerId, onCl
         splitMemberIds: splitMode !== 'personal' ? normalizeSplitMemberIds(splitMemberIds, members ?? []) : null,
         splitMode,
       }
-      const flight = await createFlight(input)
+      const res = await createFlight(input)
+      if (!res.ok) throw new Error(res.error)
+      const flight = res.data
       onCreated(flight)
       if (conv.cost != null) writePreferredCurrency(tripId, costCurrency)
 
