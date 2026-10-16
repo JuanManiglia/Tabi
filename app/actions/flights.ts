@@ -118,36 +118,43 @@ export async function createFlight(input: FlightInput): Promise<ActionResult<Fli
   return actionResult(() => createFlightImpl(input))
 }
 
-/** Edición mínima desde la tarjeta (Ronda H): coste + reparto — el resto de
- *  campos del vuelo no tiene editor todavía (solo alta + borrado). */
+/** Edición de un transporte (Ronda H: coste + reparto; Ronda S5: TODOS los
+ *  campos). Todo es opcional: undefined = no tocar la columna, así el atajo de
+ *  coste de la tarjeta (CostEditor) sigue mandando solo coste + reparto. */
+export type FlightUpdateInput = Partial<Omit<FlightInput, 'tripId'>> & {
+  paidBy?: string | null
+}
+
 async function updateFlightImpl(
   flightId: string,
   tripId: string,
-  input: {
-    cost: number | null
-    isShared: boolean
-    splitCount: number
-    paidBy?: string | null
-    /** Ronda S (migración 039) — mismo contrato que updatePlaceExpense:
-     *  undefined = no tocar filas existentes; null/[] = borrarlas (vuelve al
-     *  reparto dinámico de siempre); array = subconjunto concreto. */
-    splitMemberIds?: string[] | null
-    /** Ronda S2 (migración 040) — modo de reparto explícito; si viene, MANDA
-     *  sobre isShared recibido. */
-    splitMode?: SplitMode | null
-    /** Ronda S4 (migración 042) — ver FlightInput.original. */
-    original?: AmountOriginal | null
-  },
+  input: FlightUpdateInput,
 ): Promise<void> {
   const supabase = await createClient()
   const isShared = input.splitMode !== undefined ? input.splitMode !== 'personal' : input.isShared
+  // transport_type va en el mismo update: la 019 existe desde hace meses.
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const { error } = await (supabase as any)
     .from('flights')
     .update({
-      cost: input.cost, is_shared: isShared, split_count: input.splitCount,
-      ...(input.paidBy !== undefined && { paid_by: input.paidBy }),
-      ...(input.splitMode !== undefined && { split_mode: input.splitMode }),
+      ...(input.transportType     !== undefined && { transport_type: input.transportType ?? 'flight' }),
+      ...(input.airline           !== undefined && { airline: input.airline }),
+      ...(input.flightNumber      !== undefined && { flight_number: input.flightNumber }),
+      ...(input.departureAirport  !== undefined && { departure_airport: input.departureAirport }),
+      ...(input.departureCity     !== undefined && { departure_city: input.departureCity }),
+      ...(input.departureDate     !== undefined && { departure_date: input.departureDate }),
+      ...(input.departureTime     !== undefined && { departure_time: input.departureTime }),
+      ...(input.arrivalAirport    !== undefined && { arrival_airport: input.arrivalAirport }),
+      ...(input.arrivalCity       !== undefined && { arrival_city: input.arrivalCity }),
+      ...(input.arrivalDate       !== undefined && { arrival_date: input.arrivalDate }),
+      ...(input.arrivalTime       !== undefined && { arrival_time: input.arrivalTime }),
+      ...(input.confirmationNo    !== undefined && { confirmation_no: input.confirmationNo }),
+      ...(input.cost              !== undefined && { cost: input.cost }),
+      ...(input.notes             !== undefined && { notes: input.notes }),
+      ...(isShared                !== undefined && { is_shared: isShared }),
+      ...(input.splitCount        !== undefined && { split_count: input.splitCount }),
+      ...(input.paidBy            !== undefined && { paid_by: input.paidBy }),
+      ...(input.splitMode         !== undefined && { split_mode: input.splitMode }),
     })
     .eq('id', flightId)
     .eq('trip_id', tripId)
@@ -166,7 +173,7 @@ async function updateFlightImpl(
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const sb = supabase as any
       await sb.from('expense_split_members').delete().eq('parent_type', 'flight').eq('parent_id', flightId)
-      if (isShared && input.splitMemberIds && input.splitMemberIds.length > 0) {
+      if (isShared !== false && input.splitMemberIds && input.splitMemberIds.length > 0) {
         await sb.from('expense_split_members').insert(
           input.splitMemberIds.map(userId => ({ parent_type: 'flight', parent_id: flightId, trip_id: tripId, user_id: userId })),
         )

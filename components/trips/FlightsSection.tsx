@@ -1,8 +1,8 @@
 'use client'
-import React, { useState, useEffect, useRef, useCallback } from 'react'
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import { createPortal } from 'react-dom'
 import { AnimatePresence, motion } from 'framer-motion'
-import { Plane, Plus, X, Trash2, ArrowRight, Loader2, Sparkles, ChevronRight, MapPin } from 'lucide-react'
+import { Plane, Plus, X, Trash2, ArrowRight, Loader2, Sparkles, ChevronRight, MapPin, PencilLine, Check } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/Button'
@@ -19,7 +19,7 @@ import { type AmountOriginal, savedOriginalOf, originalForWrite } from '@/lib/cu
 import { readPreferredCurrency, writePreferredCurrency } from '@/lib/currency/preferred'
 import { AmountInput } from './AmountInput'
 import { normalizeSplitMemberIds } from './SplitMembersPicker'
-import { type BudgetMember, type SplitMode, costLabelFor } from '@/lib/trips/budget'
+import { type BudgetMember, type SplitMode, costLabelFor, splitModeOf } from '@/lib/trips/budget'
 import { type DayWithPlaces } from '@/lib/trips/places'
 import { type PlaceMap } from '@/components/itinerary/ItineraryBoard'
 import { type TravelMode } from '@/lib/trips/routes'
@@ -64,21 +64,76 @@ const fmtDate = (d: string | null) =>
 
 const fmtTime = (t: string | null) => t?.slice(0, 5) ?? null
 
+/** Orden de la lista: por fecha de salida, los que no la tienen al final. */
+function sortFlights(list: Flight[]): Flight[] {
+  return [...list].sort((a, b) => {
+    if (!a.departure_date && !b.departure_date) return 0
+    if (!a.departure_date) return 1
+    if (!b.departure_date) return -1
+    return a.departure_date.localeCompare(b.departure_date)
+  })
+}
+
 export function FlightsSection({ tripId, flights, setFlights, tripPeopleCount, canEdit, ownerId, members, viewerId, itinerary, items, segmentModes, segmentDurations, segmentRoutes, online, onSegmentSaved, attachments, attachmentsAvailable, onAttachmentUploaded, onAttachmentDeleted }: Props) {
   const [sheetOpen, setSheet] = useState(false)
+  // Ronda S5 — editor completo: la MISMA hoja de alta con `initial`. `editing`
+  // se conserva al cerrar (para que la hoja haga su animación de salida) y
+  // `editNonce` fuerza una hoja nueva en cada apertura, con el estado recién
+  // sembrado desde la fila actual.
+  const [editing, setEditing] = useState<Flight | null>(null)
+  const [editOpen, setEditOpen] = useState(false)
+  const [editNonce, setEditNonce] = useState(0)
   const tripCurrency = useCurrency()
 
   const handleCreated = (flight: Flight) => {
-    setFlights(prev => {
-      const next = [...prev, flight]
-      next.sort((a, b) => {
-        if (!a.departure_date && !b.departure_date) return 0
-        if (!a.departure_date) return 1
-        if (!b.departure_date) return -1
-        return a.departure_date.localeCompare(b.departure_date)
-      })
-      return next
-    })
+    setFlights(prev => sortFlights([...prev, flight]))
+  }
+
+  const openEditor = (flight: Flight) => {
+    setEditing(flight)
+    setEditNonce(n => n + 1)
+    setEditOpen(true)
+  }
+
+  // Ronda S5 — guardar el editor completo: optimista en la lista compartida
+  // (D18, reordena por fecha de salida) con revert si la acción devuelve error.
+  const handleEdit = async (flightId: string, input: FlightInput) => {
+    const prev = flights.find(f => f.id === flightId)
+    if (!prev) return
+    const { tripId: _t, original, ...fields } = input
+    void _t
+    const mode = input.splitMode ?? splitModeOf(prev)
+    const next: Flight = {
+      ...prev,
+      transport_type: input.transportType ?? 'flight',
+      airline: input.airline ?? null,
+      flight_number: input.flightNumber ?? null,
+      departure_airport: input.departureAirport ?? null,
+      departure_city: input.departureCity ?? null,
+      departure_date: input.departureDate ?? null,
+      departure_time: input.departureTime ?? null,
+      arrival_airport: input.arrivalAirport ?? null,
+      arrival_city: input.arrivalCity ?? null,
+      arrival_date: input.arrivalDate ?? null,
+      arrival_time: input.arrivalTime ?? null,
+      confirmation_no: input.confirmationNo ?? null,
+      cost: input.cost ?? null,
+      notes: input.notes ?? null,
+      is_shared: mode !== 'personal',
+      split_count: input.splitCount ?? prev.split_count,
+      split_mode: mode,
+      split_member_ids: input.splitMemberIds ?? undefined,
+      ...(original !== undefined && { amount_original: original?.amount ?? null, currency_original: original?.currency ?? null }),
+    }
+    setFlights(list => sortFlights(list.map(f => f.id === flightId ? next : f)))
+    try {
+      const res = await updateFlight(flightId, tripId, { ...fields, original })
+      if (!res.ok) throw new Error(res.error)
+      toast.success('Transporte actualizado')
+    } catch (err) {
+      setFlights(list => sortFlights(list.map(f => f.id === flightId ? prev : f)))
+      toast.error(err instanceof Error ? `No se pudo guardar: ${err.message}` : 'No se pudo guardar el transporte')
+    }
   }
 
   const handleDelete = async (id: string) => {
@@ -136,6 +191,7 @@ export function FlightsSection({ tripId, flights, setFlights, tripPeopleCount, c
             flight={flight}
             tripPeopleCount={tripPeopleCount}
             onDelete={() => handleDelete(flight.id)}
+            onEdit={() => openEditor(flight)}
             onCostChange={(cost, isShared, splitCount, paidBy, splitMemberIds, splitMode, original) => handleCostChange(flight.id, cost, isShared, splitCount, paidBy, splitMemberIds, splitMode, original)}
             canEdit={canEdit}
             ownerId={ownerId}
@@ -170,16 +226,32 @@ export function FlightsSection({ tripId, flights, setFlights, tripPeopleCount, c
           onCreated={handleCreated}
         />
       )}
+
+      {canEdit && editing && (
+        <AddFlightSheet
+          key={`${editing.id}:${editNonce}`}
+          open={editOpen}
+          initial={editing}
+          tripId={tripId}
+          tripPeopleCount={tripPeopleCount}
+          members={members}
+          viewerId={viewerId}
+          onClose={() => setEditOpen(false)}
+          onCreated={handleCreated}
+          onSaveEdit={input => handleEdit(editing.id, input)}
+        />
+      )}
     </div>
   )
 }
 
 // ─── Flight card ──────────────────────────────────────────────────────────────
 
-function FlightCard({ flight, tripPeopleCount, onDelete, onCostChange, canEdit, ownerId, members, viewerId, attachments, attachmentsAvailable, onAttachmentUploaded, onAttachmentDeleted }: {
+function FlightCard({ flight, tripPeopleCount, onDelete, onEdit, onCostChange, canEdit, ownerId, members, viewerId, attachments, attachmentsAvailable, onAttachmentUploaded, onAttachmentDeleted }: {
   flight: Flight
   tripPeopleCount: number
   onDelete: () => void
+  onEdit: () => void
   onCostChange: (cost: number | null, isShared: boolean, splitCount: number, paidBy: string | null, splitMemberIds: string[] | null, splitMode: SplitMode, original: AmountOriginal | null) => Promise<void>
   canEdit: boolean
   ownerId: string
@@ -214,9 +286,15 @@ function FlightCard({ flight, tripPeopleCount, onDelete, onCostChange, canEdit, 
 
           <div className="min-w-0 flex-1">
             {/* Operator + number */}
-            <p className="font-semibold text-ink leading-tight">
-              {[flight.airline, flight.flight_number].filter(Boolean).join(' · ') || cfg.label}
-            </p>
+            {canEdit ? (
+              <button type="button" onClick={onEdit} className="block max-w-full text-left font-semibold text-ink leading-tight">
+                {[flight.airline, flight.flight_number].filter(Boolean).join(' · ') || cfg.label}
+              </button>
+            ) : (
+              <p className="font-semibold text-ink leading-tight">
+                {[flight.airline, flight.flight_number].filter(Boolean).join(' · ') || cfg.label}
+              </p>
+            )}
 
             {/* Route */}
             <div className="flex items-center gap-1.5 mt-1.5 text-sm">
@@ -292,13 +370,23 @@ function FlightCard({ flight, tripPeopleCount, onDelete, onCostChange, canEdit, 
         </div>
 
         {canEdit && (
-          <button
-            onClick={onDelete}
-            className="p-1.5 rounded-lg text-ink-faint hover:text-red-500 opacity-0 group-hover:opacity-100 transition-[opacity,color] duration-150 flex-shrink-0"
-            aria-label="Eliminar vuelo"
-          >
-            <Trash2 size={15} />
-          </button>
+          <div className="flex items-center flex-shrink-0 -mt-1.5 -mr-1.5">
+            <button
+              onClick={onEdit}
+              title="Editar"
+              aria-label="Editar transporte"
+              className="w-11 h-11 flex items-center justify-center rounded-lg text-ink-faint hover:text-ink sm:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100 transition-[opacity,color] duration-150"
+            >
+              <PencilLine size={16} />
+            </button>
+            <button
+              onClick={onDelete}
+              className="p-1.5 rounded-lg text-ink-faint hover:text-red-500 opacity-0 group-hover:opacity-100 transition-[opacity,color] duration-150"
+              aria-label="Eliminar vuelo"
+            >
+              <Trash2 size={15} />
+            </button>
+          </div>
         )}
       </div>
     </div>
@@ -337,7 +425,33 @@ function parsedToForm(p: ParsedFlight): FormState {
   }
 }
 
-function AddFlightSheet({ open, tripId, tripPeopleCount, members, viewerId, onClose, onCreated }: {
+/** Fila guardada → estado del formulario (modo edición). El importe se muestra
+ *  como se tecleó (original en su moneda) si lo hay; si no, el coste guardado. */
+function flightToForm(f: Flight, tripCurrency: string): FormState {
+  const saved = savedOriginalOf(f, tripCurrency)
+  const cost = saved ? saved.amount : f.cost
+  return {
+    transportType:    (f.transport_type as TransportType | null) ?? 'flight',
+    airline:          f.airline ?? '',
+    flightNumber:     f.flight_number ?? '',
+    departureAirport: f.departure_airport ?? '',
+    departureCity:    f.departure_city ?? '',
+    departureDate:    f.departure_date ?? '',
+    departureTime:    f.departure_time?.slice(0, 5) ?? '',
+    arrivalAirport:   f.arrival_airport ?? '',
+    arrivalCity:      f.arrival_city ?? '',
+    arrivalDate:      f.arrival_date ?? '',
+    arrivalTime:      f.arrival_time?.slice(0, 5) ?? '',
+    confirmationNo:   f.confirmation_no ?? '',
+    cost:             cost != null ? String(cost) : '',
+    notes:            f.notes ?? '',
+  }
+}
+
+function AddFlightSheet({ open, initial, onSaveEdit, tripId, tripPeopleCount, members, viewerId, onClose, onCreated }: {
+  /** Ronda S5 — con `initial` la hoja es el editor completo de esa fila. */
+  initial?: Flight
+  onSaveEdit?: (input: FlightInput) => void
   open: boolean
   tripId: string
   tripPeopleCount: number
@@ -346,28 +460,37 @@ function AddFlightSheet({ open, tripId, tripPeopleCount, members, viewerId, onCl
   onClose: () => void
   onCreated: (f: Flight) => void
 }) {
-  const [mode,      setMode]     = useState<'manual' | 'email'>('email')
+  const editing = initial != null
+  const [mode,      setMode]     = useState<'manual' | 'email'>(initial ? 'manual' : 'email')
   const [emailText, setEmail]    = useState('')
   const [parsing,   setParsing]  = useState(false)
   const [parsed,    setParsed]   = useState<ParsedFlight[]>([])
   const [parsedIdx, setParsedIdx]= useState(0)
-  const [form,      setForm]     = useState<FormState>(EMPTY_FORM)
+  const tripCurrency = useCurrency()
+  const [form,      setForm]     = useState<FormState>(() => initial ? flightToForm(initial, tripCurrency) : EMPTY_FORM)
   // Ronda S2 — transporte (todos los tipos, incl. ferry) nace en 'per_person':
   // un billete es un precio POR CABEZA, no un total a repartir (bug real que
   // motivó esta ronda — vuelos guardados como gasto personal del dueño).
-  const [splitMode, setSplitMode] = useState<SplitMode>('per_person')
-  const [splitCount, setSplitCount] = useState(2)
-  const [splitMemberIds, setSplitMemberIds] = useState<string[] | null>(null)
+  const [splitMode, setSplitMode] = useState<SplitMode>(() => initial ? splitModeOf(initial) : 'per_person')
+  const [splitCount, setSplitCount] = useState(() => initial ? Math.max(2, initial.split_count) : 2)
+  const [splitMemberIds, setSplitMemberIds] = useState<string[] | null>(() => initial?.split_member_ids ?? null)
   const [saving,    setSaving]   = useState(false)
   const [mounted,   setMounted]  = useState(false)
   // Ronda S4 — moneda del importe (recordada por viaje; la del email si la trae)
   // y conversión a la del viaje, compartida con el resto de editores de coste.
-  const tripCurrency = useCurrency()
-  const [costCurrency, setCostCurrency] = useState(tripCurrency)
-  const conv = useAmountConversion(form.cost, costCurrency, tripCurrency, { enabled: open })
+  const savedOriginal = initial ? savedOriginalOf(initial, tripCurrency) : null
+  const [costCurrency, setCostCurrency] = useState(savedOriginal?.currency ?? tripCurrency)
+  // Al editar sin tocar importe ni moneda se conserva el coste guardado (sin
+  // reconvertir al cambio de hoy).
+  const savedAmount = useMemo(
+    () => (initial && savedOriginal && initial.cost != null ? { cost: initial.cost, original: savedOriginal } : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [initial?.cost, savedOriginal?.amount, savedOriginal?.currency],
+  )
+  const conv = useAmountConversion(form.cost, costCurrency, tripCurrency, { enabled: open, saved: savedAmount })
 
   useEffect(() => { setMounted(true) }, [])
-  useEffect(() => { if (open) setCostCurrency(readPreferredCurrency(tripId, tripCurrency)) }, [open, tripId, tripCurrency])
+  useEffect(() => { if (open && !editing) setCostCurrency(readPreferredCurrency(tripId, tripCurrency)) }, [open, editing, tripId, tripCurrency])
 
   const applyParsedCurrency = (p: ParsedFlight) => {
     const c = p.currency?.toUpperCase()
@@ -425,12 +548,20 @@ function AddFlightSheet({ open, tripId, tripPeopleCount, members, viewerId, onCl
         arrivalTime:      form.arrivalTime             || null,
         confirmationNo:   form.confirmationNo.trim()   || null,
         cost:             conv.cost,
-        original:         conv.original,
+        original:         editing ? originalForWrite(conv.original, savedOriginal != null) : conv.original,
         notes:            form.notes.trim()            || null,
         isShared:         splitMode !== 'personal',
-        splitCount,
+        splitCount: splitMode === 'personal' ? 1 : splitCount,
         splitMemberIds: splitMode !== 'personal' ? normalizeSplitMemberIds(splitMemberIds, members ?? []) : null,
         splitMode,
+      }
+      // Ronda S5 — editar: el padre actualiza la lista al instante y hace el
+      // update (con revert si falla); la hoja se cierra sin esperar.
+      if (editing && onSaveEdit) {
+        onSaveEdit(input)
+        if (conv.cost != null) writePreferredCurrency(tripId, costCurrency)
+        onClose()
+        return
       }
       const res = await createFlight(input)
       if (!res.ok) throw new Error(res.error)
@@ -467,7 +598,7 @@ function AddFlightSheet({ open, tripId, tripPeopleCount, members, viewerId, onCl
           <motion.div
             initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
             className="fixed inset-0 bg-black/40 z-40"
-            onClick={() => { resetAll(); onClose() }}
+            onClick={() => { if (!editing) resetAll(); onClose() }}
           />
           <motion.div
             initial={{ y: '100%' }} animate={{ y: 0 }} exit={{ y: '100%' }}
@@ -479,20 +610,20 @@ function AddFlightSheet({ open, tripId, tripPeopleCount, members, viewerId, onCl
               <div className="w-10 h-1 bg-ink/10 rounded-full mx-auto mb-4" />
               <div className="flex items-center justify-between">
                 <div>
-                  <p className="font-semibold text-ink">Añadir transporte</p>
+                  <p className="font-semibold text-ink">{editing ? 'Editar transporte' : 'Añadir transporte'}</p>
                   {multipleSegments && mode === 'manual' && (
                     <p className="text-xs text-ink-faint mt-0.5">
                       Segmento {parsedIdx + 1} de {parsed.length}
                     </p>
                   )}
                 </div>
-                <button onClick={() => { resetAll(); onClose() }} className="p-1.5 rounded-full hover:bg-surface-subtle text-ink-faint">
+                <button onClick={() => { if (!editing) resetAll(); onClose() }} className="p-1.5 rounded-full hover:bg-surface-subtle text-ink-faint">
                   <X size={18} />
                 </button>
               </div>
 
               {/* Mode toggle (only before parsing) */}
-              {parsed.length === 0 && (
+              {parsed.length === 0 && !editing && (
                 <div className="flex gap-2 mt-3">
                   {([['email', 'Pegar email', true], ['manual', 'Manual', false]] as const).map(([m, label, hasIcon]) => (
                     <button
@@ -662,10 +793,10 @@ function AddFlightSheet({ open, tripId, tripPeopleCount, members, viewerId, onCl
                   fullWidth
                   loading={saving}
                   disabled={conv.pending}
-                  leadingIcon={multipleSegments && parsedIdx < parsed.length - 1 ? <ChevronRight size={16} /> : <Plus size={16} />}
+                  leadingIcon={editing ? <Check size={16} /> : multipleSegments && parsedIdx < parsed.length - 1 ? <ChevronRight size={16} /> : <Plus size={16} />}
                   onClick={handleSave}
                 >
-                  {multipleSegments && parsedIdx < parsed.length - 1 ? `Guardar y ver ${typeLabel.toLowerCase()} ${parsedIdx + 2}` : `Guardar ${typeLabel.toLowerCase()}`}
+                  {editing ? 'Guardar cambios' : multipleSegments && parsedIdx < parsed.length - 1 ? `Guardar y ver ${typeLabel.toLowerCase()} ${parsedIdx + 2}` : `Guardar ${typeLabel.toLowerCase()}`}
                 </Button>
               </div>
             )}
