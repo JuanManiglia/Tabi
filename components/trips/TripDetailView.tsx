@@ -1353,6 +1353,8 @@ function ItineraryTab({ trip, itinerary, items, setItems, onExpenseChange, owner
               closedPlaceIds={closedPlaceIds}
               permanentlyClosedIds={permanentlyClosedIds}
               onPlacePatched={onPlacePatched}
+              activeDayId={activeDayId}
+              onActiveDayChange={onActiveDayChange}
               canEdit={canEdit}
               social={social}
               onVote={onVote}
@@ -1489,6 +1491,8 @@ function MobileMapSection({ trip, itinerary, items, wishlistPlaces, onWishlistAd
           closedPlaceIds={closedPlaceIds}
           permanentlyClosedIds={permanentlyClosedIds}
           onPlacePatched={onPlacePatched}
+          activeDayId={activeDayId}
+          onActiveDayChange={onActiveDayChange}
           canEdit={canEdit}
           directionsRequest={directionsRequest}
           social={social}

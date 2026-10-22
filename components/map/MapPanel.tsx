@@ -3,7 +3,7 @@ import { type AmountOriginal, savedOriginalOf, originalForWrite } from '@/lib/cu
 import { useState, useRef, useEffect, useCallback, useMemo } from 'react'
 import { Map, useMap, useMapsLibrary, useApiLoadingStatus, type MapMouseEvent } from '@vis.gl/react-google-maps'
 import { motion, AnimatePresence } from 'framer-motion'
-import { Search, X, Plus, ChevronDown, ChevronLeft, ChevronRight, Star, Phone, Globe, MapPin, Heart, Bus, Crosshair, Camera, Clock, Navigation, Check, StickyNote, Wallet, Utensils, Sparkles, AlertTriangle, ZoomIn, Timer, Map as MapIcon } from 'lucide-react'
+import { Search, X, Plus, ChevronDown, ChevronLeft, ChevronRight, Star, Phone, Globe, MapPin, Heart, Bus, Crosshair, Camera, Clock, Navigation, Check, StickyNote, Wallet, Utensils, Sparkles, AlertTriangle, ZoomIn, Timer, Map as MapIcon, Layers } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { type DayWithPlaces, type Place, type PlaceCategory } from '@/lib/trips/places'
@@ -143,6 +143,9 @@ interface Props {
    *  (mismo patrón que onExpenseChange) para que el cronograma recalcule al
    *  instante y ningún re-render lo pise. */
   onPlacePatched?: (placeId: string, patch: Partial<Place>) => void
+  /** Día activo compartido (lista móvil / hoja del mapa) — el modo "Solo este día" filtra a él. */
+  activeDayId?: string | null
+  onActiveDayChange?: (id: string) => void
   /** Ronda I — false para un colaborador 'viewer': sin editores en la ficha
    *  (estrella, duración, gasto, notas) ni "añadir al itinerario"/"lista de
    *  deseos" desde el mapa. La reparación de foto rota (refreshPlacePhoto)
@@ -297,7 +300,7 @@ async function fetchPlaceEnrichment(
   }
 }
 
-function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focusRequest, directionsRequest, segmentModes, onDurationsComputed, onTransitStepsComputed, wishlistPlaces, onWishlistAdd, onPlacePanelOpenChange, onPreviewOpenChange, onActivePlaceChange, onSearchOpenChange, onItinerarySelect, closedPlaceIds, permanentlyClosedIds, onPlacePatched, canEdit = true, social, onVote, ownerId, members = [], viewerId }: Props) {
+function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focusRequest, directionsRequest, segmentModes, onDurationsComputed, onTransitStepsComputed, wishlistPlaces, onWishlistAdd, onPlacePanelOpenChange, onPreviewOpenChange, onActivePlaceChange, onSearchOpenChange, onItinerarySelect, closedPlaceIds, permanentlyClosedIds, onPlacePatched, activeDayId, onActiveDayChange, canEdit = true, social, onVote, ownerId, members = [], viewerId }: Props) {
   const [selected, setSelected]           = useState<SelectedPlace | null>(null)
   // Fuente de verdad para estancia/⭐ de una parada GUARDADA: SIEMPRE los datos
   // vivos de `places` (mismo `items` que alimenta el resto del itinerario) en
@@ -546,6 +549,22 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
     if (focusedDayIndex >= 0) return focusedDayIndex
     return days.findIndex(d => d.id === selectedDayId)
   }, [focusedDayIndex, days, selectedDayId])
+  // "Solo este día" (bloque G): solo se pintan pines y ruta del día activo y el
+  // mapa encuadra sus paradas. Estado local de MapPanel (nadie más lo necesita),
+  // persistido por viaje. Wishlist y photo spots no se filtran.
+  const onlyDayKey = `tabi:mapOnlyDay:${tripId}`
+  const [onlyActiveDay, setOnlyActiveDay] = useState(false)
+  useEffect(() => {
+    try { setOnlyActiveDay(window.localStorage.getItem(onlyDayKey) === '1') } catch { /* sin storage */ }
+  }, [onlyDayKey])
+  const toggleOnlyActiveDay = useCallback(() => {
+    setOnlyActiveDay(v => {
+      const next = !v
+      try { window.localStorage.setItem(onlyDayKey, next ? '1' : '0') } catch { /* sin storage */ }
+      return next
+    })
+  }, [onlyDayKey])
+  const effectiveActiveDayId = (activeDayId && days.some(d => d.id === activeDayId)) ? activeDayId : (days[0]?.id ?? '')
   const isDark = useIsDark()
 
   const directionsDest = useMemo(() => places.find(p => p.id === directionsDestId) ?? null, [places, directionsDestId])
@@ -768,6 +787,27 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
       map.fitBounds(bounds, 60)
     }
   }, [map, places])
+
+  // Modo "Solo este día": al activarlo o al cambiar de día activo, encuadra las
+  // paradas con coordenadas de ese día (1 → panTo + zoom 15; ninguna → no mueve).
+  // Depende de los ids, no de `days` (cambia en cada edición), para no
+  // re-encuadrar al editar.
+  const activeDayPlacesRef = useRef<Place[]>([])
+  activeDayPlacesRef.current = days.find(d => d.id === effectiveActiveDayId)?.places ?? []
+  useEffect(() => {
+    if (!map || !onlyActiveDay) return
+    const withCoords = activeDayPlacesRef.current.filter(p => p.lat != null && p.lng != null)
+    if (withCoords.length === 0) return
+    if (withCoords.length === 1) {
+      map.panTo({ lat: withCoords[0].lat!, lng: withCoords[0].lng! })
+      map.setZoom(15)
+      return
+    }
+    const bounds = new google.maps.LatLngBounds()
+    withCoords.forEach(p => bounds.extend({ lat: p.lat!, lng: p.lng! }))
+    const bottom = isMobileViewport() ? 60 + Math.round(window.innerHeight * MEDIO_RATIO) : 60
+    map.fitBounds(bounds, { top: 60, right: 60, bottom, left: 60 })
+  }, [map, onlyActiveDay, effectiveActiveDayId])
 
   // Pan to place clicked in itinerary — focusRequest always has a new key, so same place re-triggers
   useEffect(() => {
@@ -1197,12 +1237,44 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
       {/* Pill "‹ Resultados (N)": la lista de la búsqueda sigue viva al abrir
           un resultado; este botón reabre el overlay (móvil). En escritorio el
           dropdown recuerda los resultados al volver a enfocar el input. */}
+      {/* "Solo este día" (bloque G): pill coral claro cuando está activo. En
+          escritorio, con el modo encendido, un selector elige el día. */}
+      {days.length > 1 && !searchOpen && (
+        <div
+          className="absolute left-3 z-20 flex items-center gap-2"
+          style={{ top: 'calc(var(--tabi-safe-top, 0px) + 4.25rem)' }}
+        >
+          <button
+            type="button"
+            onClick={toggleOnlyActiveDay}
+            aria-pressed={onlyActiveDay}
+            className={cn(
+              'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border shadow-card text-[12px] font-semibold transition-colors',
+              onlyActiveDay ? 'bg-brand-50 border-brand-400/40 text-brand-500' : 'bg-surface border-ink/10 text-ink-muted hover:text-ink',
+            )}
+          >
+            <Layers size={13} />
+            Solo este día
+          </button>
+          {onlyActiveDay && onActiveDayChange && (
+            <select
+              value={effectiveActiveDayId}
+              onChange={e => onActiveDayChange(e.target.value)}
+              aria-label="Día mostrado"
+              className="hidden md:block appearance-none px-3 py-1.5 rounded-full bg-surface border border-ink/10 shadow-card text-[12px] font-semibold text-ink focus:outline-none"
+            >
+              {days.map(d => <option key={d.id} value={d.id}>Día {d.day_number}</option>)}
+            </select>
+          )}
+        </div>
+      )}
+
       {selected && !selected.savedPlaceId && selected.googlePlaceId === searchPickedId && searchResultCount > 0 && !searchOpen && (
         <button
           type="button"
           onClick={() => setSearchOpen(true)}
           className="md:hidden absolute left-3 z-20 inline-flex items-center gap-1 pl-2 pr-3 py-1.5 rounded-full bg-surface border border-ink/10 shadow-card text-[12px] font-semibold text-ink"
-          style={{ top: 'calc(var(--tabi-safe-top, 0px) + 4.25rem)' }}
+          style={{ top: 'calc(var(--tabi-safe-top, 0px) + 7.5rem)' }}
         >
           <ChevronLeft size={14} />
           Resultados ({searchResultCount})
@@ -1255,11 +1327,11 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
         style={{ width: '100%', height: '100%' }}
         onClick={handleMapClick}
       >
-        {days.map((day, i) => (
+        {days.map((day, i) => (onlyActiveDay && day.id !== effectiveActiveDayId) ? null : (
           <DayRouteLayer
             key={day.id}
             dayIndex={i}
-            active={i < activeRouteDays || i === focusedDayIndex}
+            active={i < activeRouteDays || i === focusedDayIndex || onlyActiveDay}
             emphasized={emphasizedDayIndex < 0 || i === emphasizedDayIndex}
             places={day.places}
             segmentModes={segmentModes}
