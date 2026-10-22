@@ -46,6 +46,8 @@ function usePlaceSearch(onSelect: (place: SelectedPlace) => void, enabled = true
       photoUrl: null, photoUrls: [], rating: null, ratingCount: null,
       description: null, phone: null, website: null, googleMapsUrl: null,
     })
+    // La lista sigue viva (Ronda S6): se puede elegir otro resultado después.
+    setSelectingId(null)
     return true
   }, [selectingId, resolve, onSelect])
 
@@ -91,6 +93,8 @@ interface OverlayProps {
   open: boolean
   onClose: () => void
   onSelect: (place: SelectedPlace) => void
+  /** Nº de resultados vivos (para el pill "‹ Resultados (N)" de la ficha). setState estable. */
+  onResultsChange?: (count: number) => void
 }
 
 /**
@@ -98,11 +102,14 @@ interface OverlayProps {
  * todo, así el mapa fullscreen no se repinta mientras el teclado nativo
  * anima (esto es lo que evita el congelado, ver W1).
  */
-export function SearchOverlay({ open, onClose, onSelect }: OverlayProps) {
+export function SearchOverlay({ open, onClose, onSelect, onResultsChange }: OverlayProps) {
   const { value, suggestions, loading, selectingId, onChange, selectSuggestion, reset } = usePlaceSearch(onSelect)
   const inputRef = useRef<HTMLInputElement>(null)
 
-  useEffect(() => { if (open) reset() }, [open, reset])
+  // Ronda S6: la consulta y los resultados SOBREVIVEN a abrir un resultado y
+  // volver (el overlay queda montado, solo cambia `open`). Solo el "x" del input
+  // los limpia. Tras elegir un lugar el hook ya abrió un sessionToken nuevo.
+  useEffect(() => { onResultsChange?.(suggestions.length) }, [suggestions.length, onResultsChange])
 
   // Foco diferido (mitigación congelado en móvil): con la APK aún compilada
   // con Keyboard.resize:'native' (hasta recompilar con W5), enfocar el input
@@ -164,7 +171,7 @@ export function SearchOverlay({ open, onClose, onSelect }: OverlayProps) {
           />
           {value && (
             <button
-              onClick={() => onChange('')}
+              onClick={reset}
               aria-label="Borrar búsqueda"
               className="absolute right-3 top-1/2 -translate-y-1/2 text-ink-faint hover:text-ink"
             >
@@ -197,6 +204,7 @@ export function SearchOverlay({ open, onClose, onSelect }: OverlayProps) {
 
 interface DesktopSearchBarProps {
   onSelect: (place: SelectedPlace) => void
+  onResultsChange?: (count: number) => void
   className?: string
 }
 
@@ -206,7 +214,7 @@ interface DesktopSearchBarProps {
  * caen en un dropdown propio anclado debajo. Se cierra con Escape o clic
  * fuera; flechas ↑/↓ + Enter navegan la lista.
  */
-export function DesktopSearchBar({ onSelect, className }: DesktopSearchBarProps) {
+export function DesktopSearchBar({ onSelect, onResultsChange, className }: DesktopSearchBarProps) {
   const { value, suggestions, loading, selectingId, onChange, selectSuggestion, reset } = usePlaceSearch(onSelect)
   const [focused, setFocused] = useState(false)
   const [activeIdx, setActiveIdx] = useState(-1)
@@ -214,6 +222,7 @@ export function DesktopSearchBar({ onSelect, className }: DesktopSearchBarProps)
   const inputRef = useRef<HTMLInputElement>(null)
 
   const showDropdown = focused && value.trim().length > 0
+  useEffect(() => { onResultsChange?.(suggestions.length) }, [suggestions.length, onResultsChange])
 
   useEffect(() => {
     if (!showDropdown) return
@@ -226,7 +235,8 @@ export function DesktopSearchBar({ onSelect, className }: DesktopSearchBarProps)
 
   const handlePick = async (s: Suggestion) => {
     const ok = await selectSuggestion(s)
-    if (ok) { setFocused(false); reset(); inputRef.current?.blur() }
+    // Sin reset: el dropdown recuerda la consulta y los resultados al volver a enfocar.
+    if (ok) { setFocused(false); inputRef.current?.blur() }
   }
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -253,7 +263,7 @@ export function DesktopSearchBar({ onSelect, className }: DesktopSearchBarProps)
         />
         {value && (
           <button
-            onClick={() => { onChange(''); inputRef.current?.focus() }}
+            onClick={() => { reset(); inputRef.current?.focus() }}
             aria-label="Borrar búsqueda"
             className="absolute right-3 top-1/2 -translate-y-1/2 text-ink-faint hover:text-ink"
           >

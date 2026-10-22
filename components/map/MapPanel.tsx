@@ -35,6 +35,7 @@ import { PhotoSpotCard } from './PhotoSpotCard'
 import { AddPhotoSpotModal } from './AddPhotoSpotModal'
 import { NearbyFoodSheet } from './NearbyFoodSheet'
 import { SearchOverlay, DesktopSearchBar } from './SearchOverlay'
+import { nearestInsertion, sortOrderAfter } from '@/lib/trips/insertion'
 import { MEDIO_RATIO } from './MobileMapDaySheet'
 import { type PhotoSpot } from '@/app/actions/photoSpots'
 
@@ -490,6 +491,21 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
   }
   const [selectedDayId, setSelectedDayId] = useState<string>(days[0]?.id ?? '')
   const [searchOpen, setSearchOpen]       = useState(false)
+  // Resultados de la búsqueda que siguen vivos al abrir uno (Ronda S6): nº de
+  // sugerencias del overlay y el lugar que se abrió desde ellas (para el pill
+  // "‹ Resultados (N)" de la ficha). setState = identidad estable (D17).
+  const [searchResultCount, setSearchResultCount] = useState(0)
+  const [searchPickedId, setSearchPickedId]       = useState<string | null>(null)
+  const handleSearchSelect = useCallback((place: SelectedPlace) => {
+    setSearchPickedId(place.googlePlaceId)
+    setSelected(place)
+  }, [])
+  // Dónde cae el lugar al añadirlo desde el mapa: 'near' = tras la parada más
+  // cercana (por defecto), 'end' = al final, 'pick' = hueco elegido a mano
+  // (pickAfterIndex: -1 = al principio, i = tras days[día].places[i]).
+  const [insertMode, setInsertMode]           = useState<'near' | 'end' | 'pick'>('near')
+  const [pickAfterIndex, setPickAfterIndex]   = useState(-1)
+  const [pickListOpen, setPickListOpen]       = useState(false)
   const [adding, setAdding]               = useState(false)
   const [loadingPoi, setLoadingPoi]       = useState(false)
   const [wishedIds, setWishedIds] = useState<Set<string>>(() => {
@@ -1017,11 +1033,27 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
     }
   }
 
+  // Parada más cercana del día elegido para el lugar seleccionado (solo si hay
+  // al menos una parada: en un día vacío no hay opciones de posición).
+  const dayPlacesForInsert = useMemo(() => days.find(d => d.id === selectedDayId)?.places ?? [], [days, selectedDayId])
+  const nearInsertion = useMemo(
+    () => (selected && dayPlacesForInsert.length > 0
+      ? nearestInsertion(dayPlacesForInsert, { lat: selected.lat, lng: selected.lng })
+      : null),
+    [selected, dayPlacesForInsert],
+  )
+  // Al cambiar de lugar o de día se vuelve al valor por defecto.
+  useEffect(() => { setInsertMode('near'); setPickListOpen(false) }, [selected?.googlePlaceId, selectedDayId])
+
   const handleAdd = async () => {
     if (!selected || !selectedDayId) return
     setAdding(true)
     const day     = days.find(d => d.id === selectedDayId)
     const maxSort = day ? Math.max(0, ...day.places.map(p => p.sort_order)) : 0
+    // sort_order según la posición elegida (FLOAT8: media entre vecinos).
+    const newSort = insertMode === 'near' && nearInsertion ? nearInsertion.sortOrder
+      : insertMode === 'pick' && day && day.places.length > 0 ? sortOrderAfter(day.places, Math.min(pickAfterIndex, day.places.length - 1))
+      : maxSort + 1
     try {
       const { id } = await createPlace({
         tripId,
@@ -1034,6 +1066,7 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
         googlePlaceId: selected.googlePlaceId,
         photoUrl:     selected.photoUrl ?? undefined,
         maxSortOrder: maxSort,
+        sortOrder:    newSort,
       })
       // XP/insignias/plantilla fuera del camino crítico (sin esperar).
       afterPlaceCreated(tripId).catch(() => {})
@@ -1052,7 +1085,7 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
         duration_min: null, duration_source: null, cost: null,
         is_shared: false, split_count: 1, paid_by: null, segment_note: null,
         starred: false, next_mode: null,
-        sort_order: maxSort + 1,
+        sort_order: newSort,
       })
       toast.success(`"${selected.name}" añadido al día ${days.findIndex(d => d.id === selectedDayId) + 1}`)
       setSelected(null)
@@ -1136,14 +1169,30 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
           <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-ink-faint pointer-events-none" />
           Buscar restaurante, atracción, hotel…
         </button>
-        <DesktopSearchBar onSelect={setSelected} className="hidden md:block" />
+        <DesktopSearchBar onSelect={handleSearchSelect} onResultsChange={setSearchResultCount} className="hidden md:block" />
       </div>
 
       <SearchOverlay
         open={searchOpen}
         onClose={() => setSearchOpen(false)}
-        onSelect={setSelected}
+        onSelect={handleSearchSelect}
+        onResultsChange={setSearchResultCount}
       />
+
+      {/* Pill "‹ Resultados (N)": la lista de la búsqueda sigue viva al abrir
+          un resultado; este botón reabre el overlay (móvil). En escritorio el
+          dropdown recuerda los resultados al volver a enfocar el input. */}
+      {selected && !selected.savedPlaceId && selected.googlePlaceId === searchPickedId && searchResultCount > 0 && !searchOpen && (
+        <button
+          type="button"
+          onClick={() => setSearchOpen(true)}
+          className="md:hidden absolute left-3 z-20 inline-flex items-center gap-1 pl-2 pr-3 py-1.5 rounded-full bg-surface border border-ink/10 shadow-card text-[12px] font-semibold text-ink"
+          style={{ top: 'calc(var(--tabi-safe-top, 0px) + 4.25rem)' }}
+        >
+          <ChevronLeft size={14} />
+          Resultados ({searchResultCount})
+        </button>
+      )}
 
       {/* Mitigación congelado (móvil, APK con Keyboard.resize:'native' hasta
           recompilar): con el overlay de búsqueda abierto, TODO este chrome
@@ -1936,6 +1985,54 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
                       </select>
                       <ChevronDown size={14} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-ink-faint pointer-events-none" />
                     </div>
+
+                    {/* Posición dentro del día (Ronda S6): por defecto tras la
+                        parada más cercana, que es donde acorta la ruta. */}
+                    {dayPlacesForInsert.length > 0 && (
+                      <div className="flex flex-col gap-1.5">
+                        <div className="flex flex-wrap gap-1.5">
+                          {([
+                            ['near', nearInsertion?.anchorTitle ? `Tras ${nearInsertion.anchorTitle}` : 'Al principio'],
+                            ['end', 'Al final'],
+                            ['pick', insertMode === 'pick'
+                              ? (pickAfterIndex < 0 ? 'Al principio' : `Tras ${dayPlacesForInsert[Math.min(pickAfterIndex, dayPlacesForInsert.length - 1)].title}`)
+                              : 'Elegir posición…'],
+                          ] as const).map(([mode, label]) => (
+                            <button
+                              key={mode}
+                              type="button"
+                              onClick={() => { setInsertMode(mode); setPickListOpen(mode === 'pick' ? v => !v : false) }}
+                              className={cn(
+                                'max-w-full truncate px-2.5 py-1.5 rounded-lg text-[12px] font-medium transition-colors',
+                                insertMode === mode ? 'bg-brand-400 text-white' : 'bg-surface-subtle text-ink-muted hover:text-ink',
+                              )}
+                            >
+                              {label}
+                            </button>
+                          ))}
+                        </div>
+                        {pickListOpen && (
+                          <ul className="max-h-40 overflow-y-auto rounded-xl border border-ink/[0.08] bg-surface divide-y divide-ink/[0.05]">
+                            {Array.from({ length: dayPlacesForInsert.length + 1 }, (_, k) => k - 1).map(idx => (
+                              <li key={idx}>
+                                <button
+                                  type="button"
+                                  onClick={() => { setPickAfterIndex(idx); setInsertMode('pick'); setPickListOpen(false) }}
+                                  className={cn(
+                                    'w-full text-left px-3 py-2 text-[12.5px] truncate transition-colors hover:bg-surface-subtle',
+                                    pickAfterIndex === idx ? 'text-brand-500 font-semibold' : 'text-ink-muted',
+                                  )}
+                                >
+                                  {idx < 0 ? 'Al principio'
+                                    : idx === dayPlacesForInsert.length - 1 ? `Al final, tras ${dayPlacesForInsert[idx].title}`
+                                    : `Después de ${dayPlacesForInsert[idx].title}`}
+                                </button>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </div>
+                    )}
                     <button
                       onClick={handleAdd}
                       disabled={adding}
