@@ -1114,7 +1114,7 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
     : null
 
   return (
-    <div className="relative flex flex-col h-full overflow-hidden border-l border-ink/[0.08] md:rounded-none rounded-2xl">
+    <div className="relative flex flex-col w-full h-full overflow-hidden border-l border-ink/[0.08] md:rounded-none rounded-2xl">
       {/* Search bar — sits below the device status bar (safe-area), narrows on
             desktop when the side panel is open. Móvil: botón con pinta de
             input que abre el overlay a pantalla completa (evita el congelado
