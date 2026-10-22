@@ -25,6 +25,7 @@ import { type SegmentRoute } from '@/lib/offline/segmentRoutes'
 import { type TripAttachment } from '@/app/actions/attachments'
 import { reorderPlaces, type AdjustedDuration } from '@/app/actions/places'
 import { repositionMoves } from '@/lib/trips/ordering'
+import { type MoveData } from './MoveEditor'
 import { DayColumn } from './DayColumn'
 import { DaySuggestions } from './DaySuggestions'
 import { PlaceItem } from './PlaceItem'
@@ -154,6 +155,27 @@ export function ItineraryBoard({ days, tripId, tripTitle, destination, items, se
     setItems(prev => applyDurationChange(prev, placeId, minutes, source))
   }, [setItems])
   const [activePlace, setActivePlace] = useState<Place | null>(null)
+  // Items/días vigentes por ref: handleMovePlace y getMoveData son ESTABLES (las
+  // tarjetas van en React.memo) y leen siempre el estado actual desde aquí.
+  const itemsRef = useRef(items)
+  itemsRef.current = items
+  const daysRef = useRef(days)
+  daysRef.current = days
+  const getMoveData = useCallback((): MoveData => ({ days: daysRef.current, items: itemsRef.current }), [])
+  // Edición puntual de una parada (hora fija) — patchea items síncronamente (D18).
+  const handlePlacePatched = useCallback((placeId: string, patch: Partial<Place>) => {
+    setItems(prev => {
+      for (const dayId of Object.keys(prev)) {
+        const idx = prev[dayId].findIndex(p => p.id === placeId)
+        if (idx !== -1) {
+          const arr = [...prev[dayId]]
+          arr[idx] = { ...arr[idx], ...patch }
+          return { ...prev, [dayId]: arr }
+        }
+      }
+      return prev
+    })
+  }, [setItems])
   // Dónde estaba la parada al empezar el arrastre (día + vecino anterior) para
   // saber si realmente se movió y qué días invalidar.
   const dragOriginRef = useRef<{ dayId: string; prevId: string | null } | null>(null)
@@ -255,6 +277,35 @@ export function ItineraryBoard({ days, tripId, tripTitle, destination, items, se
     }
   }, [items, tripId, setItems, onManualReorder])
 
+  // "Mover a…": UNA fila con sort_order fraccional entre los vecinos del hueco
+  // elegido (y trip_day_id si cambia de día), optimista con revert si falla.
+  const handleMovePlace = useCallback(async (placeId: string, targetDayId: string, afterPlaceId: string | null) => {
+    const cur = itemsRef.current
+    const fromDay = findContainer(cur, placeId)
+    const moved = fromDay ? cur[fromDay].find(p => p.id === placeId) : undefined
+    if (!fromDay || !moved) return
+    const target = (cur[targetDayId] ?? []).filter(p => p.id !== placeId)
+    const idx = afterPlaceId == null ? -1 : target.findIndex(p => p.id === afterPlaceId)
+    if (afterPlaceId != null && idx === -1) return
+    const finalTarget = [...target.slice(0, idx + 1), { ...moved, trip_day_id: targetDayId }, ...target.slice(idx + 1)]
+    const { moves, patched } = repositionMoves(targetDayId, finalTarget, placeId)
+    if (moves.length === 0) return
+    const next: PlaceMap = {
+      ...cur,
+      [targetDayId]: finalTarget.map(p => p.id in patched ? { ...p, sort_order: patched[p.id] } : p),
+    }
+    if (fromDay !== targetDayId) next[fromDay] = cur[fromDay].filter(p => p.id !== placeId)
+    setItems(next)
+    onManualReorder(fromDay === targetDayId ? [fromDay] : [fromDay, targetDayId])
+    try {
+      await reorderPlaces({ tripId, moves })
+      toast('Movida')
+    } catch {
+      setItems(prev => ({ ...prev, [fromDay]: cur[fromDay], [targetDayId]: cur[targetDayId] ?? [] }))
+      toast.error('No se pudo mover la parada')
+    }
+  }, [tripId, setItems, onManualReorder])
+
   const handlePlaceAdded = useCallback((dayId: string, place: Place) => {
     // Sort by sort_order so a place added via "+ agregar aquí" between two
     // existing places lands at its real position immediately instead of being
@@ -309,6 +360,10 @@ export function ItineraryBoard({ days, tripId, tripTitle, destination, items, se
             viewerId={viewerId}
             onDurationsAdjusted={handleDurationsAdjusted}
             onDurationChange={handleDurationChange}
+            onPlacePatched={handlePlacePatched}
+            getMoveData={getMoveData}
+            onMovePlace={handleMovePlace}
+            isDragging={activePlace != null}
             accommodations={accommodations}
             wishlistPlaces={wishlistPlaces}
             flights={flights}

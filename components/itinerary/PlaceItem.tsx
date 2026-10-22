@@ -1,18 +1,20 @@
 'use client'
-import { useState, useRef, useEffect } from 'react'
+import { memo, useState, useRef, useEffect } from 'react'
 import { useSortable } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
-import { AlertTriangle, GripVertical, Trash2, Clock, Check, Star, Timer, MapPin } from 'lucide-react'
+import { AlertTriangle, ArrowUpDown, GripVertical, Trash2, Clock, Check, Star, Timer, MapPin } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { type Place } from '@/lib/trips/places'
 import { effectiveDwellMin } from '@/lib/trips/schedule'
-import { deletePlace, updatePlaceNotes, updatePlaceExpense, togglePlaceStarred, updatePlaceDuration } from '@/app/actions/places'
+import { deletePlace, updatePlaceNotes, updatePlaceExpense, togglePlaceStarred, updatePlaceDuration, updatePlaceTime } from '@/app/actions/places'
 import { type AmountOriginal, savedOriginalOf, originalForWrite, formatCostWithOriginal } from '@/lib/currency/convert'
 import { CATEGORY_CONFIG } from './categoryConfig'
 import { useCurrency, currencySymbol } from '@/lib/context/CurrencyContext'
 import { ExpenseSheet } from './ExpenseSheet'
 import { DurationEditor } from './DurationEditor'
+import { TimeEditor } from './TimeEditor'
+import { MoveEditor, type MoveData } from './MoveEditor'
 import { tapLight } from '@/lib/haptics'
 import { usePhotoRetry } from '@/hooks/usePhotoRetry'
 import { effectiveSplitCount, splitModeOf, type BudgetMember, type SplitMode } from '@/lib/trips/budget'
@@ -34,8 +36,15 @@ interface PlaceItemProps {
   permanentlyClosed?: boolean
   /** Hora aproximada de llegada "HH:MM" (estimada) si la parada no tiene hora fija. */
   estimatedArrival?: string
-  /** Aviso de cierre: llegas cuando ya cerró ('late') o con poco margen ('tight'). */
-  closingInfo?: { status: 'late' | 'tight'; closeTime: string }
+  /** Aviso de cierre: llegas cuando ya cerró ('late') o con poco margen ('tight').
+   *  Primitivos (no un objeto) para que React.memo compare por valor. */
+  closingStatus?: 'late' | 'tight'
+  closingTime?: string
+  /** Edición manual de la hora fija — patchea `items` en el padre (ItineraryBoard, D18). */
+  onPlacePatched?: (placeId: string, patch: Partial<Place>) => void
+  /** "Mover a…": lectura bajo demanda de días/paradas vigentes y el movimiento en sí (ambos estables en ItineraryBoard). */
+  getMoveData?: () => MoveData
+  onMove?: (placeId: string, targetDayId: string, afterPlaceId: string | null) => void
   /** true cuando la llegada estimada cae después del fin del día (no cabe). */
   overflow?: boolean
   /** true cuando su pin está seleccionado en el mapa (sincronización) */
@@ -63,11 +72,16 @@ const fmtDuration = (min: number) =>
     ? `${Math.floor(min / 60)}h${min % 60 > 0 ? ` ${min % 60}min` : ''}`
     : `${min} min`
 
-export function PlaceItem({
+const NO_MEMBERS: BudgetMember[] = []
+
+/** Parada del itinerario. Envuelta en React.memo (abajo): mientras se arrastra,
+ *  DayColumn se re-renderiza muchas veces y sin memo cada tarjeta repintaba. */
+function PlaceItemImpl({
   place, tripId, overlay, orderNumber, dayColor,
-  onFocus, onDelete, onExpenseChange, onDurationChange, closedWarning, permanentlyClosed, estimatedArrival, closingInfo, overflow, highlighted, liveGpsMin,
-  canEdit = true, ownerId, members = [], viewerId,
+  onFocus, onDelete, onExpenseChange, onDurationChange, closedWarning, permanentlyClosed, estimatedArrival, closingStatus, closingTime, overflow, highlighted, liveGpsMin,
+  canEdit = true, ownerId, members = NO_MEMBERS, viewerId, onPlacePatched, getMoveData, onMove,
 }: PlaceItemProps) {
+  const closingInfo = closingStatus && closingTime ? { status: closingStatus, closeTime: closingTime } : undefined
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: place.id })
 
   const [notesValue,    setNotesValue]   = useState(place.notes ?? '')
@@ -141,6 +155,20 @@ export function PlaceItem({
     }
   }
 
+  // Hora fija (start_time) — misma mecánica que la estancia: patchea `items`
+  // síncronamente (el cronograma la usa como ancla y recalcula al instante) y
+  // revierte con el mensaje real si la action devuelve error (D18/D19).
+  const handleTimeChange = async (time: string | null) => {
+    const prev = place.start_time
+    onPlacePatched?.(place.id, { start_time: time })
+    const res = await updatePlaceTime(place.id, tripId, time)
+    if (!res.ok) {
+      onPlacePatched?.(place.id, { start_time: prev })
+      toast.error(`No se pudo guardar la hora: ${res.error}`)
+    }
+  }
+  const handleMove = (targetDayId: string, afterPlaceId: string | null) => onMove?.(place.id, targetDayId, afterPlaceId)
+
   // Auto-reparar foto rota (photo name de Google caducado) — un intento por
   // sesión, cae al fallback de icono sin dejar el <img> roto en pantalla.
   const { url: photoUrl, onError: onPhotoError } = usePhotoRetry(place.id, tripId, place.photo_url)
@@ -203,6 +231,18 @@ export function PlaceItem({
   const timeLabel = place.start_time
     ? place.start_time.slice(0, 5) + (place.end_time ? ` – ${place.end_time.slice(0, 5)}` : '')
     : null
+  // Chip de hora: editable (abre TimeEditor) para quien puede editar; si no, solo texto.
+  const timeChip = (cls: string) => !timeLabel ? null : (canEdit && !overlay) ? (
+    <TimeEditor
+      value={place.start_time}
+      onChange={handleTimeChange}
+      trigger={({ onClick }) => (
+        <button onClick={onClick} className={cn(cls, 'cursor-pointer hover:bg-brand-500 transition-colors')} title="Cambiar la hora fija">
+          {timeLabel}
+        </button>
+      )}
+    />
+  ) : <span className={cls}>{timeLabel}</span>
   // Estancia efectiva — SIEMPRE resuelve a algo (manual, o si no, el default
   // de categoría) para que la cadena de horas nunca parezca "mágica". Deriva
   // SIEMPRE de las props (place.duration_min/duration_source), sin estado
@@ -254,6 +294,7 @@ export function PlaceItem({
 
         {/* Hero photo on top, or a slim category header when there's no photo */}
         {photoUrl ? (
+          <div className="relative">
           <button
             type="button"
             onClick={() => !overlay && onFocus?.(place)}
@@ -268,22 +309,24 @@ export function PlaceItem({
               onError={onPhotoError}
             />
             <span className="absolute inset-x-0 top-0 h-14 bg-gradient-to-b from-black/35 to-transparent pointer-events-none" />
-            {timeLabel && (
-              <span className="absolute top-2 left-2 inline-flex items-center text-[11px] font-bold text-white bg-brand-400 px-2 py-0.5 rounded-full shadow-sm tabular-nums">
-                {timeLabel}
-              </span>
-            )}
             <span className="absolute inset-x-0 bottom-0 flex items-center justify-center gap-1 py-1 text-[10px] font-semibold text-white bg-ink/45 backdrop-blur-sm opacity-0 group-hover/photo:opacity-100 transition-opacity">
               Ver fotos
             </span>
           </button>
+          {/* El chip va FUERA del botón de la foto (un botón dentro de otro es inválido). */}
+          {timeLabel && (
+            <div className="absolute top-2 left-2 z-10">
+              {timeChip('inline-flex items-center text-[11px] font-bold text-white bg-brand-400 px-2 py-0.5 rounded-full shadow-sm tabular-nums')}
+            </div>
+          )}
+          </div>
         ) : (
           <div className="flex items-center gap-2 px-3.5 h-11" style={{ background: `${dotColor}14` }}>
             <Icon size={15} style={{ color: dotColor }} strokeWidth={2} />
             {timeLabel && (
-              <span className="ml-auto inline-flex items-center text-[11px] font-bold text-white bg-brand-400 px-2 py-0.5 rounded-full tabular-nums">
-                {timeLabel}
-              </span>
+              <div className="ml-auto">
+                {timeChip('inline-flex items-center text-[11px] font-bold text-white bg-brand-400 px-2 py-0.5 rounded-full tabular-nums')}
+              </div>
             )}
           </div>
         )}
@@ -352,6 +395,25 @@ export function PlaceItem({
                     en escritorio se revelan al pasar el ratón. */}
                 {canEdit && (
                   <div className="flex items-center gap-0.5 opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity">
+                    {getMoveData && onMove && place.trip_day_id && (
+                      <MoveEditor
+                        placeId={place.id}
+                        placeTitle={place.title}
+                        currentDayId={place.trip_day_id}
+                        getData={getMoveData}
+                        onMove={handleMove}
+                        trigger={({ onClick }) => (
+                          <button
+                            onClick={onClick}
+                            className="p-2 rounded-lg text-ink-faint hover:text-ink hover:bg-surface-subtle transition-colors"
+                            aria-label="Mover"
+                            title="Mover"
+                          >
+                            <ArrowUpDown size={15} />
+                          </button>
+                        )}
+                      />
+                    )}
                     <button
                       {...attributes} {...listeners}
                       className="p-2 rounded-lg text-ink-faint hover:text-ink hover:bg-surface-subtle cursor-grab active:cursor-grabbing touch-none"
@@ -464,6 +526,23 @@ export function PlaceItem({
                 </button>
               )}
             />
+            {/* Sin hora fija: "+ hora" discreto (con hora, el chip de la cabecera la edita). */}
+            {canEdit && !overlay && !timeLabel && (
+              <TimeEditor
+                value={null}
+                onChange={handleTimeChange}
+                trigger={({ onClick }) => (
+                  <button
+                    onClick={onClick}
+                    className="inline-flex items-center gap-1 text-ink-faint/60 hover:text-brand-400 md:opacity-0 md:group-hover:opacity-100 transition-[color,opacity]"
+                    title="Fijar una hora para esta parada"
+                  >
+                    <Clock size={11} className="flex-shrink-0" />
+                    + hora
+                  </button>
+                )}
+              />
+            )}
           </div>
 
           {/* GPS en vivo (Ronda E) — por qué se movió la hora de ESTA parada. */}
@@ -572,3 +651,5 @@ export function PlaceItem({
     </div>
   )
 }
+
+export const PlaceItem = memo(PlaceItemImpl)

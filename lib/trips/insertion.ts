@@ -19,7 +19,7 @@ export interface Insertion {
 }
 
 /** Valor de sort_order para insertar tras `places[index]` (index -1 = al principio). */
-export function sortOrderAfter(places: InsertionPlace[], index: number): number {
+export function sortOrderAfter(places: Array<{ sort_order: number }>, index: number): number {
   const prev = index >= 0 ? places[index].sort_order : null
   const next = index + 1 < places.length ? places[index + 1].sort_order : null
   return sortOrderBetween(prev, next)

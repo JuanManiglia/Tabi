@@ -1,6 +1,6 @@
 'use client'
 import { type AmountOriginal } from '@/lib/currency/convert'
-import { Fragment, useState, useRef, useEffect, useMemo } from 'react'
+import { Fragment, useState, useRef, useEffect, useMemo, useCallback } from 'react'
 import { useDroppable } from '@dnd-kit/core'
 import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { AlertTriangle, BedDouble, ChevronDown, Clock, Footprints, Map as MapIcon, MapPin, Route, Undo2, ArrowRight, Utensils, Sparkles, FileText } from 'lucide-react'
@@ -19,6 +19,7 @@ import { suggestSkips, countSkipSuggestions } from '@/lib/trips/daySuggestor'
 import { useLiveGps } from '@/hooks/useLiveGps'
 import { useLiveFirstLeg } from '@/hooks/useLiveFirstLeg'
 import { PlaceItem } from './PlaceItem'
+import { type MoveData } from './MoveEditor'
 import { AddPlaceInline } from './AddPlaceInline'
 import { SuggestPlacesButton } from './SuggestPlacesButton'
 import { SegmentConnector } from './SegmentConnector'
@@ -62,6 +63,13 @@ interface Props {
   onDurationsAdjusted?: (updated: AdjustedDuration[]) => void
   /** Edición MANUAL de estancia desde la tarjeta — patchea items en ItineraryBoard (mismo patrón que onExpenseChange). */
   onDurationChange?: (placeId: string, minutes: number | null, source: string | null) => void
+  /** Hora fija / ediciones puntuales de una parada — patchean items en ItineraryBoard. */
+  onPlacePatched?: (placeId: string, patch: Partial<Place>) => void
+  /** "Mover a…" (estables, desde ItineraryBoard). */
+  getMoveData?: () => MoveData
+  onMovePlace?: (placeId: string, targetDayId: string, afterPlaceId: string | null) => void
+  /** true mientras se arrastra una parada: el cronograma NO se recalcula hasta soltar. */
+  isDragging?: boolean
   accommodations?: Accommodation[]
   wishlistPlaces?: import('@/lib/trips/places').Place[]
   flights?: Flight[]
@@ -92,11 +100,13 @@ interface Props {
 export function DayColumn({
   day, dayIndex, places, tripId, tripTitle, destination,
   segmentModes, segmentDurations, segmentRoutes, online,
-  onPlaceAdded, onPlaceDeleted, onSegmentModeChange, onOptimizeDay, onUndoOptimize, canUndoOptimize, onPlaceFocus, onDayPatched, onExpenseChange, ownerId, members, viewerId, onDurationsAdjusted, onDurationChange,
+  onPlaceAdded, onPlaceDeleted, onSegmentModeChange, onOptimizeDay, onUndoOptimize, canUndoOptimize, onPlaceFocus, onDayPatched, onExpenseChange, ownerId, members, viewerId, onDurationsAdjusted, onDurationChange, onPlacePatched, getMoveData, onMovePlace, isDragging = false,
   accommodations, wishlistPlaces, flights, allTripPlaces, closedPlaceIds, permanentlyClosedIds, closingByPlaceId, highlightedPlaceId, tripDayEndMin, tripDayStartMin,
   allDays, allItems, canEdit, documentCount = 0,
 }: Props) {
   const dayColor   = DAY_COLORS[dayIndex % DAY_COLORS.length]
+  // Estable (PlaceItem va en React.memo): sin closure inline por tarjeta.
+  const handlePlaceDelete = useCallback((placeId: string) => onPlaceDeleted(day.id, placeId), [onPlaceDeleted, day.id])
   const [collapsed, setCollapsed] = useState(false)
   const [insertAfterId, setInsertAfterId] = useState<string | null>(null)
   const [foodOpen, setFoodOpen] = useState(false)
@@ -169,6 +179,17 @@ export function DayColumn({
     return () => { window.removeEventListener('tabi:visited-change', read); window.removeEventListener('storage', read) }
   }, [isToday, places])
 
+  // Mientras se arrastra (isDragging) el cronograma y el resumen NO se
+  // recalculan: se congela el último `places`/`allItems` y los useMemo de abajo
+  // conservan su resultado (sin estimateArrivals/computeDaySummary por cada
+  // movimiento del puntero); al soltar se recalcula. La lista visible sigue
+  // usando `places` en vivo.
+  const frozenPlacesRef = useRef(places)
+  const frozenItemsRef = useRef(allItems)
+  if (!isDragging) { frozenPlacesRef.current = places; frozenItemsRef.current = allItems }
+  const placesForCalc = frozenPlacesRef.current
+  const allItemsForCalc = frozenItemsRef.current
+
   // Límite efectivo del día: el override del día manda; si no tiene, hereda el del viaje.
   const effectiveDayEndMin = day.day_end_min ?? tripDayEndMin
   // Inicio efectivo del día: mismo hilo que el fin, para anclar el cronograma no-EN VIVO.
@@ -206,7 +227,7 @@ export function DayColumn({
   // Trayecto aproximado por modo (distancia + velocidad media) para tramos sin
   // ruta real calculada todavía — mejor que el salto plano de antes. Lo real
   // (segmentDurations, de Google Directions) SIEMPRE pisa lo aproximado.
-  const approxDurations = useMemo(() => buildApproxDurations(places, segmentModes), [places, segmentModes])
+  const approxDurations = useMemo(() => buildApproxDurations(placesForCalc, segmentModes), [placesForCalc, segmentModes])
   const effectiveSegmentDurations = useMemo(
     () => mergeSegmentDurations(approxDurations, segmentDurations),
     [approxDurations, segmentDurations],
@@ -214,38 +235,38 @@ export function DayColumn({
 
   const { arrivals, overflowIds } = useMemo(
     () => estimateArrivals(
-      places, effectiveSegmentDurations,
+      placesForCalc, effectiveSegmentDurations,
       isToday
         ? { nowMin, visitedIds, dayEndMin: effectiveDayEndMin, defaultStartMin: effectiveDayStartMin, firstLegTravelMin: firstLeg.min ?? undefined }
         : { dayEndMin: effectiveDayEndMin, defaultStartMin: effectiveDayStartMin },
     ),
-    [places, effectiveSegmentDurations, isToday, nowMin, visitedIds, effectiveDayEndMin, effectiveDayStartMin, firstLeg.min],
+    [placesForCalc, effectiveSegmentDurations, isToday, nowMin, visitedIds, effectiveDayEndMin, effectiveDayStartMin, firstLeg.min],
   )
 
   // Resumen honesto del día (trayectos + visitas + hora de fin) — mismo motor
   // que el sheet móvil (computeDaySummary), reutilizando `arrivals` de arriba.
   const daySummary = useMemo(
-    () => computeDaySummary(places, effectiveSegmentDurations, arrivals),
-    [places, effectiveSegmentDurations, arrivals],
+    () => computeDaySummary(placesForCalc, effectiveSegmentDurations, arrivals),
+    [placesForCalc, effectiveSegmentDurations, arrivals],
   )
 
   // Sugeridor de saltos: mismas entradas que el cronograma de arriba, más
   // cierres (closingByPlaceId) y ⭐ — decide qué paradas no van a caber.
   const skipSuggestions = useMemo(
     () => suggestSkips({
-      places, segmentDurations: effectiveSegmentDurations,
+      places: placesForCalc, segmentDurations: effectiveSegmentDurations,
       closingByPlaceId: closingByPlaceId ?? {},
       dayEndMin: effectiveDayEndMin,
       defaultStartMin: effectiveDayStartMin,
       ...(isToday ? { nowMin, visitedIds } : {}),
     }),
-    [places, effectiveSegmentDurations, closingByPlaceId, effectiveDayEndMin, effectiveDayStartMin, isToday, nowMin, visitedIds],
+    [placesForCalc, effectiveSegmentDurations, closingByPlaceId, effectiveDayEndMin, effectiveDayStartMin, isToday, nowMin, visitedIds],
   )
   const otherDaysForMove = useMemo(
     () => allDays
       .filter(d => d.id !== day.id)
-      .map(d => ({ id: d.id, day_number: d.day_number, date: d.date, places: allItems[d.id] ?? [] })),
-    [allDays, allItems, day.id],
+      .map(d => ({ id: d.id, day_number: d.day_number, date: d.date, places: allItemsForCalc[d.id] ?? [] })),
+    [allDays, allItemsForCalc, day.id],
   )
   // Nº de paradas afectadas por el sugeridor — badge visible aunque el día
   // esté colapsado (el banner en sí solo se ve al expandir el cuerpo).
@@ -625,20 +646,21 @@ export function DayColumn({
                       orderNumber={i + 1}
                       dayColor={dayColor}
                       onFocus={onPlaceFocus}
-                      onDelete={placeId => onPlaceDeleted(day.id, placeId)}
+                      onDelete={handlePlaceDelete}
                       onExpenseChange={onExpenseChange}
                       ownerId={ownerId}
                       members={members}
                       viewerId={viewerId}
                       onDurationChange={onDurationChange}
+                      onPlacePatched={onPlacePatched}
+                      getMoveData={getMoveData}
+                      onMove={onMovePlace}
                       closedWarning={closedPlaceIds?.has(place.id)}
                       permanentlyClosed={permanentlyClosedIds?.has(place.id)}
                       estimatedArrival={!overflowIds.has(place.id) && arrivals[place.id] != null ? fmtHM(arrivals[place.id]) : undefined}
                       overflow={overflowIds.has(place.id)}
-                      closingInfo={(() => {
-                        const s = lateArrival(arrivals[place.id], closingByPlaceId?.[place.id])
-                        return s ? { status: s, closeTime: fmtHM(closingByPlaceId![place.id]) } : undefined
-                      })()}
+                      closingStatus={lateArrival(arrivals[place.id], closingByPlaceId?.[place.id]) ?? undefined}
+                      closingTime={closingByPlaceId?.[place.id] != null ? fmtHM(closingByPlaceId[place.id]) : undefined}
                       highlighted={highlightedPlaceId === place.id}
                       liveGpsMin={gps.enabled && anchorPlace?.id === place.id ? firstLeg.min : undefined}
                       canEdit={canEdit}

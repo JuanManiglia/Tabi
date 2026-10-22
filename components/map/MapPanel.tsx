@@ -9,8 +9,9 @@ import { cn } from '@/lib/utils'
 import { type DayWithPlaces, type Place, type PlaceCategory } from '@/lib/trips/places'
 import { type TravelMode, DAY_COLORS } from '@/lib/trips/routes'
 import { effectiveDwellMin } from '@/lib/trips/schedule'
-import { createPlace, afterPlaceCreated, updatePlaceNotes, updatePlaceExpense, togglePlaceStarred, updatePlaceDuration, refreshPlacePhoto } from '@/app/actions/places'
+import { createPlace, afterPlaceCreated, updatePlaceNotes, updatePlaceExpense, togglePlaceStarred, updatePlaceDuration, updatePlaceTime, refreshPlacePhoto } from '@/app/actions/places'
 import { DurationEditor } from '@/components/itinerary/DurationEditor'
+import { TimeEditor } from '@/components/itinerary/TimeEditor'
 import { ExpenseSheet } from '@/components/itinerary/ExpenseSheet'
 import { type BudgetMember, type SplitMode, splitModeOf } from '@/lib/trips/budget'
 import { useCurrency, currencySymbol } from '@/lib/context/CurrencyContext'
@@ -948,6 +949,20 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
     }
   }
 
+  // Hora fija desde la ficha — mismo patrón que la tarjeta (D18): patchea items
+  // en el padre y revierte con el mensaje real si la action devuelve error.
+  const handleTimeChange = async (time: string | null) => {
+    const id = selected?.savedPlaceId
+    if (!id) return
+    const prev = livePlace?.start_time ?? null
+    onPlacePatched?.(id, { start_time: time })
+    const res = await updatePlaceTime(id, tripId, time)
+    if (!res.ok) {
+      onPlacePatched?.(id, { start_time: prev })
+      toast.error(`No se pudo guardar la hora: ${res.error}`)
+    }
+  }
+
   const handleWishlist = async () => {
     if (!selected || wished || wishing) return
     setWishing(true)
@@ -1763,6 +1778,28 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
                         </button>
                       )}
                     />
+                    {/* Hora fija (el cronograma la usa como ancla) — solo paradas guardadas. */}
+                    {livePlace && (canEdit ? (
+                      <TimeEditor
+                        value={livePlace.start_time}
+                        onChange={handleTimeChange}
+                        trigger={({ onClick }) => (
+                          <button
+                            onClick={onClick}
+                            className={cn('inline-flex items-center gap-1 transition-colors hover:text-brand-400', livePlace.start_time ? 'text-ink-muted font-medium' : 'text-ink-faint')}
+                            title="Hora fija de la parada"
+                          >
+                            <Clock size={12} className="flex-shrink-0" />
+                            {livePlace.start_time ? livePlace.start_time.slice(0, 5) : '+ hora'}
+                          </button>
+                        )}
+                      />
+                    ) : livePlace.start_time ? (
+                      <span className="inline-flex items-center gap-1 text-ink-muted font-medium">
+                        <Clock size={12} className="flex-shrink-0" />
+                        {livePlace.start_time.slice(0, 5)}
+                      </span>
+                    ) : null)}
                   </p>
                 )
               })()}

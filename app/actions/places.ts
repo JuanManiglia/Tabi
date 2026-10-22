@@ -359,6 +359,24 @@ export async function estimateDurationForPlace(placeId: string, tripId: string):
   return { id: placeId, duration_min }
 }
 
+/**
+ * Hora fija de una parada (start_time, "HH:MM"; null = quitarla). El motor de
+ * cronograma (estimateArrivals) ya la usa como ancla. Devuelve ActionResult
+ * (D19/S4) y no revalida: la UI patchea `items` de forma optimista.
+ */
+export async function updatePlaceTime(placeId: string, tripId: string, startTime: string | null): Promise<ActionResult> {
+  return actionResult(async () => {
+    if (startTime !== null && !/^([01]\d|2[0-3]):[0-5]\d$/.test(startTime)) throw new Error('Hora no válida (usa HH:MM)')
+    const supabase = await createClient()
+    const { error } = await supabase
+      .from('places')
+      .update({ start_time: startTime })
+      .eq('id', placeId)
+      .eq('trip_id', tripId)
+    if (error) throw dbError(error)
+  })
+}
+
 export async function updatePlaceNotes(placeId: string, notes: string, tripId: string): Promise<void> {
   const supabase = await createClient()
   const { error } = await supabase
