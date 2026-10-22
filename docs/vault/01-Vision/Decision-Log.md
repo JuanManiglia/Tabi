@@ -143,6 +143,14 @@ cliente ve "An error occurred in the Server Components render… digest"), así 
 `throw` solo sirve en dev. Las acciones de guardado de coste/reserva devuelven
 `{ ok: true, data } | { ok: false, error }` (`lib/actions/result.ts`) y la UI muestra
 `res.error` en el toast tras revertir el optimismo.
+**Ronda S6:** las actions del viaje (places, wishlist, flights, accommodations, overrides
+de día) NO llaman a `revalidatePath`: la UI es la fuente optimista; revalidar hace que la
+respuesta de la action incluya el re-render completo de la página en el servidor. Solo se
+revalida donde hay redirect o la pantalla se recarga desde el servidor (crear/clonar/
+borrar viaje, ajustes, plantillas). `createPlace` responde tras el insert; XP, insignias y
+plantilla van en `afterPlaceCreated`, que el cliente lanza sin esperar. Por el mismo
+motivo `next.config.js` fija `staleTimes.dynamic = 0` (si no, volver al viaje en 30 s
+mostraría la página anterior del router cache).
 
 ### D20 · Cuidado con los unions copiados (2026-08-03)
 `RouteMode`, `Mode` y casts inline duplican el union `TravelMode` y **tsc no avisa** si

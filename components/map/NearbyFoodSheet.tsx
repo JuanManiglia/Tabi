@@ -7,7 +7,7 @@ import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { type DayWithPlaces, type Place } from '@/lib/trips/places'
 import { searchNearbyFood, type FoodSuggestion } from '@/app/actions/ai'
-import { createPlace } from '@/app/actions/places'
+import { createPlace, afterPlaceCreated } from '@/app/actions/places'
 import { cacheGet, cacheSet } from '@/lib/cache/clientStore'
 
 const FOOD_NS  = 'nearbyfood'
@@ -59,6 +59,8 @@ export function NearbyFoodSheet({ open, center, days, tripId, fixedDayId, onClos
         tripId, dayId: target.id, title: f.name, category: 'food', maxSortOrder: maxSort,
         address: f.address, lat: f.lat, lng: f.lng, googlePlaceId: f.placeId, photoUrl: f.photoUrl ?? undefined,
       })
+      // XP/insignias/plantilla fuera del camino crítico (sin esperar).
+      afterPlaceCreated(tripId).catch(() => {})
       onAdded(target.id, {
         id, trip_id: tripId, trip_day_id: target.id, title: f.name, category: 'food',
         notes: null, address: f.address, lat: f.lat, lng: f.lng, google_place_id: f.placeId, photo_url: f.photoUrl,

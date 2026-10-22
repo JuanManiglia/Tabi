@@ -5,7 +5,7 @@ import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { type PlaceCategory } from '@/lib/trips/places'
 import { type Accommodation } from '@/lib/trips/accommodations'
-import { createPlace } from '@/app/actions/places'
+import { createPlace, afterPlaceCreated } from '@/app/actions/places'
 import { searchPlaceSuggestions, type PlaceSuggestion } from '@/app/actions/ai'
 import { CATEGORIES } from './categoryConfig'
 
@@ -104,6 +104,8 @@ export function AddPlaceInline({
     setLoading(true)
     try {
       const { id } = await createPlace({ tripId, dayId, title: trimmed, category, maxSortOrder })
+      // XP/insignias/plantilla fuera del camino crítico (sin esperar).
+      afterPlaceCreated(tripId).catch(() => {})
       onAdded({ id, title: trimmed, category, sort_order: maxSortOrder + 1 })
       reset()
     } catch (e) {
@@ -124,6 +126,8 @@ export function AddPlaceInline({
         googlePlaceId: s.placeId,
         photoUrl:      s.photoUrl ?? undefined,
       })
+      // XP/insignias/plantilla fuera del camino crítico (sin esperar).
+      afterPlaceCreated(tripId).catch(() => {})
       onAdded({
         id, title: s.name, category, sort_order: maxSortOrder + 1,
         address: s.address, lat: s.lat, lng: s.lng,
@@ -150,6 +154,8 @@ export function AddPlaceInline({
         lat:     nightStay.lat ?? undefined,
         lng:     nightStay.lng ?? undefined,
       })
+      // XP/insignias/plantilla fuera del camino crítico (sin esperar).
+      afterPlaceCreated(tripId).catch(() => {})
       onAdded({
         id, title: nightStay.name, category: 'hotel', sort_order: maxSortOrder + 1,
         address: nightStay.address, lat: nightStay.lat, lng: nightStay.lng,

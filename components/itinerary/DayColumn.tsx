@@ -6,13 +6,13 @@ import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { AlertTriangle, BedDouble, ChevronDown, Clock, Footprints, Map as MapIcon, MapPin, Route, Undo2, ArrowRight, Utensils, Sparkles, FileText } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
-import { type DayWithPlaces, type Place, type PlaceCategory } from '@/lib/trips/places'
+import { type DayWithPlaces, type DayPatch, type Place, type PlaceCategory } from '@/lib/trips/places'
 import { type Accommodation, getStayForDay, getCheckInForDay, getCheckOutForDay, getNightStayForDay } from '@/lib/trips/accommodations'
 import { type Flight, type TransportType, TRANSPORT_CONFIG, getTransportForDay } from '@/lib/trips/flights'
 import { type TravelMode, DAY_COLORS, gmapsDayUrl } from '@/lib/trips/routes'
 import { type SegmentRoute } from '@/lib/offline/segmentRoutes'
 import { buildGoogleMapsUrl } from '@/lib/maps/gmapsDirections'
-import { createPlace, estimateDurationsAI, type AdjustedDuration } from '@/app/actions/places'
+import { createPlace, afterPlaceCreated, estimateDurationsAI, type AdjustedDuration } from '@/app/actions/places'
 import { updateDayTitle, updateDayEndOverride, updateDayStartOverride } from '@/app/actions/trips'
 import { estimateArrivals, computeDaySummary, buildApproxDurations, mergeSegmentDurations, firstLiveAnchorPlace, fmtHM, parseHM, lateArrival } from '@/lib/trips/schedule'
 import { suggestSkips, countSkipSuggestions } from '@/lib/trips/daySuggestor'
@@ -51,6 +51,7 @@ interface Props {
   onUndoOptimize?: (dayId: string) => void
   canUndoOptimize?: boolean
   onPlaceFocus?: (place: Place) => void
+  onDayPatched?: (dayId: string, patch: DayPatch) => void
   onExpenseChange?: (placeId: string, cost: number | null, isShared: boolean, splitCount: number, paidBy: string | null, splitMode: SplitMode, original: AmountOriginal | null) => void
   /** Ronda O — dueño del viaje (fallback de paid_by), miembros seleccionables
    *  en "Es un gasto de…" (ExpenseSheet, vía PlaceItem) y quién mira. */
@@ -91,7 +92,7 @@ interface Props {
 export function DayColumn({
   day, dayIndex, places, tripId, tripTitle, destination,
   segmentModes, segmentDurations, segmentRoutes, online,
-  onPlaceAdded, onPlaceDeleted, onSegmentModeChange, onOptimizeDay, onUndoOptimize, canUndoOptimize, onPlaceFocus, onExpenseChange, ownerId, members, viewerId, onDurationsAdjusted, onDurationChange,
+  onPlaceAdded, onPlaceDeleted, onSegmentModeChange, onOptimizeDay, onUndoOptimize, canUndoOptimize, onPlaceFocus, onDayPatched, onExpenseChange, ownerId, members, viewerId, onDurationsAdjusted, onDurationChange,
   accommodations, wishlistPlaces, flights, allTripPlaces, closedPlaceIds, permanentlyClosedIds, closingByPlaceId, highlightedPlaceId, tripDayEndMin, tripDayStartMin,
   allDays, allItems, canEdit, documentCount = 0,
 }: Props) {
@@ -433,7 +434,7 @@ export function DayColumn({
                 </>
               )}
               {canEdit ? (
-                <DayTitleEditor dayId={day.id} tripId={tripId} initialTitle={day.title} dayColor={dayColor} />
+                <DayTitleEditor dayId={day.id} tripId={tripId} initialTitle={day.title} dayColor={dayColor} onPatched={onDayPatched} />
               ) : day.title ? (
                 <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-ink-muted italic">
                   <span className="text-ink-faint/30">·</span>{day.title}
@@ -482,6 +483,7 @@ export function DayColumn({
                 endOverride={day.day_end_min}
                 tripStartMin={tripDayStartMin}
                 tripEndMin={tripDayEndMin}
+                onPatched={onDayPatched}
               />
             )}
             <ChevronDown
@@ -819,6 +821,8 @@ function ReturnToHotelButton({
         lat:        accommodation.lat ?? undefined,
         lng:        accommodation.lng ?? undefined,
       })
+      // XP/insignias/plantilla fuera del camino crítico (sin esperar).
+      afterPlaceCreated(tripId).catch(() => {})
       onAdded({
         id,
         trip_id:        tripId,
@@ -873,12 +877,13 @@ function ReturnToHotelButton({
 // ─── Day title inline editor ──────────────────────────────────────────────────
 
 function DayTitleEditor({
-  dayId, tripId, initialTitle, dayColor,
+  dayId, tripId, initialTitle, dayColor, onPatched,
 }: {
   dayId: string
   tripId: string
   initialTitle: string | null
   dayColor: string
+  onPatched?: (dayId: string, patch: DayPatch) => void
 }) {
   const [editing, setEditing] = useState(false)
   const [title,   setTitle]   = useState(initialTitle ?? '')
@@ -891,9 +896,11 @@ function DayTitleEditor({
     setEditing(false)
     const trimmed = title.trim()
     if (trimmed === saved) return
+    const prev = saved
     setSaved(trimmed)
+    onPatched?.(dayId, { title: trimmed || null })
     try { await updateDayTitle(dayId, tripId, trimmed || null) }
-    catch { setSaved(saved); setTitle(saved) }
+    catch { setSaved(prev); setTitle(prev); onPatched?.(dayId, { title: prev || null }) }
   }
 
   if (editing) {
@@ -981,7 +988,7 @@ function DurationsAIButton({ tripId, dayId, onAdjusted }: {
 // ─── Horario del día (inicio + fin, override por día) ──────────────────────────
 
 function DayScheduleEditor({
-  dayId, tripId, startOverride, endOverride, tripStartMin, tripEndMin,
+  dayId, tripId, startOverride, endOverride, tripStartMin, tripEndMin, onPatched,
 }: {
   dayId: string
   tripId: string
@@ -991,6 +998,7 @@ function DayScheduleEditor({
   endOverride: number | null
   tripStartMin: number
   tripEndMin: number
+  onPatched?: (dayId: string, patch: DayPatch) => void
 }) {
   const [open, setOpen] = useState(false)
   const [savingStart, setSavingStart] = useState(false)
@@ -1009,14 +1017,16 @@ function DayScheduleEditor({
 
   const saveStart = async (minutes: number | null) => {
     setSavingStart(true)
+    onPatched?.(dayId, { day_start_min: minutes })
     try { await updateDayStartOverride(dayId, tripId, minutes) }
-    catch { toast.error('No se pudo guardar el inicio del día') }
+    catch { onPatched?.(dayId, { day_start_min: startOverride }); toast.error('No se pudo guardar el inicio del día') }
     finally { setSavingStart(false) }
   }
   const saveEnd = async (minutes: number | null) => {
     setSavingEnd(true)
+    onPatched?.(dayId, { day_end_min: minutes })
     try { await updateDayEndOverride(dayId, tripId, minutes) }
-    catch { toast.error('No se pudo guardar el fin del día') }
+    catch { onPatched?.(dayId, { day_end_min: endOverride }); toast.error('No se pudo guardar el fin del día') }
     finally { setSavingEnd(false) }
   }
 

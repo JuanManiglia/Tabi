@@ -36,6 +36,10 @@ const securityHeaders = [
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  // Las actions del viaje ya no llaman a revalidatePath (ronda S6), así que el
+  // router cache de páginas dinámicas (30 s) serviría la ficha del viaje SIN
+  // lo editado al volver a ella. 0 = siempre se pide fresca al navegar.
+  experimental: { staleTimes: { dynamic: 0 } },
   async headers() {
     return [
       {

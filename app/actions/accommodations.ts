@@ -1,5 +1,4 @@
 'use server'
-import { revalidatePath } from 'next/cache'
 import { createClient } from '@/lib/supabase/server'
 import { type Accommodation } from '@/lib/trips/accommodations'
 import { type SplitMode } from '@/lib/trips/budget'
@@ -85,7 +84,6 @@ async function createAccommodationImpl(input: AccommodationInput): Promise<Accom
     } catch { /* pre-migración 039 */ }
   }
 
-  revalidatePath(`/trips/${input.tripId}`)
   return accommodation
 }
 
@@ -143,7 +141,6 @@ async function updateAccommodationImpl(id: string, tripId: string, input: Partia
     } catch { /* pre-migración 039 — el reparto sigue siendo dinámico entre todos, como hoy */ }
   }
 
-  revalidatePath(`/trips/${tripId}`)
 }
 
 export async function updateAccommodation(...args: Parameters<typeof updateAccommodationImpl>): Promise<ActionResult> {
@@ -159,5 +156,4 @@ export async function deleteAccommodation(id: string, tripId: string): Promise<v
     .eq('id', id)
     .eq('trip_id', tripId)
   if (error) throw new Error(error.message)
-  revalidatePath(`/trips/${tripId}`)
 }

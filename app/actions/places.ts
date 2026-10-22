@@ -1,5 +1,12 @@
 'use server'
-import { revalidatePath } from 'next/cache'
+// Regla de este archivo (y de flights/accommodations/wishlist y los overrides de
+// día en trips.ts): las actions del viaje NO llaman a `revalidatePath`. La UI de
+// TripDetailView es la fuente optimista (items/stays/flights viven allí) y
+// revalidar hace que la respuesta de la action incluya el re-render COMPLETO de
+// la página en el servidor (~12 consultas + firma de URLs), que es justo lo que
+// hacía lentos reordenar, el corazón, la estancia o añadir. Solo se revalida
+// donde hay redirect o la pantalla se recarga desde el servidor (crear/clonar/
+// borrar viaje, ajustes, plantillas).
 import { createClient } from '@/lib/supabase/server'
 import { type PlaceCategory } from '@/lib/trips/places'
 import { type TravelMode } from '@/lib/trips/routes'
@@ -22,6 +29,9 @@ export async function createPlace(payload: {
   title: string
   category: PlaceCategory
   maxSortOrder: number
+  /** Posición explícita (sort_order es FLOAT8: media entre vecinos, primero - 1,
+   *  último + 1). Si no viene, se usa maxSortOrder + 1 como siempre. */
+  sortOrder?: number
   address?: string
   lat?: number
   lng?: number
@@ -43,42 +53,54 @@ export async function createPlace(payload: {
     throw new Error(`UPGRADE_REQUIRED:places_per_trip:${limit}`)
   }
 
-  const { data, error } = await supabase
-    .from('places')
-    .insert({
-      trip_id:         payload.tripId,
-      trip_day_id:     payload.dayId,
-      title:           payload.title,
-      category:        payload.category,
-      sort_order:      payload.maxSortOrder + 1,
-      address:         payload.address ?? null,
-      lat:             payload.lat ?? null,
-      lng:             payload.lng ?? null,
-      google_place_id: payload.googlePlaceId ?? null,
-      photo_url:       payload.photoUrl ?? null,
-    })
-    .select('id')
-    .single()
+  const row = {
+    trip_id:         payload.tripId,
+    trip_day_id:     payload.dayId,
+    title:           payload.title,
+    category:        payload.category,
+    sort_order:      payload.sortOrder ?? payload.maxSortOrder + 1,
+    address:         payload.address ?? null,
+    lat:             payload.lat ?? null,
+    lng:             payload.lng ?? null,
+    google_place_id: payload.googlePlaceId ?? null,
+    photo_url:       payload.photoUrl ?? null,
+  }
+
+  // Ronda R (R6) — autor del lugar (migración 039). Se intenta en el MISMO
+  // insert (una sola ida a la base); si added_by todavía no existe (039 sin
+  // aplicar: 42703 / PGRST204) se reintenta sin él — degradación real, el
+  // lugar se crea igual.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const sb = supabase as any
+  let { data, error } = await sb.from('places').insert({ ...row, added_by: user.id }).select('id').single()
+  if (error && (error.code === '42703' || error.code === 'PGRST204')) {
+    ;({ data, error } = await sb.from('places').insert(row).select('id').single())
+  }
   if (error) throw error
 
-  // Ronda R (R6) — autor del lugar (migración 039). Aparte del insert de
-  // arriba: si added_by todavía no existe (039 sin aplicar), esto falla solo
-  // y el lugar se crea igual — degradación real, el insert principal nunca
-  // depende de una columna que puede no estar todavía.
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  try { await (supabase as any).from('places').update({ added_by: user.id }).eq('id', data.id) } catch { /* pre-migración 039 */ }
+  // XP, insignias y publicación de plantilla ya NO van aquí: el cliente llama
+  // a afterPlaceCreated(tripId) sin esperar (ver más abajo).
+  return { id: data.id as string }
+}
 
-  // Gamification: award XP + re-evaluate badges (best-effort, never block the response)
-  try {
-    await awardXp(user.id, 'place_added')
-    await reevaluateBadges(user.id)
-  } catch { /* gamification is best-effort */ }
-
-  // Templates mining: if the trip just crossed the publication threshold, publish it.
-  try { await maybePublishTemplate(payload.tripId) } catch { /* best-effort */ }
-
-  revalidatePath(`/trips/${payload.tripId}`)
-  return { id: data.id }
+/**
+ * Trabajo secundario tras añadir una parada: XP + insignias + plantilla.
+ * El cliente lo lanza SIN esperar (`void afterPlaceCreated(tripId)`) después de
+ * pintar la parada, para que añadir no pague ese encadenado de consultas.
+ * Todo best-effort; devuelve ActionResult por la regla D19.
+ */
+export async function afterPlaceCreated(tripId: string): Promise<ActionResult> {
+  return actionResult(async () => {
+    const supabase = await createClient()
+    const { data: { user } } = await supabase.auth.getUser()
+    if (!user) return
+    try {
+      await awardXp(user.id, 'place_added')
+      await reevaluateBadges(user.id)
+    } catch { /* gamification is best-effort */ }
+    // Templates mining: if the trip just crossed the publication threshold, publish it.
+    try { await maybePublishTemplate(tripId) } catch { /* best-effort */ }
+  })
 }
 
 async function updatePlaceExpenseImpl(
@@ -208,7 +230,6 @@ export async function updatePlaceDuration(placeId: string, tripId: string, minut
   // el objeto entero volcado como string). Así el toast muestra el mensaje
   // real de Supabase en vez de un dump ilegible.
   if (error) throw new Error(error.message)
-  revalidatePath(`/trips/${tripId}`)
 }
 
 /**
@@ -296,7 +317,6 @@ export async function estimateDurationsAI(tripId: string, dayId?: string): Promi
   }
 
   const updated = results.filter((r): r is AdjustedDuration => r !== null)
-  if (updated.length > 0) revalidatePath(`/trips/${tripId}`)
   return { adjusted: updated.length, updated }
 }
 
@@ -325,7 +345,7 @@ export async function estimateDurationForPlace(placeId: string, tripId: string):
     const cached = cache.get(place.google_place_id)
     if (cached != null) {
       const ok = await applyAiDuration(sb, placeId, null, cached)
-      if (ok) { revalidatePath(`/trips/${tripId}`); return { id: placeId, duration_min: cached } }
+      if (ok) return { id: placeId, duration_min: cached }
     }
   }
 
@@ -336,7 +356,6 @@ export async function estimateDurationForPlace(placeId: string, tripId: string):
   if (duration_min == null) return null
   const ok = await applyAiDuration(sb, placeId, place.google_place_id, duration_min)
   if (!ok) return null
-  revalidatePath(`/trips/${tripId}`)
   return { id: placeId, duration_min }
 }
 
@@ -347,14 +366,12 @@ export async function updatePlaceNotes(placeId: string, notes: string, tripId: s
     .update({ notes: notes || null })
     .eq('id', placeId)
   if (error) throw error
-  revalidatePath(`/trips/${tripId}`)
 }
 
 export async function deletePlace(placeId: string, tripId: string): Promise<void> {
   const supabase = await createClient()
   const { error } = await supabase.from('places').delete().eq('id', placeId)
   if (error) throw error
-  revalidatePath(`/trips/${tripId}`)
 }
 
 export type BackfilledPlace = {
@@ -399,7 +416,6 @@ export async function backfillPlaceCoords(tripId: string): Promise<{ fixed: Back
     if (!error) fixed.push({ id: p.id, ...patch })
   }))
 
-  if (fixed.length > 0) revalidatePath(`/trips/${tripId}`)
   return { fixed }
 }
 
@@ -466,12 +482,12 @@ export async function backfillPlacePhotos(tripId: string): Promise<{ fixed: Back
     if (!error) fixed.push({ id: p.id, photo_url: url })
   }))
 
-  if (fixed.length > 0) revalidatePath(`/trips/${tripId}`)
   return { fixed }
 }
 
-// Called after a drag ends. Receives the new ordered list of place IDs for
-// each affected day. We assign sort_order = index (0-based) for simplicity.
+// Se llama al soltar un arrastre o al usar "Mover a…". Recibe SOLO las filas
+// cuyo día o sort_order cambiaron (el cliente calcula el diff); sort_order es
+// FLOAT8, así que mover una parada es una fila con un valor fraccional.
 export async function reorderPlaces(payload: {
   tripId: string
   moves: Array<{
@@ -481,13 +497,16 @@ export async function reorderPlaces(payload: {
   }>
 }): Promise<void> {
   const supabase = await createClient()
-  await Promise.all(
+  const results = await Promise.all(
     payload.moves.map(({ placeId, dayId, sortOrder }) =>
       supabase
         .from('places')
         .update({ trip_day_id: dayId, sort_order: sortOrder })
         .eq('id', placeId)
+        .eq('trip_id', payload.tripId)
     )
   )
-  revalidatePath(`/trips/${payload.tripId}`)
+  // Antes se ignoraban los errores y el cliente nunca veía el fallo.
+  const failed = results.find(r => r.error)
+  if (failed?.error) throw new Error(failed.error.message)
 }

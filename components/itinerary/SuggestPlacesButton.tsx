@@ -5,7 +5,7 @@ import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { type Place } from '@/lib/trips/places'
 import { suggestPlaces, searchPlaceDetails, type SuggestedPlace, type PlaceDetails } from '@/app/actions/ai'
-import { createPlace } from '@/app/actions/places'
+import { createPlace, afterPlaceCreated } from '@/app/actions/places'
 import { addToWishlist, assignWishlistToDay } from '@/app/actions/wishlist'
 import { CATEGORY_CONFIG } from './categoryConfig'
 
@@ -172,6 +172,8 @@ export function SuggestPlacesButton({ tripId, dayId, dayNumber, tripTitle, desti
         googlePlaceId: resolvedDetails?.googlePlaceId,
         photoUrl:      resolvedDetails?.photoUrl ?? undefined,
       })
+      // XP/insignias/plantilla fuera del camino crítico (sin esperar).
+      afterPlaceCreated(tripId).catch(() => {})
       onAdded({
         id,
         trip_id:         tripId,

@@ -61,6 +61,9 @@ export interface Place {
   currency_original?: string | null
 }
 
+/** Campos del día editables en cliente (título y horario del día) — parcheo optimista. */
+export type DayPatch = Partial<Pick<DayWithPlaces, 'title' | 'day_start_min' | 'day_end_min'>>
+
 export interface DayWithPlaces {
   id: string
   trip_id: string

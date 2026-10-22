@@ -1,6 +1,6 @@
 'use client'
 import { type AmountOriginal } from '@/lib/currency/convert'
-import { useState, useCallback, useMemo } from 'react'
+import { useState, useCallback, useMemo, useRef } from 'react'
 import {
   DndContext,
   DragOverlay,
@@ -16,7 +16,7 @@ import {
 } from '@dnd-kit/core'
 import { arrayMove, sortableKeyboardCoordinates } from '@dnd-kit/sortable'
 import { toast } from 'sonner'
-import { type DayWithPlaces, type Place } from '@/lib/trips/places'
+import { type DayWithPlaces, type DayPatch, type Place } from '@/lib/trips/places'
 import { type Accommodation } from '@/lib/trips/accommodations'
 import { type Flight } from '@/lib/trips/flights'
 import { type TravelMode } from '@/lib/trips/routes'
@@ -24,6 +24,7 @@ import { type BudgetMember, type SplitMode } from '@/lib/trips/budget'
 import { type SegmentRoute } from '@/lib/offline/segmentRoutes'
 import { type TripAttachment } from '@/app/actions/attachments'
 import { reorderPlaces, type AdjustedDuration } from '@/app/actions/places'
+import { repositionMoves } from '@/lib/trips/ordering'
 import { DayColumn } from './DayColumn'
 import { DaySuggestions } from './DaySuggestions'
 import { PlaceItem } from './PlaceItem'
@@ -52,6 +53,8 @@ interface Props {
   segmentRoutes?: Record<string, SegmentRoute>
   onSegmentModeChange: (fromId: string, toId: string, mode: TravelMode) => void
   onPlaceFocus?: (place: Place) => void
+  /** Título / horario del día — parchea los días en TripDetailView (las actions ya no revalidan). */
+  onDayPatched?: (dayId: string, patch: DayPatch) => void
   onExpenseChange?: (placeId: string, cost: number | null, isShared: boolean, splitCount: number, paidBy: string | null, splitMode: SplitMode, original: AmountOriginal | null) => void
   /** Ronda O — dueño del viaje (fallback de paid_by), miembros seleccionables
    *  en "Es un gasto de…" (ExpenseSheet) y quién mira. */
@@ -119,7 +122,7 @@ const applyDurationChange = (items: PlaceMap, placeId: string, minutes: number |
   return next
 }
 
-export function ItineraryBoard({ days, tripId, tripTitle, destination, items, setItems, segmentModes, segmentDurations, segmentRoutes, onSegmentModeChange, onPlaceFocus, onExpenseChange, ownerId, members, viewerId, accommodations, wishlistPlaces, flights, closedPlaceIds, permanentlyClosedIds, closingByPlaceId, suggestionsByDay, onNavigateSection, highlightedPlaceId, tripDayEndMin, tripDayStartMin, onOptimizeDay, onUndoOptimize, undoByDay, onManualReorder, canEdit, online, attachments }: Props) {
+export function ItineraryBoard({ days, tripId, tripTitle, destination, items, setItems, segmentModes, segmentDurations, segmentRoutes, onSegmentModeChange, onPlaceFocus, onDayPatched, onExpenseChange, ownerId, members, viewerId, accommodations, wishlistPlaces, flights, closedPlaceIds, permanentlyClosedIds, closingByPlaceId, suggestionsByDay, onNavigateSection, highlightedPlaceId, tripDayEndMin, tripDayStartMin, onOptimizeDay, onUndoOptimize, undoByDay, onManualReorder, canEdit, online, attachments }: Props) {
   // Ronda S3 — recuento de documentos vinculados por día, derivado de la
   // lista compartida (ver comentario de la prop) en vez de una llamada propia.
   const documentCountByDay = useMemo(() => {
@@ -151,6 +154,9 @@ export function ItineraryBoard({ days, tripId, tripTitle, destination, items, se
     setItems(prev => applyDurationChange(prev, placeId, minutes, source))
   }, [setItems])
   const [activePlace, setActivePlace] = useState<Place | null>(null)
+  // Dónde estaba la parada al empezar el arrastre (día + vecino anterior) para
+  // saber si realmente se movió y qué días invalidar.
+  const dragOriginRef = useRef<{ dayId: string; prevId: string | null } | null>(null)
 
   // Ratón (desktop) y táctil (móvil) por separado. Antes había un PointerSensor
   // que en el móvil capturaba el toque y arrastraba al mover 6px → al scrollear
@@ -169,6 +175,8 @@ export function ItineraryBoard({ days, tripId, tripTitle, destination, items, se
     const containerId = findContainer(items, active.id as string)
     if (!containerId) return
     const place = items[containerId].find(p => p.id === active.id)
+    const idx = items[containerId].findIndex(p => p.id === active.id)
+    dragOriginRef.current = { dayId: containerId, prevId: items[containerId][idx - 1]?.id ?? null }
     setActivePlace(place ?? null)
   }, [items])
 
@@ -210,24 +218,34 @@ export function ItineraryBoard({ days, tripId, tripTitle, destination, items, se
       const newIdx   = arr.findIndex(p => p.id === overId)
       if (oldIdx !== newIdx) {
         nextItems = { ...items, [activeContainer]: arrayMove(arr, oldIdx, newIdx) }
-        setItems(nextItems)
       }
     }
+
+    // Persistimos SOLO la parada movida (sort_order es FLOAT8: valor entre sus
+    // vecinos finales); si no hay hueco, solo las filas que cambian. Un cruce
+    // de día ya movió la parada en handleDragOver: aquí está en su contenedor
+    // final, así que basta con la posición que ocupa. Si no se movió nada
+    // (soltada en su sitio original) no se envía nada.
+    const origin = dragOriginRef.current
+    dragOriginRef.current = null
+    const moved = nextItems[activeContainer]?.find(p => p.id === activeId)
+    const unchanged = origin
+      && origin.dayId === activeContainer
+      && origin.prevId === (nextItems[activeContainer][nextItems[activeContainer].findIndex(p => p.id === activeId) - 1]?.id ?? null)
+    if (!moved || unchanged) return
+
+    const { moves, patched } = repositionMoves(activeContainer, nextItems[activeContainer], activeId)
+    if (moves.length === 0) return
+    nextItems = {
+      ...nextItems,
+      [activeContainer]: nextItems[activeContainer].map(p => p.id in patched ? { ...p, sort_order: patched[p.id] } : p),
+    }
+    setItems(nextItems)
 
     // Un reorder MANUAL invalida el snapshot de "Deshacer optimización" de
     // los días afectados — vive en TripDetailView (useDayOptimizer) ahora,
     // compartido con el sheet del mapa.
-    onManualReorder([activeContainer, overContainer])
-
-    // Persist only the affected days
-    const affectedDays = new Set([activeContainer, overContainer])
-    const moves = Array.from(affectedDays).flatMap(dayId =>
-      (nextItems[dayId] ?? []).map((place, idx) => ({
-        placeId: place.id,
-        dayId,
-        sortOrder: idx,
-      }))
-    )
+    onManualReorder(origin && origin.dayId !== activeContainer ? [origin.dayId, activeContainer] : [activeContainer])
 
     try {
       await reorderPlaces({ tripId, moves })
@@ -284,6 +302,7 @@ export function ItineraryBoard({ days, tripId, tripTitle, destination, items, se
             onPlaceDeleted={handlePlaceDeleted}
             onSegmentModeChange={onSegmentModeChange}
             onPlaceFocus={onPlaceFocus}
+            onDayPatched={onDayPatched}
             onExpenseChange={onExpenseChange}
             ownerId={ownerId}
             members={members}

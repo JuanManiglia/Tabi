@@ -1,5 +1,4 @@
 'use server'
-import { revalidatePath } from 'next/cache'
 import { createClient } from '@/lib/supabase/server'
 import { type PlaceCategory } from '@/lib/trips/places'
 
@@ -57,7 +56,6 @@ export async function addToWishlist(input: {
     try { await sb.from('places').update({ added_by: user.id }).eq('id', data.id) } catch { /* pre-migración 039 */ }
   }
 
-  revalidatePath(`/trips/${input.tripId}`)
   return data as { id: string; sort_order: number }
 }
 
@@ -85,7 +83,6 @@ export async function assignWishlistToDay(
     .eq('id', placeId)
     .eq('trip_id', tripId)
   if (error) throw error
-  revalidatePath(`/trips/${tripId}`)
 }
 
 export async function deleteWishlistPlace(placeId: string, tripId: string): Promise<void> {
@@ -97,5 +94,4 @@ export async function deleteWishlistPlace(placeId: string, tripId: string): Prom
     .eq('id', placeId)
     .eq('trip_id', tripId)
   if (error) throw error
-  revalidatePath(`/trips/${tripId}`)
 }

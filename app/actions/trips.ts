@@ -27,7 +27,6 @@ export async function updateDayTitle(dayId: string, tripId: string, title: strin
 
   const { error } = await supabase.from('trip_days').update({ title: title || null }).eq('id', dayId)
   if (error) throw error
-  revalidatePath(`/trips/${tripId}`)
 }
 
 // ─── Override del fin del día (por día) ─────────────────────────────────────
@@ -43,7 +42,6 @@ export async function updateDayEndOverride(dayId: string, tripId: string, dayEnd
 
   const { error } = await supabase.from('trip_days').update({ day_end_min: dayEndMin }).eq('id', dayId)
   if (error) throw error
-  revalidatePath(`/trips/${tripId}`)
 }
 
 // ─── Override del inicio del día (por día) ──────────────────────────────────
@@ -59,7 +57,6 @@ export async function updateDayStartOverride(dayId: string, tripId: string, dayS
 
   const { error } = await supabase.from('trip_days').update({ day_start_min: dayStartMin }).eq('id', dayId)
   if (error) throw error
-  revalidatePath(`/trips/${tripId}`)
 }
 
 export async function updateTripNotes(tripId: string, notes: string): Promise<void> {

@@ -1,5 +1,4 @@
 'use server'
-import { revalidatePath } from 'next/cache'
 import { createClient } from '@/lib/supabase/server'
 import { type Flight, type TransportType } from '@/lib/trips/flights'
 import { type SplitMode } from '@/lib/trips/budget'
@@ -108,7 +107,6 @@ async function createFlightImpl(input: FlightInput): Promise<Flight> {
     } catch { /* pre-migración 039 */ }
   }
 
-  revalidatePath(`/trips/${input.tripId}`)
   return data as Flight
 }
 
@@ -181,7 +179,6 @@ async function updateFlightImpl(
     } catch { /* pre-migración 039 — el reparto sigue siendo dinámico entre todos, como hoy */ }
   }
 
-  revalidatePath(`/trips/${tripId}`)
 }
 
 export async function updateFlight(...args: Parameters<typeof updateFlightImpl>): Promise<ActionResult> {
@@ -197,5 +194,4 @@ export async function deleteFlight(flightId: string, tripId: string): Promise<vo
     .eq('id', flightId)
     .eq('trip_id', tripId)
   if (error) throw new Error(error.message)
-  revalidatePath(`/trips/${tripId}`)
 }

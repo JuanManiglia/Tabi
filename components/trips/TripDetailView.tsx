@@ -19,7 +19,7 @@ import { NotesSection } from './NotesSection'
 import { BeforeYouGoSection } from './BeforeYouGoSection'
 import { TodaySection } from './TodaySection'
 import { type TripWithStatus } from '@/lib/trips/queries'
-import { type DayWithPlaces, type Place } from '@/lib/trips/places'
+import { type DayWithPlaces, type DayPatch, type Place } from '@/lib/trips/places'
 import { type Accommodation } from '@/lib/trips/accommodations'
 import { type Flight } from '@/lib/trips/flights'
 import { type TripBooking } from '@/app/actions/bookings'
@@ -138,7 +138,9 @@ function useDayOptimizer(tripId: string, items: PlaceMap, setItems: React.Dispat
       return
     }
     const prevOrder = arr // snapshot for the in-header "Deshacer"
-    setItems(prev => ({ ...prev, [dayId]: next }))
+    // sort_order = índice (lo que persistOrder escribe): el estado local queda
+    // coherente con la base, requisito del reorden fraccional de una sola fila.
+    setItems(prev => ({ ...prev, [dayId]: next.map((p, i) => ({ ...p, sort_order: i })) }))
     try {
       await persistOrder(tripId, dayId, next)
       setUndoByDay(prev => ({ ...prev, [dayId]: prevOrder }))
@@ -152,7 +154,7 @@ function useDayOptimizer(tripId: string, items: PlaceMap, setItems: React.Dispat
   const undoOptimize = useCallback(async (dayId: string) => {
     const prevOrder = undoByDayRef.current[dayId]
     if (!prevOrder) return
-    setItems(prev => ({ ...prev, [dayId]: prevOrder }))
+    setItems(prev => ({ ...prev, [dayId]: prevOrder.map((p, i) => ({ ...p, sort_order: i })) }))
     setUndoByDay(prev => { const n = { ...prev }; delete n[dayId]; return n })
     try { await persistOrder(tripId, dayId, prevOrder); toast('Orden anterior restaurado') }
     catch { toast.error('No se pudo deshacer') }
@@ -173,10 +175,23 @@ function useDayOptimizer(tripId: string, items: PlaceMap, setItems: React.Dispat
   return { optimizeDay, undoOptimize, undoByDay, invalidateUndo }
 }
 
-export function TripDetailView({ trip, itinerary, initialStays, initialWishlist, initialFlights, initialDiary, initialCollaborators, initialBookings, bookingsAvailable: bookingsAvailableInitial, initialAttachments, attachmentsAvailable: attachmentsAvailableInitial, ownerProfile, placesLimit, myRole, viewerId }: Props) {
+export function TripDetailView({ trip, itinerary: itineraryProp, initialStays, initialWishlist, initialFlights, initialDiary, initialCollaborators, initialBookings, bookingsAvailable: bookingsAvailableInitial, initialAttachments, attachmentsAvailable: attachmentsAvailableInitial, ownerProfile, placesLimit, myRole, viewerId }: Props) {
   // Ronda R (R1b) — señal doble online/offline (ver useOnlineStatus), única
   // fuente para el banner ámbar y la degradación del mapa/rutas/IA/búsqueda.
   const online = useOnlineStatus()
+  // Título / inicio / fin del día: la action ya no revalida la página, así que
+  // el cambio se refleja aquí (parches sobre los días del servidor). Sin
+  // parches, `itinerary` conserva la identidad de la prop.
+  const [dayPatches, setDayPatches] = useState<Record<string, DayPatch>>({})
+  const itinerary = useMemo(
+    () => Object.keys(dayPatches).length === 0
+      ? itineraryProp
+      : itineraryProp.map(d => dayPatches[d.id] ? { ...d, ...dayPatches[d.id] } : d),
+    [itineraryProp, dayPatches],
+  )
+  const handleDayPatched = useCallback((dayId: string, patch: DayPatch) => {
+    setDayPatches(prev => ({ ...prev, [dayId]: { ...prev[dayId], ...patch } }))
+  }, [])
   // Ronda I — un colaborador 'viewer' ve todo pero no muta el plan: nada de
   // drag, papeleras, editores, altas ni IA de escritura. SÍ conserva: añadir a
   // la lista de deseos (petición explícita) y votar/comentar (opinión, ya
@@ -763,6 +778,7 @@ export function TripDetailView({ trip, itinerary, initialStays, initialWishlist,
               members={members}
               viewerId={viewerId}
               onPlacePatched={handlePlacePatched}
+              onDayPatched={handleDayPatched}
               accommodations={stays}
               wishlistPlaces={effectiveWishlist}
               onWishlistAdd={handleWishlistAdd}
@@ -1085,6 +1101,8 @@ interface ItineraryTabProps {
   viewerId: string | null
   /** Edición de estancia/⭐ hecha desde la FICHA del mapa (escritorio, MapPanel al lado del itinerario) — patchea items. */
   onPlacePatched: (placeId: string, patch: Partial<Place>) => void
+  /** Título / horario del día editado desde la cabecera del día — parchea los días en TripDetailView. */
+  onDayPatched: (dayId: string, patch: DayPatch) => void
   accommodations: Accommodation[]
   wishlistPlaces: Place[]
   onWishlistAdd: (place: Place) => void
@@ -1191,7 +1209,7 @@ function useClosedPlaces(tripId: string, itinerary: DayWithPlaces[], items: Plac
   return { closedPlaceIds, permanentlyClosedIds, closingByPlaceId }
 }
 
-function ItineraryTab({ trip, itinerary, items, setItems, onExpenseChange, ownerId, members, viewerId, onPlacePatched, accommodations, wishlistPlaces, onWishlistAdd, isLive, focusRequest, onPlaceFocus, flights, attachments, placesLimit, onNavigate, activeDayId, onActiveDayChange, segmentModes, onSegmentModeChange, segmentDurations, onDurationsComputed, segmentRoutes, onRoutesComputed, onOptimizeDay, onUndoOptimize, undoByDay, onManualReorder, canEdit, landingRequest, social, onVote, online }: ItineraryTabProps) {
+function ItineraryTab({ trip, itinerary, items, setItems, onExpenseChange, ownerId, members, viewerId, onPlacePatched, onDayPatched, accommodations, wishlistPlaces, onWishlistAdd, isLive, focusRequest, onPlaceFocus, flights, attachments, placesLimit, onNavigate, activeDayId, onActiveDayChange, segmentModes, onSegmentModeChange, segmentDurations, onDurationsComputed, segmentRoutes, onRoutesComputed, onOptimizeDay, onUndoOptimize, undoByDay, onManualReorder, canEdit, landingRequest, social, onVote, online }: ItineraryTabProps) {
   const isDesktop = useIsDesktop()
   // Sincronización mapa → itinerario: al clicar un pin, se resalta su parada
   // en la lista y se hace scroll hasta ella.
@@ -1283,6 +1301,7 @@ function ItineraryTab({ trip, itinerary, items, setItems, onExpenseChange, owner
           onSegmentModeChange={onSegmentModeChange}
           onPlaceFocus={onPlaceFocus}
           onExpenseChange={onExpenseChange}
+          onDayPatched={onDayPatched}
           ownerId={ownerId}
           members={members}
           viewerId={viewerId}

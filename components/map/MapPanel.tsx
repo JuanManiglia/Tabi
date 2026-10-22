@@ -9,7 +9,7 @@ import { cn } from '@/lib/utils'
 import { type DayWithPlaces, type Place, type PlaceCategory } from '@/lib/trips/places'
 import { type TravelMode, DAY_COLORS } from '@/lib/trips/routes'
 import { effectiveDwellMin } from '@/lib/trips/schedule'
-import { createPlace, updatePlaceNotes, updatePlaceExpense, togglePlaceStarred, updatePlaceDuration, refreshPlacePhoto } from '@/app/actions/places'
+import { createPlace, afterPlaceCreated, updatePlaceNotes, updatePlaceExpense, togglePlaceStarred, updatePlaceDuration, refreshPlacePhoto } from '@/app/actions/places'
 import { DurationEditor } from '@/components/itinerary/DurationEditor'
 import { ExpenseSheet } from '@/components/itinerary/ExpenseSheet'
 import { type BudgetMember, type SplitMode, splitModeOf } from '@/lib/trips/budget'
@@ -1037,6 +1037,8 @@ function MapPanelInner({ tripId, days, places, defaultCenter, onPlaceAdded, focu
         photoUrl:     selected.photoUrl ?? undefined,
         maxSortOrder: maxSort,
       })
+      // XP/insignias/plantilla fuera del camino crítico (sin esperar).
+      afterPlaceCreated(tripId).catch(() => {})
       onPlaceAdded(selectedDayId, {
         id,
         trip_id:         tripId,
