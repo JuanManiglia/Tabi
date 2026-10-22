@@ -698,8 +698,8 @@ export function DayColumn({
               dayId={day.id}
               maxSortOrder={maxSortOrder}
               destination={destination}
-              biasLat={lastPlace?.lat}
-              biasLng={lastPlace?.lng}
+              biasLat={lastPlace?.lat ?? nightStay?.lat}
+              biasLng={lastPlace?.lng ?? nightStay?.lng}
               nightStay={nightStay}
               onAdded={place => {
                 onPlaceAdded(day.id, {

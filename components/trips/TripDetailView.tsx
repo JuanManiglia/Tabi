@@ -29,6 +29,7 @@ import { type Collaborator, type CollaboratorRole } from '@/lib/trips/collaborat
 import { ItineraryBoard, buildMap, type PlaceMap } from '@/components/itinerary/ItineraryBoard'
 import { suggestionsByDay } from '@/lib/trips/suggestions'
 import { MapPanel } from '@/components/map/MapPanel'
+import { TripMapsProvider } from '@/components/map/TripMapsProvider'
 import { MobileMapDaySheet } from '@/components/map/MobileMapDaySheet'
 import { type TravelMode, DAY_COLORS, deriveSegmentModes } from '@/lib/trips/routes'
 import { type DirectionStep, type RouteResult, type SegmentStepsMap } from '@/app/actions/routes'
@@ -702,6 +703,7 @@ export function TripDetailView({ trip, itinerary: itineraryProp, initialStays, i
 
   return (
     <CurrencyContext.Provider value={tripCurrency}>
+    <TripMapsProvider>
       {/* Desktop sidebar */}
       <TripSidebar trip={trip} activeSection={activeSection} onSectionChange={handleSectionChange} itinerary={itinerary} />
 
@@ -969,6 +971,7 @@ export function TripDetailView({ trip, itinerary: itineraryProp, initialStays, i
 
       {/* Mobile bottom nav */}
       <TripBottomNav activeSection={activeSection} onSectionChange={handleSectionChange} showToday={trip.status === 'active'} />
+    </TripMapsProvider>
     </CurrencyContext.Provider>
   )
 }

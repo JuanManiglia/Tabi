@@ -1,128 +1,53 @@
 'use client'
 import { useState, useRef, useEffect, useCallback } from 'react'
-import { useMapsLibrary } from '@vis.gl/react-google-maps'
 import { Search, X, ArrowLeft, MapPin } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { categoryFromGoogleTypes } from '@/lib/trips/placeCategories'
+import { usePlaceAutocomplete, type AutocompleteItem } from '@/lib/maps/usePlaceAutocomplete'
 import { type SelectedPlace } from './MapPanel'
 
-// Sugerencia normalizada: cubre tanto el resultado de la API nueva
-// (AutocompleteSuggestion) como el fallback headless (AutocompleteService).
-interface Suggestion {
-  placeId: string
-  mainText: string
-  secondaryText: string
-}
+type Suggestion = AutocompleteItem
 
 /**
- * Búsqueda de lugares headless (sin el widget `places.Autocomplete`,
- * deprecado y responsable del congelado del teclado en móvil — ver
- * SearchOverlay). Comparte lógica entre el overlay a pantalla completa
- * (móvil) y el input inline con dropdown (desktop): debounce ~250ms,
- * AutocompleteSuggestion con sessionToken (fallback a AutocompleteService si
- * no está disponible en el runtime), y toPlace()+fetchFields() al elegir.
+ * Búsqueda de lugares headless compartida entre el overlay a pantalla completa
+ * (móvil) y el input inline con dropdown (desktop). El autocompletado en sí
+ * (debounce, sessionToken, fallback) vive en lib/maps/usePlaceAutocomplete;
+ * aquí solo se añade el texto del input y la conversión a SelectedPlace.
  */
-function usePlaceSearch(onSelect: (place: SelectedPlace) => void) {
-  const placesLib = useMapsLibrary('places')
+function usePlaceSearch(onSelect: (place: SelectedPlace) => void, enabled = true) {
   const [value, setValue] = useState('')
-  const [suggestions, setSuggestions] = useState<Suggestion[]>([])
-  const [loading, setLoading] = useState(false)
   const [selectingId, setSelectingId] = useState<string | null>(null)
-  const sessionTokenRef = useRef<google.maps.places.AutocompleteSessionToken | null>(null)
-  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  // Guarda las PlacePrediction de la API nueva para reusar `toPlace()` al
-  // elegir (evita una segunda búsqueda por texto).
-  const predictionsRef = useRef<Map<string, google.maps.places.PlacePrediction>>(new Map())
+  const { suggestions, loading, resolve, resetSession } = usePlaceAutocomplete({ query: value, enabled })
 
   // Sesión de billing nueva cada vez que se resetea (apertura del overlay,
   // cierre del dropdown de escritorio, etc.).
   const reset = useCallback(() => {
-    if (debounceRef.current) clearTimeout(debounceRef.current)
     setValue('')
-    setSuggestions([])
     setSelectingId(null)
-    sessionTokenRef.current = null
-    predictionsRef.current.clear()
-  }, [])
+    resetSession()
+  }, [resetSession])
 
-  const runSearch = useCallback(async (query: string) => {
-    if (!placesLib) return
-    setLoading(true)
-    try {
-      if (!sessionTokenRef.current) sessionTokenRef.current = new placesLib.AutocompleteSessionToken()
-      const sessionToken = sessionTokenRef.current
-
-      const hasNewApi = typeof placesLib.AutocompleteSuggestion?.fetchAutocompleteSuggestions === 'function'
-      if (hasNewApi) {
-        const { suggestions: results } = await placesLib.AutocompleteSuggestion.fetchAutocompleteSuggestions({
-          input: query,
-          sessionToken,
-          language: 'es',
-        })
-        predictionsRef.current.clear()
-        const mapped: Suggestion[] = []
-        for (const s of results) {
-          const p = s.placePrediction
-          if (!p) continue
-          predictionsRef.current.set(p.placeId, p)
-          mapped.push({
-            placeId: p.placeId,
-            mainText: p.mainText?.text ?? p.text.text,
-            secondaryText: p.secondaryText?.text ?? '',
-          })
-        }
-        setSuggestions(mapped)
-      } else {
-        // Fallback headless: sin DOM widget, mismo resultado (predicciones por texto).
-        const svc = new placesLib.AutocompleteService()
-        const res = await svc.getPlacePredictions({ input: query, sessionToken, language: 'es' })
-        setSuggestions((res.predictions ?? []).map(p => ({
-          placeId: p.place_id,
-          mainText: p.structured_formatting?.main_text ?? p.description,
-          secondaryText: p.structured_formatting?.secondary_text ?? '',
-        })))
-      }
-    } catch {
-      setSuggestions([])
-    } finally {
-      setLoading(false)
-    }
-  }, [placesLib])
-
-  const onChange = useCallback((v: string) => {
-    setValue(v)
-    if (debounceRef.current) clearTimeout(debounceRef.current)
-    if (!v.trim()) { setSuggestions([]); setLoading(false); return }
-    debounceRef.current = setTimeout(() => { void runSearch(v.trim()) }, 250)
-  }, [runSearch])
+  const onChange = useCallback((v: string) => { setValue(v) }, [])
 
   /** true si se resolvió y se llamó a onSelect; false si falló (deja al llamador decidir qué hacer). */
   const selectSuggestion = useCallback(async (s: Suggestion): Promise<boolean> => {
-    if (!placesLib || selectingId) return false
+    if (selectingId) return false
     setSelectingId(s.placeId)
-    try {
-      const prediction = predictionsRef.current.get(s.placeId)
-      const place = prediction ? prediction.toPlace() : new placesLib.Place({ id: s.placeId })
-      await place.fetchFields({ fields: ['id', 'displayName', 'formattedAddress', 'location', 'types'] })
-      if (!place.location) throw new Error('sin ubicación')
-      const types = place.types ?? []
-      onSelect({
-        googlePlaceId: place.id ?? s.placeId,
-        name:          place.displayName ?? s.mainText,
-        address:       place.formattedAddress ?? s.secondaryText,
-        lat:           place.location.lat(),
-        lng:           place.location.lng(),
-        types,
-        category:      categoryFromGoogleTypes(types),
-        photoUrl: null, photoUrls: [], rating: null, ratingCount: null,
-        description: null, phone: null, website: null, googleMapsUrl: null,
-      })
-      return true
-    } catch {
-      setSelectingId(null)
-      return false
-    }
-  }, [placesLib, selectingId, onSelect])
+    const place = await resolve(s)
+    if (!place) { setSelectingId(null); return false }
+    onSelect({
+      googlePlaceId: place.placeId,
+      name:          place.name,
+      address:       place.address,
+      lat:           place.lat,
+      lng:           place.lng,
+      types:         place.types,
+      category:      categoryFromGoogleTypes(place.types),
+      photoUrl: null, photoUrls: [], rating: null, ratingCount: null,
+      description: null, phone: null, website: null, googleMapsUrl: null,
+    })
+    return true
+  }, [selectingId, resolve, onSelect])
 
   return { value, suggestions, loading, selectingId, onChange, selectSuggestion, reset }
 }

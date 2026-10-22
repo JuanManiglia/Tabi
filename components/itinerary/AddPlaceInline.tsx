@@ -5,7 +5,8 @@ import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { type PlaceCategory } from '@/lib/trips/places'
 import { type Accommodation } from '@/lib/trips/accommodations'
-import { createPlace, afterPlaceCreated } from '@/app/actions/places'
+import { createPlace, afterPlaceCreated, refreshPlacePhoto } from '@/app/actions/places'
+import { usePlaceAutocomplete } from '@/lib/maps/usePlaceAutocomplete'
 import { searchPlaceSuggestions, type PlaceSuggestion } from '@/app/actions/ai'
 import { CATEGORIES } from './categoryConfig'
 
@@ -40,6 +41,16 @@ interface Props {
 
 const DEBOUNCE_MS = 240
 
+/** Fila de sugerencia unificada: autocompletado directo (sin coordenadas, se
+ *  resuelven al elegir) o resultado completo de la server action (fallback). */
+interface SuggestionRow {
+  placeId: string
+  name: string
+  address: string
+  photoUrl: string | null
+  full?: PlaceSuggestion
+}
+
 export function AddPlaceInline({
   tripId, dayId, maxSortOrder, destination, biasLat, biasLng, nightStay,
   onAdded, autoFocus, onCancel,
@@ -48,39 +59,57 @@ export function AddPlaceInline({
   const [title, setTitle]             = useState('')
   const [category, setCategory]       = useState<PlaceCategory>('attraction')
   const [loading, setLoading]         = useState(false)
-  const [suggestions, setSuggestions] = useState<PlaceSuggestion[]>([])
-  const [searching, setSearching]     = useState(false)
+  const [serverSuggestions, setServerSuggestions] = useState<PlaceSuggestion[]>([])
+  const [serverSearching, setServerSearching]     = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
   const reqIdRef = useRef(0)
 
   useEffect(() => { if (open) inputRef.current?.focus() }, [open])
 
-  // Debounced autocomplete — bumps a request id so out-of-order responses can't
-  // overwrite fresher results.
+  // Camino principal: autocompletado directo de Google en el navegador (Places
+  // JS con sessionToken), sin pasar por el servidor. `ready` solo es true con el
+  // SDK de Maps cargado; sin él (sin red, aún cargando) cae al camino de
+  // servidor de abajo para no romper offline.
+  const trimmedQuery = title.trim()
+  const direct = usePlaceAutocomplete({
+    query: trimmedQuery.length >= 2 ? trimmedQuery : '',
+    bias: biasLat != null && biasLng != null ? { lat: biasLat, lng: biasLng } : null,
+    enabled: open,
+  })
+  const useDirect = direct.ready
+
+  // Fallback: autocomplete por server action — bumps a request id so
+  // out-of-order responses can't overwrite fresher results.
   useEffect(() => {
-    if (!open) return
+    if (!open || useDirect) return
     const q = title.trim()
-    if (q.length < 2) { setSuggestions([]); setSearching(false); return }
+    if (q.length < 2) { setServerSuggestions([]); setServerSearching(false); return }
     const myId = ++reqIdRef.current
-    setSearching(true)
+    setServerSearching(true)
     const handle = setTimeout(async () => {
       try {
         const bias = biasLat != null && biasLng != null ? { lat: biasLat, lng: biasLng } : undefined
         const results = await searchPlaceSuggestions(q, destination, bias)
-        if (reqIdRef.current === myId) setSuggestions(results)
+        if (reqIdRef.current === myId) setServerSuggestions(results)
       } catch {
-        if (reqIdRef.current === myId) setSuggestions([])
+        if (reqIdRef.current === myId) setServerSuggestions([])
       } finally {
-        if (reqIdRef.current === myId) setSearching(false)
+        if (reqIdRef.current === myId) setServerSearching(false)
       }
     }, DEBOUNCE_MS)
     return () => clearTimeout(handle)
-  }, [title, open, destination, biasLat, biasLng])
+  }, [title, open, useDirect, destination, biasLat, biasLng])
+
+  const suggestions: SuggestionRow[] = useDirect
+    ? direct.suggestions.map(s => ({ placeId: s.placeId, name: s.mainText, address: s.secondaryText, photoUrl: null }))
+    : serverSuggestions.map(s => ({ placeId: s.placeId, name: s.name, address: s.address, photoUrl: s.photoUrl, full: s }))
+  const searching = useDirect ? direct.loading : serverSearching
 
   const reset = () => {
     setTitle('')
     setCategory('attraction')
-    setSuggestions([])
+    setServerSuggestions([])
+    direct.resetSession()
     setOpen(false)
   }
 
@@ -115,9 +144,18 @@ export function AddPlaceInline({
     }
   }
 
-  const handlePickSuggestion = async (s: PlaceSuggestion) => {
+  const handlePickSuggestion = async (row: SuggestionRow) => {
     setLoading(true)
     try {
+      // Del autocompletado directo solo llega el id: se resuelven coordenadas y
+      // dirección aquí (una llamada a Places, la que cierra la sesión).
+      let s: PlaceSuggestion
+      if (row.full) s = row.full
+      else {
+        const r = await direct.resolve({ placeId: row.placeId, mainText: row.name, secondaryText: row.address })
+        if (!r) { toast.error('No se pudo cargar ese lugar. Prueba con otro.'); return }
+        s = r
+      }
       const { id } = await createPlace({
         tripId, dayId, title: s.name, category, maxSortOrder,
         address:       s.address || undefined,
@@ -133,6 +171,9 @@ export function AddPlaceInline({
         address: s.address, lat: s.lat, lng: s.lng,
         googlePlaceId: s.placeId, photoUrl: s.photoUrl,
       })
+      // Sin foto (autocompletado directo): se pide en segundo plano y la
+      // sincronización en vivo la parchea al escribirse photo_url.
+      if (!s.photoUrl) refreshPlacePhoto(id, tripId).catch(() => { /* best-effort */ })
       reset()
     } catch (e) {
       reportAddError(e)

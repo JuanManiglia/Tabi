@@ -1,9 +1,9 @@
 'use client'
 import { type AmountOriginal, savedOriginalOf, originalForWrite } from '@/lib/currency/convert'
 import { useState, useRef, useEffect, useCallback, useMemo } from 'react'
-import { APIProvider, Map, useMap, useMapsLibrary, type MapMouseEvent } from '@vis.gl/react-google-maps'
+import { Map, useMap, useMapsLibrary, useApiLoadingStatus, type MapMouseEvent } from '@vis.gl/react-google-maps'
 import { motion, AnimatePresence } from 'framer-motion'
-import { Search, X, Plus, ChevronDown, ChevronLeft, ChevronRight, Star, Phone, Globe, MapPin, Heart, Bus, Crosshair, Camera, Clock, Navigation, Check, StickyNote, Wallet, Utensils, Sparkles, AlertTriangle, ZoomIn, Timer } from 'lucide-react'
+import { Search, X, Plus, ChevronDown, ChevronLeft, ChevronRight, Star, Phone, Globe, MapPin, Heart, Bus, Crosshair, Camera, Clock, Navigation, Check, StickyNote, Wallet, Utensils, Sparkles, AlertTriangle, ZoomIn, Timer, Map as MapIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { type DayWithPlaces, type Place, type PlaceCategory } from '@/lib/trips/places'
@@ -38,7 +38,6 @@ import { SearchOverlay, DesktopSearchBar } from './SearchOverlay'
 import { MEDIO_RATIO } from './MobileMapDaySheet'
 import { type PhotoSpot } from '@/app/actions/photoSpots'
 
-const API_KEY = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY!
 
 // Móvil: la ficha/detalle de un lugar (y el botón de acercar) empujan el
 // mapa este % de la altura de pantalla hacia arriba, mismo patrón en los
@@ -163,30 +162,29 @@ interface Props {
 }
 
 export function MapPanel(props: Props) {
-  const [mapsError, setMapsError] = useState(false)
+  // El APIProvider vive UNA vez en TripDetailView (TripMapsProvider): aquí solo
+  // se lee su estado de carga para el "Mapa no disponible".
+  const status = useApiLoadingStatus()
 
-  if (mapsError) {
+  if (status === 'FAILED' || status === 'AUTH_FAILURE') {
     return (
       <div className="h-full rounded-2xl border border-ink/[0.06] bg-surface-subtle flex flex-col items-center justify-center gap-3 p-6 text-center">
-        <div className="w-12 h-12 rounded-2xl bg-surface flex items-center justify-center text-2xl">🗺️</div>
+        <div className="w-12 h-12 rounded-2xl bg-surface flex items-center justify-center text-ink-faint"><MapIcon size={22} /></div>
         <p className="font-semibold text-ink text-sm">Mapa no disponible</p>
         <p className="text-xs text-ink-faint max-w-xs">
           Activa la <strong>Maps JavaScript API</strong> y la <strong>Directions API</strong> en Google Cloud Console, y asegúrate de tener facturación configurada.
         </p>
+        <button
+          onClick={() => window.location.reload()}
+          className="px-3 py-1.5 rounded-lg bg-surface border border-ink/10 text-xs font-semibold text-ink-muted hover:text-ink transition-colors"
+        >
+          Recargar
+        </button>
       </div>
     )
   }
 
-  return (
-    // Ronda P (P6) — language="es" en la carga del script: todo lo que venga
-    // de Places (New) a partir de aquí (editorialSummary, opening hours,
-    // autocomplete, nombres/direcciones) llega en español sin tocar cada
-    // fetchFields por separado. EmbedMapPanel ya usaba ?language=es en sus
-    // URLs de embed — esta era la pieza que faltaba en el mapa interactivo.
-    <APIProvider apiKey={API_KEY} libraries={['places']} language="es" onError={() => setMapsError(true)}>
-      <MapPanelInner {...props} />
-    </APIProvider>
-  )
+  return <MapPanelInner {...props} />
 }
 
 // Preguntas rápidas del panel "Preguntar a la IA" (el `id` va al endpoint).
