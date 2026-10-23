@@ -36,6 +36,9 @@ interface PlaceItemProps {
   permanentlyClosed?: boolean
   /** Hora aproximada de llegada "HH:MM" (estimada) si la parada no tiene hora fija. */
   estimatedArrival?: string
+  /** S6-hotfix — la cadena anterior llega a esta parada de HORA FIJA más tarde
+   *  que su hora: llegada proyectada ya formateada ("16:40"). Aviso ámbar. */
+  fixedLate?: string
   /** Aviso de cierre: llegas cuando ya cerró ('late') o con poco margen ('tight').
    *  Primitivos (no un objeto) para que React.memo compare por valor. */
   closingStatus?: 'late' | 'tight'
@@ -78,7 +81,7 @@ const NO_MEMBERS: BudgetMember[] = []
  *  DayColumn se re-renderiza muchas veces y sin memo cada tarjeta repintaba. */
 function PlaceItemImpl({
   place, tripId, overlay, orderNumber, dayColor,
-  onFocus, onDelete, onExpenseChange, onDurationChange, closedWarning, permanentlyClosed, estimatedArrival, closingStatus, closingTime, overflow, highlighted, liveGpsMin,
+  onFocus, onDelete, onExpenseChange, onDurationChange, closedWarning, permanentlyClosed, estimatedArrival, fixedLate, closingStatus, closingTime, overflow, highlighted, liveGpsMin,
   canEdit = true, ownerId, members = NO_MEMBERS, viewerId, onPlacePatched, getMoveData, onMove,
 }: PlaceItemProps) {
   const closingInfo = closingStatus && closingTime ? { status: closingStatus, closeTime: closingTime } : undefined
@@ -507,6 +510,13 @@ function PlaceItemImpl({
               </span>
             )}
             {estimatedArrival && <span className="text-ink-faint/40">·</span>}
+            {fixedLate && timeLabel && (
+              <span className="inline-flex items-center gap-1 text-amber-600 dark:text-amber-400 font-medium" title="Con los tiempos anteriores no llegas a la hora fija de esta parada">
+                <AlertTriangle size={11} className="flex-shrink-0" />
+                Llegarías ~{fixedLate} · sale {timeLabel}
+              </span>
+            )}
+            {fixedLate && timeLabel && <span className="text-ink-faint/40">·</span>}
             <DurationEditor
               value={place.duration_min}
               onChange={handleDurationChange}

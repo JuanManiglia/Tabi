@@ -97,6 +97,11 @@ export type EstimateResult = {
   arrivals: Record<string, number>
   /** Ids de paradas estimadas cuya llegada cae después de `dayEndMin`. */
   overflowIds: Set<string>
+  /** Paradas con HORA FIJA a las que la cadena anterior llega TARDE: la
+   *  llegada proyectada (salida de la anterior + trayecto) supera la hora
+   *  fija. Por id, la llegada proyectada (minutos) — para pintar "Llegarías
+   *  ~16:40 · sale 16:20". (S6-hotfix) */
+  lateFixed: Record<string, number>
 }
 
 /**
@@ -127,10 +132,16 @@ export function firstLiveAnchorPlace<P extends { id: string; start_time: string 
  * tienen hora fija no se incluyen (su hora real se muestra tal cual). También
  * marca qué paradas estimadas desbordan el fin del día (`arrival > dayEndMin`).
  *
- * Ancla normal: la primera parada con hora fija; si no hay ninguna, la primera
- * a las 09:00 por defecto. En modo EN VIVO (nowMin) se saltan las visitadas y se
- * ancla la primera sin visitar en la hora actual (las horas fijas ya pasadas se
- * ignoran), así el cronograma refleja "si sigo ahora".
+ * Ancla normal: la primera parada del día a `defaultStartMin` (inicio del día),
+ * y cada hora fija re-ancla la cadena desde ahí. Las paradas ANTERIORES a la
+ * primera hora fija también se estiman hacia delante desde el inicio del día
+ * (S6-hotfix: antes se dejaban sin hora — "no estimamos hacia atrás" — y al
+ * poder fijar la hora de una parada a media jornada, todo lo anterior perdía
+ * su "~HH:MM"). Si esa cadena llega a una parada fija MÁS TARDE que su hora,
+ * se marca en `lateFixed` ("no llegas a tiempo"). En modo EN VIVO (nowMin) se
+ * saltan las visitadas y se ancla la primera sin visitar en la hora actual
+ * (las horas fijas ya pasadas se ignoran), así el cronograma refleja "si
+ * sigo ahora".
  */
 export function estimateArrivals(
   places: SchedulePlace[],
@@ -141,7 +152,7 @@ export function estimateArrivals(
   const live = nowMin != null
   const arrivals: Record<string, number> = {}
   const overflowIds = new Set<string>()
-  const anyExplicit = places.some(p => parseHM(p.start_time) != null)
+  const lateFixed: Record<string, number> = {}
   let clock: number | null = null // hora de SALIDA de la parada anterior, una vez anclado
   for (let i = 0; i < places.length; i++) {
     const p = places[i]
@@ -149,6 +160,15 @@ export function estimateArrivals(
     const explicit = parseHM(p.start_time)
     // En vivo, ignoramos horas fijas ya pasadas (usamos "ahora"); las futuras sí anclan.
     if (explicit != null && (!live || explicit >= nowMin!)) {
+      // Si veníamos encadenando, ¿se llega a tiempo a la hora fija? La
+      // proyección es salida de la anterior + trayecto; si supera la hora
+      // fija, se avisa (la cadena posterior sigue anclada a la hora fija,
+      // que es lo que manda — p. ej. un shinkansen no espera).
+      if (clock != null && i > 0) {
+        const prev = places[i - 1]
+        const projected = clock + (segmentDurations[`${prev.id}-${p.id}`] ?? DEFAULT_TRAVEL_MIN)
+        if (projected > explicit) lateFixed[p.id] = projected
+      }
       clock = explicit + effectiveDwellMin(p)
       continue // hora fija: no es estimación
     }
@@ -159,9 +179,10 @@ export function estimateArrivals(
         // (+0). Con GPS en vivo (Ronda E), firstLegTravelMin suma el trayecto
         // real/aproximado desde tu posición — solo aplica aquí, una vez.
         arrival = nowMin! + (firstLegTravelMin ?? 0)
-      } else if (anyExplicit) {
-        continue // hay horas fijas más adelante: no estimamos hacia atrás
       } else {
+        // Inicio del día — también cuando hay horas fijas más adelante
+        // (S6-hotfix): las paradas previas a la primera hora fija se estiman
+        // hacia delante y la hora fija comprueba si se llega (lateFixed).
         arrival = defaultStartMin
       }
     } else {
@@ -173,7 +194,7 @@ export function estimateArrivals(
     if (arrival > dayEndMin) overflowIds.add(p.id)
     clock = arrival + effectiveDwellMin(p)
   }
-  return { arrivals, overflowIds }
+  return { arrivals, overflowIds, lateFixed }
 }
 
 export type DaySummary = {

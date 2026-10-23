@@ -233,7 +233,7 @@ export function DayColumn({
     [approxDurations, segmentDurations],
   )
 
-  const { arrivals, overflowIds } = useMemo(
+  const { arrivals, overflowIds, lateFixed } = useMemo(
     () => estimateArrivals(
       placesForCalc, effectiveSegmentDurations,
       isToday
@@ -659,6 +659,7 @@ export function DayColumn({
                       permanentlyClosed={permanentlyClosedIds?.has(place.id)}
                       estimatedArrival={!overflowIds.has(place.id) && arrivals[place.id] != null ? fmtHM(arrivals[place.id]) : undefined}
                       overflow={overflowIds.has(place.id)}
+                      fixedLate={lateFixed[place.id] != null ? fmtHM(lateFixed[place.id]) : undefined}
                       closingStatus={lateArrival(arrivals[place.id], closingByPlaceId?.[place.id]) ?? undefined}
                       closingTime={closingByPlaceId?.[place.id] != null ? fmtHM(closingByPlaceId[place.id]) : undefined}
                       highlighted={highlightedPlaceId === place.id}
