@@ -1,5 +1,5 @@
 'use client'
-import { memo, useEffect, useMemo, useRef } from 'react'
+import { memo, useEffect, useMemo, useRef, type ReactNode } from 'react'
 import { Map, useMap, useMapsLibrary } from '@vis.gl/react-google-maps'
 import { type Place } from '@/lib/trips/places'
 import { useIsDark } from '@/lib/hooks/useIsDark'
@@ -88,9 +88,11 @@ interface Props {
   badge: string
   /** Sin JSON cargado: solo tu ruta, sin conmutador ni leyenda. */
   minimal?: boolean
+  /** Panel que se pinta sobre el mapa, pegado a la izquierda (historial del día). */
+  overlay?: ReactNode
 }
 
-function CompareMapImpl({ mine, json, color, mode, onModeChange, dayKey, badge, minimal }: Props) {
+function CompareMapImpl({ mine, json, color, mode, onModeChange, dayKey, badge, minimal, overlay }: Props) {
   const isDark = useIsDark()
   const mineLocated = useMemo(() => mine.filter(isLocated), [mine])
   const jsonLocated = useMemo(() => (json ?? []).filter(isLocated), [json])
@@ -158,6 +160,7 @@ function CompareMapImpl({ mine, json, color, mode, onModeChange, dayKey, badge, 
       <div className="absolute right-3.5 bottom-3.5 px-[11px] py-1.5 rounded-full bg-surface shadow-card text-2xs font-semibold text-ink-muted">
         {badge}
       </div>
+      {overlay}
     </div>
   )
 }

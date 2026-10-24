@@ -27,6 +27,7 @@ import { reorderPlaces, type AdjustedDuration } from '@/app/actions/places'
 import { repositionMoves } from '@/lib/trips/ordering'
 import { type MoveData } from './MoveEditor'
 import { DayColumn } from './DayColumn'
+import { type RestoreResult } from '@/app/actions/compare'
 import { DaySuggestions } from './DaySuggestions'
 import { PlaceItem } from './PlaceItem'
 
@@ -56,6 +57,8 @@ interface Props {
   onPlaceFocus?: (place: Place) => void
   /** Título / horario del día — parchea los días en TripDetailView (las actions ya no revalidan). */
   onDayPatched?: (dayId: string, patch: DayPatch) => void
+  /** Ronda S7 — alta en la Lista de deseos (restaurar una versión del día manda paradas allí). */
+  onWishlistAdd?: (place: Place) => void
   onExpenseChange?: (placeId: string, cost: number | null, isShared: boolean, splitCount: number, paidBy: string | null, splitMode: SplitMode, original: AmountOriginal | null) => void
   /** Ronda O — dueño del viaje (fallback de paid_by), miembros seleccionables
    *  en "Es un gasto de…" (ExpenseSheet) y quién mira. */
@@ -123,7 +126,7 @@ const applyDurationChange = (items: PlaceMap, placeId: string, minutes: number |
   return next
 }
 
-export function ItineraryBoard({ days, tripId, tripTitle, destination, items, setItems, segmentModes, segmentDurations, segmentRoutes, onSegmentModeChange, onPlaceFocus, onDayPatched, onExpenseChange, ownerId, members, viewerId, accommodations, wishlistPlaces, flights, closedPlaceIds, permanentlyClosedIds, closingByPlaceId, suggestionsByDay, onNavigateSection, highlightedPlaceId, tripDayEndMin, tripDayStartMin, onOptimizeDay, onUndoOptimize, undoByDay, onManualReorder, canEdit, online, attachments }: Props) {
+export function ItineraryBoard({ days, tripId, tripTitle, destination, items, setItems, segmentModes, segmentDurations, segmentRoutes, onSegmentModeChange, onPlaceFocus, onDayPatched, onWishlistAdd, onExpenseChange, ownerId, members, viewerId, accommodations, wishlistPlaces, flights, closedPlaceIds, permanentlyClosedIds, closingByPlaceId, suggestionsByDay, onNavigateSection, highlightedPlaceId, tripDayEndMin, tripDayStartMin, onOptimizeDay, onUndoOptimize, undoByDay, onManualReorder, canEdit, online, attachments }: Props) {
   // Ronda S3 — recuento de documentos vinculados por día, derivado de la
   // lista compartida (ver comentario de la prop) en vez de una llamada propia.
   const documentCountByDay = useMemo(() => {
@@ -134,6 +137,16 @@ export function ItineraryBoard({ days, tripId, tripTitle, destination, items, se
     }
     return counts
   }, [attachments])
+
+  // Ronda S7 — historial del día: se restauró una versión. Las filas vienen de
+  // select('*') (sin split_member_ids), así que se conservan los de la UI actual.
+  const handleDayRestored = useCallback((dayId: string, result: RestoreResult) => {
+    setItems(prev => {
+      const before = new Map((prev[dayId] ?? []).map(p => [p.id, p]))
+      return { ...prev, [dayId]: result.places.map(p => ({ ...p, split_member_ids: before.get(p.id)?.split_member_ids })) }
+    })
+    for (const p of result.wishlist) onWishlistAdd?.(p)
+  }, [setItems, onWishlistAdd])
 
   const handlePlaceDeleted = useCallback((dayId: string, placeId: string) => {
     setItems(prev => ({ ...prev, [dayId]: (prev[dayId] ?? []).filter(p => p.id !== placeId) }))
@@ -354,6 +367,7 @@ export function ItineraryBoard({ days, tripId, tripTitle, destination, items, se
             onSegmentModeChange={onSegmentModeChange}
             onPlaceFocus={onPlaceFocus}
             onDayPatched={onDayPatched}
+            onDayRestored={handleDayRestored}
             onExpenseChange={onExpenseChange}
             ownerId={ownerId}
             members={members}

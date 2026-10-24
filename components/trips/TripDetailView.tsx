@@ -1302,6 +1302,7 @@ function ItineraryTab({ trip, itinerary, items, setItems, onExpenseChange, owner
         )}
         <ItineraryBoard
           days={itinerary}
+          onWishlistAdd={onWishlistAdd}
           tripId={trip.id}
           tripTitle={trip.title}
           destination={destination}

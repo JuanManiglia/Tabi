@@ -542,3 +542,34 @@ export function withGeocoded<T extends Pick<TripExportData, 'days'>>(data: T, hi
     }),
   }
 }
+
+// ─── Restaurar una versión del día ────────────────────────────────────────────
+
+export interface SnapshotRow { id: string; sort_order: number; [key: string]: unknown }
+
+export interface RestorePlan {
+  /** Filas de la foto que siguen existiendo: vuelven al día con su sort_order. */
+  relink: Array<{ id: string; sortOrder: number }>
+  /** Filas de la foto que ya no existen: se reinsertan desde el jsonb. */
+  reinsert: SnapshotRow[]
+  /** Paradas del día actual que no estaban en la foto: pasan a deseos. */
+  toWishlist: string[]
+}
+
+/**
+ * Plan para volver a una foto del día. `existingIds` = ids de la foto que hoy
+ * siguen en la tabla de paradas (en este día, en deseos o en otro día).
+ * Nunca borra: lo que sobra va a la Lista de deseos.
+ */
+export function buildRestorePlan(
+  snapshot: SnapshotRow[],
+  currentDay: Array<{ id: string }>,
+  existingIds: Set<string>,
+): RestorePlan {
+  const inSnapshot = new Set(snapshot.map(r => r.id))
+  return {
+    relink: snapshot.filter(r => existingIds.has(r.id)).map(r => ({ id: r.id, sortOrder: r.sort_order })),
+    reinsert: snapshot.filter(r => !existingIds.has(r.id)),
+    toWishlist: currentDay.filter(c => !inSnapshot.has(c.id)).map(c => c.id),
+  }
+}

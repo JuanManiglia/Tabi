@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   matchDays, placeKey, matchPlaces, dayMetrics, deltas, buildDayPlan, fullSelection,
-  dayHasDifferences, matchWishlist, proposalToPlace, placesMissingCoords, withGeocoded,
+  dayHasDifferences, matchWishlist, proposalToPlace, placesMissingCoords, withGeocoded, buildRestorePlan,
 } from '../compare'
 import { type Place, type DayWithPlaces } from '../places'
 import { type PlaceExport } from '../export'
@@ -312,5 +312,30 @@ describe('paradas sin ubicación', () => {
     expect(out.days[0].places[1]).toBe(data.days[0].places[1])
     expect(data.days[0].places[0].lat).toBeNull()
     expect(placesMissingCoords(out)).toHaveLength(1)
+  })
+})
+
+describe('buildRestorePlan', () => {
+  const snap = [
+    { id: 'a', sort_order: 1 }, { id: 'b', sort_order: 2 }, { id: 'c', sort_order: 3 },
+  ]
+
+  it('devuelve al día lo que existe, reinserta lo borrado y manda a deseos lo que sobra', () => {
+    const plan = buildRestorePlan(snap, [{ id: 'a' }, { id: 'x' }], new Set(['a', 'b']))
+    expect(plan.relink).toEqual([{ id: 'a', sortOrder: 1 }, { id: 'b', sortOrder: 2 }])
+    expect(plan.reinsert.map(r => r.id)).toEqual(['c'])
+    expect(plan.toWishlist).toEqual(['x'])
+  })
+
+  it('restaurar la misma versión no mueve nada a deseos', () => {
+    const plan = buildRestorePlan(snap, snap, new Set(['a', 'b', 'c']))
+    expect(plan.toWishlist).toEqual([])
+    expect(plan.reinsert).toEqual([])
+  })
+
+  it('nunca pierde una parada actual: o está en la foto o va a deseos', () => {
+    const current = [{ id: 'a' }, { id: 'x' }, { id: 'y' }]
+    const plan = buildRestorePlan(snap, current, new Set(['a']))
+    for (const c of current) expect(snap.some(r => r.id === c.id) || plan.toWishlist.includes(c.id)).toBe(true)
   })
 })

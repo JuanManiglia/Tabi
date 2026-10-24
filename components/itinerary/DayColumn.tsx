@@ -25,6 +25,8 @@ import { SuggestPlacesButton } from './SuggestPlacesButton'
 import { SegmentConnector } from './SegmentConnector'
 import { HotelPinnedItem } from './HotelPinnedItem'
 import { DayWeatherBadge } from './DayWeatherBadge'
+import { DayHistoryButton } from '@/components/compare/DayHistoryButton'
+import { type RestoreResult } from '@/app/actions/compare'
 import { SkipSuggestionsBanner } from './SkipSuggestionsBanner'
 import { NearbyFoodSheet } from '@/components/map/NearbyFoodSheet'
 import { TabiLoader } from '@/components/brand/TabiLoader'
@@ -53,6 +55,8 @@ interface Props {
   canUndoOptimize?: boolean
   onPlaceFocus?: (place: Place) => void
   onDayPatched?: (dayId: string, patch: DayPatch) => void
+  /** Ronda S7 — se restauró una versión del día desde su historial: parchea la UI. */
+  onDayRestored?: (dayId: string, result: RestoreResult) => void
   onExpenseChange?: (placeId: string, cost: number | null, isShared: boolean, splitCount: number, paidBy: string | null, splitMode: SplitMode, original: AmountOriginal | null) => void
   /** Ronda O — dueño del viaje (fallback de paid_by), miembros seleccionables
    *  en "Es un gasto de…" (ExpenseSheet, vía PlaceItem) y quién mira. */
@@ -100,7 +104,7 @@ interface Props {
 export function DayColumn({
   day, dayIndex, places, tripId, tripTitle, destination,
   segmentModes, segmentDurations, segmentRoutes, online,
-  onPlaceAdded, onPlaceDeleted, onSegmentModeChange, onOptimizeDay, onUndoOptimize, canUndoOptimize, onPlaceFocus, onDayPatched, onExpenseChange, ownerId, members, viewerId, onDurationsAdjusted, onDurationChange, onPlacePatched, getMoveData, onMovePlace, isDragging = false,
+  onPlaceAdded, onPlaceDeleted, onSegmentModeChange, onOptimizeDay, onUndoOptimize, canUndoOptimize, onPlaceFocus, onDayPatched, onDayRestored, onExpenseChange, ownerId, members, viewerId, onDurationsAdjusted, onDurationChange, onPlacePatched, getMoveData, onMovePlace, isDragging = false,
   accommodations, wishlistPlaces, flights, allTripPlaces, closedPlaceIds, permanentlyClosedIds, closingByPlaceId, highlightedPlaceId, tripDayEndMin, tripDayStartMin,
   allDays, allItems, canEdit, documentCount = 0,
 }: Props) {
@@ -495,6 +499,15 @@ export function DayColumn({
             ) : null}
             {canEdit && hasMissingDuration && (
               <DurationsAIButton tripId={tripId} dayId={day.id} onAdjusted={onDurationsAdjusted} />
+            )}
+            {canEdit && onDayRestored && (
+              <DayHistoryButton
+                tripId={tripId}
+                dayId={day.id}
+                dayNumber={day.day_number}
+                placesCount={places.length}
+                onRestored={onDayRestored}
+              />
             )}
             {canEdit && (
               <DayScheduleEditor

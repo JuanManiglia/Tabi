@@ -41,7 +41,8 @@ const CHIP_TONE: Record<CardChip['tone'], string> = {
 }
 
 function Fig({ children, delta, kind }: { children: ReactNode; delta?: MetricDelta; kind?: 'min' | 'km' | 'count' }) {
-  const showDelta = delta && delta.delta != null && kind
+  // Sin cambio no se pinta: solo lo que de verdad difiere.
+  const showDelta = delta && delta.delta != null && delta.delta !== 0 && kind
   return (
     <span className="inline-flex items-center gap-1.5 min-h-[22px] px-[9px] py-[3px] rounded-full bg-surface-subtle text-2xs font-semibold text-ink">
       {children}
