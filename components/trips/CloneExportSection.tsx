@@ -1,6 +1,7 @@
 'use client'
 import { useState, useTransition, useRef, useCallback } from 'react'
-import { CalendarPlus, Copy, Download, Layers, Printer } from 'lucide-react'
+import Link from 'next/link'
+import { CalendarPlus, Columns2, Copy, Download, Layers, Printer } from 'lucide-react'
 import { toast } from 'sonner'
 import { cloneTrip, exportTripData, toggleIsTemplate, updateTemplateDescription } from '@/app/actions/trips'
 import { buildTripIcs } from '@/lib/trips/ics'
@@ -137,6 +138,23 @@ export function CloneExportSection({ tripId, isTemplate, isPublic, templateDescr
           <Download size={13} />
           {exportPending ? 'Exportando…' : 'Exportar'}
         </button>
+      </div>
+
+      <hr className="border-ink/[0.06]" />
+
+      {/* Comparar con un JSON (solo escritorio) */}
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <p className="text-sm font-medium text-ink">Comparar con un JSON</p>
+          <p className="text-xs text-ink-muted mt-0.5">Sube otra versión exportada y quédate con lo mejor de cada una, día a día. Solo en la web de escritorio.</p>
+        </div>
+        <Link
+          href={`/trips/${tripId}/comparar`}
+          className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl border border-ink/[0.12] text-ink hover:bg-surface-subtle transition-colors shrink-0"
+        >
+          <Columns2 size={13} />
+          Comparar
+        </Link>
       </div>
 
       <hr className="border-ink/[0.06]" />

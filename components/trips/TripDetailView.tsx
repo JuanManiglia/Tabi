@@ -5,7 +5,7 @@ import { useState, useCallback, useMemo, useRef, useEffect } from 'react'
 import { useRealtimeItinerary } from '@/hooks/useRealtimeItinerary'
 import { AnimatePresence, motion } from 'framer-motion'
 import { toast } from 'sonner'
-import { Calendar, Users, FileText, BedDouble, Plane, Heart } from 'lucide-react'
+import { Calendar, Users, FileText, BedDouble, Plane, Heart, Columns2 } from 'lucide-react'
 import { TripDetailHeader } from './TripDetailHeader'
 import { TripSidebar, TripBottomNav, TRIP_SECTIONS, type TripSection } from './TripSidebar'
 import { BudgetTab } from './BudgetTab'
@@ -1285,6 +1285,15 @@ function ItineraryTab({ trip, itinerary, items, setItems, onExpenseChange, owner
       <div className="w-full md:w-[460px] flex-shrink-0">
         <DaySelector days={itinerary} items={items} initialActiveId={activeDayId} onActiveChange={onActiveDayChange} />
         <PlacesQuotaBar used={placesUsed} limit={placesLimit} />
+        {canEdit && (
+          <Link
+            href={`/trips/${trip.id}/comparar`}
+            className="hidden md:inline-flex items-center gap-1.5 mb-3 px-3 py-1.5 rounded-xl border border-ink/[0.12] bg-surface text-xs font-semibold text-ink hover:bg-surface-subtle transition-colors"
+          >
+            <Columns2 size={13} aria-hidden />
+            Comparar versiones
+          </Link>
+        )}
         {isLive && (
           <div className="flex items-center gap-1.5 mb-3 text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />

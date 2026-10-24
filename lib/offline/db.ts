@@ -9,10 +9,12 @@
 // nombre de BD). Un único punto de apertura + migración evita eso.
 
 const DB_NAME = 'tabi-offline'
-const DB_VERSION = 2
+const DB_VERSION = 3
 
 export const TRIP_SNAPSHOT_STORE = 'trip-snapshots'
 export const SEGMENT_ROUTES_STORE = 'segment-routes'
+/** Ronda S7: el JSON subido en "Comparar versiones", uno por viaje (clave tripId). */
+export const COMPARE_PROPOSAL_STORE = 'compare-proposals'
 /** Índice por `tripId` en `segment-routes` — permite leer todos los
  *  trayectos guardados de un viaje sin recorrer toda la BD. */
 export const SEGMENT_ROUTES_TRIP_INDEX = 'tripId'
@@ -29,6 +31,9 @@ export function openOfflineDb(): Promise<IDBDatabase> {
       if (!db.objectStoreNames.contains(SEGMENT_ROUTES_STORE)) {
         const store = db.createObjectStore(SEGMENT_ROUTES_STORE, { keyPath: 'key' })
         store.createIndex(SEGMENT_ROUTES_TRIP_INDEX, 'tripId', { unique: false })
+      }
+      if (!db.objectStoreNames.contains(COMPARE_PROPOSAL_STORE)) {
+        db.createObjectStore(COMPARE_PROPOSAL_STORE, { keyPath: 'tripId' })
       }
     }
     req.onsuccess = () => resolve(req.result)
