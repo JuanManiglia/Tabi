@@ -4,9 +4,7 @@
 // pisaría el service worker artesanal en el próximo deploy. Motivo de fondo
 // para quitarlo del todo: su runtimeCaching hacía CacheFirst sobre TODA la
 // REST de Supabase (datos de sesión/viaje cacheados a ciegas 24h) — justo lo
-// que R1a evita a mano. La dependencia sigue en package.json sin usarse (npm
-// local roto, no se toca el lockfile); si algún día se arregla npm, se puede
-// desinstalar limpio.
+// que R1a evita a mano. La dependencia ya está desinstalada.
 //
 // Security headers applied to every route. CSP is intentionally permissive on
 // connect/img/script because the app loads Google Maps, Supabase, Unsplash and
