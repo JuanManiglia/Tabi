@@ -5,7 +5,7 @@ import { cn } from '@/lib/utils'
 /**
  * The brand mark for Tabi: a suitcase with a tag bearing 旅 ("travel") and a
  * mountain motif. Source is /public/tabi-icon.png (a clean 1024×1024 export
- * produced by scripts/build-app-icons.mjs from /icon.png at the repo root).
+ * produced by scripts/build-app-icons.mjs from design/brand/icon.png).
  *
  * `variant` controls whether we stack the wordmark below the icon.
  */

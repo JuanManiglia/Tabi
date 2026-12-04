@@ -9,7 +9,7 @@
  *   node scripts/wanderlog-to-tabi.mjs <wanderlog-url|local.html> [out.json]
  *
  * Examples:
- *   node scripts/wanderlog-to-tabi.mjs "https://wanderlog.com/view/XXXX/trip/shared" japan-import.json
+ *   node scripts/wanderlog-to-tabi.mjs "https://wanderlog.com/view/XXXX/trip/shared" scripts/imports/japan-import.json
  *   node scripts/wanderlog-to-tabi.mjs ./saved.html out.json
  *
  * The plan state lives in `window.__MOBX_STATE__` inside the page HTML.

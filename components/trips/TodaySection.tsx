@@ -15,9 +15,9 @@ import {
   estimateArrivals, effectiveDwellMin, parseHM, fmtHM,
   firstLiveAnchorPlace, buildApproxDurations, mergeSegmentDurations,
 } from '@/lib/trips/schedule'
-import { useLiveGps } from '@/hooks/useLiveGps'
-import { useLiveFirstLeg } from '@/hooks/useLiveFirstLeg'
-import { useDayAlerts } from '@/hooks/useDayAlerts'
+import { useLiveGps } from '@/lib/hooks/useLiveGps'
+import { useLiveFirstLeg } from '@/lib/hooks/useLiveFirstLeg'
+import { useDayAlerts } from '@/lib/hooks/useDayAlerts'
 import { requestNotificationPermission } from '@/lib/capacitor'
 import { getDayForecast, weatherMeta, type DayForecast } from '@/lib/weather/forecast'
 import { track } from '@/lib/analytics'

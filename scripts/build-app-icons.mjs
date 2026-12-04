@@ -3,9 +3,9 @@
  * Prepares the source assets that @capacitor/assets consumes to generate every
  * Android / iOS launcher icon + splash variant.
  *
- * Inputs (live at repo root, hand-painted in Pencil):
- *   icon.png    — 1536×1024 PNG with the Tabi mark on transparent / off-white
- *   splash.png  — 1536×1024 PNG, same artwork (we re-bake the background here)
+ * Inputs (live in design/brand/, hand-painted in Pencil):
+ *   design/brand/icon.png    — 1536×1024 PNG with the Tabi mark on transparent / off-white
+ *   design/brand/splash.png  — 1536×1024 PNG, same artwork (we re-bake the background here)
  *
  * Outputs (written to ./assets, picked up by `npx capacitor-assets generate`):
  *   assets/icon-only.png        — 1024×1024, transparent, mark trimmed + centred
@@ -23,8 +23,8 @@ import { mkdir } from 'node:fs/promises'
 import { resolve } from 'node:path'
 
 const ROOT = process.cwd()
-const SRC_ICON   = resolve(ROOT, 'icon.png')
-const SRC_SPLASH = resolve(ROOT, 'splash.png')
+const SRC_ICON   = resolve(ROOT, 'design/brand/icon.png')
+const SRC_SPLASH = resolve(ROOT, 'design/brand/splash.png')
 const OUT        = resolve(ROOT, 'assets')
 
 const BRAND = { r: 0x0F, g: 0x0D, b: 0x0B, alpha: 1 }

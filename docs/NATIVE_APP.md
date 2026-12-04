@@ -18,15 +18,15 @@ El flujo en nativo abre Google en el navegador del sistema (Custom Tabs en Andro
 
 ## Iconos y splash (logo de Tabi)
 
-El icono limpio vive en `public/tabi-icon.png` (1024×1024 transparente, usado in-app por `<TabiLogo>`). Las fuentes ediables están en el root:
+El icono limpio vive en `public/tabi-icon.png` (1024×1024 transparente, usado in-app por `<TabiLogo>`). Las fuentes editables están en `design/brand/`:
 
-- `icon.png` — render del logo en cualquier proporción (lo recorta el script)
-- `splash.png` — render del logo para el splash (lo re-fondea el script)
+- `design/brand/icon.png` — render del logo en cualquier proporción (lo recorta el script)
+- `design/brand/splash.png` — render del logo para el splash (lo re-fondea el script)
 
 Para regenerar iconos + splash en todas las densidades:
 
 ```bash
-node scripts/build-app-icons.mjs     # icon.png/splash.png → assets/*.png
+node scripts/build-app-icons.mjs     # design/brand/*.png → assets/*.png
 npm run native:assets                # assets/*.png → android/ios res folders
 npm run native:sync                  # copia config + JS al proyecto nativo
 ```

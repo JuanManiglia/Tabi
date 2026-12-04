@@ -16,7 +16,7 @@ import { DurationEditor } from './DurationEditor'
 import { TimeEditor } from './TimeEditor'
 import { MoveEditor, type MoveData } from './MoveEditor'
 import { tapLight } from '@/lib/haptics'
-import { usePhotoRetry } from '@/hooks/usePhotoRetry'
+import { usePhotoRetry } from '@/lib/hooks/usePhotoRetry'
 import { effectiveSplitCount, splitModeOf, type BudgetMember, type SplitMode } from '@/lib/trips/budget'
 
 interface PlaceItemProps {

@@ -2,7 +2,7 @@
 import { type AmountOriginal } from '@/lib/currency/convert'
 import Link from 'next/link'
 import { useState, useCallback, useMemo, useRef, useEffect } from 'react'
-import { useRealtimeItinerary } from '@/hooks/useRealtimeItinerary'
+import { useRealtimeItinerary } from '@/lib/hooks/useRealtimeItinerary'
 import { AnimatePresence, motion } from 'framer-motion'
 import { toast } from 'sonner'
 import { Calendar, Users, FileText, BedDouble, Plane, Heart, Columns2 } from 'lucide-react'
