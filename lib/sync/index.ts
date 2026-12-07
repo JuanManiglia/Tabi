@@ -1,0 +1,5 @@
+export type { SyncTable, Row, Op, Snapshot, DeadOp } from './types'
+export { enqueue } from './outbox'
+export { applyOutbox } from './overlay'
+export { drain, classifyError } from './drain'
+export type { SendResult, Sender } from './drain'

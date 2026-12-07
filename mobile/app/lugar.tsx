@@ -1,12 +1,31 @@
 import { Pressable, ScrollView, Text, View } from 'react-native'
-import { useRouter } from 'expo-router'
+import { useLocalSearchParams, useRouter } from 'expo-router'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { font, useTheme } from '../theme'
+import { DEMO_TRIP_ID } from '../data/demo'
+import { mutate, useTrip } from '../data/tripStore'
+import { pad2, selectPlaces } from '../data/places'
 
 export default function Lugar() {
   const t = useTheme()
   const router = useRouter()
   const insets = useSafeAreaInsets()
+  const { id } = useLocalSearchParams<{ id?: string }>()
+  const { view } = useTrip(DEMO_TRIP_ID)
+  const places = selectPlaces(view)
+  const place = places.find(pl => pl.id === id) ?? places.find(pl => pl.visited_at == null) ?? places[0]
+  if (!place) return <View style={{ flex: 1, backgroundColor: t.bg }} />
+  const pos = places.indexOf(place)
+  const prev = places[pos - 1]
+  const nextPlace = places[pos + 1]
+  const visited = place.visited_at != null
+  const walk = place.walk_min ?? 0
+  const toggleVisited = () =>
+    mutate(DEMO_TRIP_ID, {
+      table: 'places', rowId: place.id, kind: 'update',
+      patch: visited ? { visited_at: null, visited_by: null } : { visited_at: new Date().toISOString(), visited_by: 'demo' },
+    })
+  const goTo = (pid: string) => router.replace(`/lugar?id=${pid}`)
 
   const mono = (size: number, extra: object = {}) => ({ fontFamily: font.mono, fontSize: size, ...extra })
   const h2 = { fontFamily: font.cond700, fontSize: 18, color: t.accentText, textTransform: 'uppercase' as const, letterSpacing: 1.08 }
@@ -41,15 +60,15 @@ export default function Lugar() {
           <Pressable accessibilityRole="button" onPress={() => router.back()} style={{ minHeight: 44, justifyContent: 'center' }}>
             <Text style={{ fontFamily: font.mono600, fontSize: 13, color: t.fg, letterSpacing: 0.52 }}>← HOY</Text>
           </Pressable>
-          <Text style={mono(12, { color: t.dim, letterSpacing: 0.72 })}>PARADA 02 / 05</Text>
+          <Text style={mono(12, { color: t.dim, letterSpacing: 0.72 })}>PARADA {pad2(pos + 1)} / {pad2(places.length)}</Text>
         </View>
 
         <View style={{ padding: 20, gap: 14, borderBottomWidth: 1, borderBottomColor: t.line }}>
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 }}>
             <View style={{ gap: 6, flexShrink: 1 }}>
               <Text style={mono(11, { color: t.dim, letterSpacing: 0.88 })}>TEMPLO · HIGASHIYAMA</Text>
-              <Text style={{ fontFamily: font.jp, fontSize: 52, fontWeight: '700', lineHeight: 55, color: t.fg }}>清水寺</Text>
-              <Text accessibilityRole="header" style={{ fontFamily: font.cond700, fontSize: 26, color: t.fg, textTransform: 'uppercase', letterSpacing: 0.52 }}>Kiyomizu-dera</Text>
+              {place.title_ja ? <Text style={{ fontFamily: font.jp, fontSize: 52, fontWeight: '700', lineHeight: 55, color: t.fg }}>{place.title_ja}</Text> : null}
+              <Text accessibilityRole="header" style={{ fontFamily: font.cond700, fontSize: 26, color: t.fg, textTransform: 'uppercase', letterSpacing: 0.52 }}>{place.title}</Text>
             </View>
             <Pressable accessibilityRole="button" style={{ height: 44, paddingHorizontal: 14, borderWidth: 1, borderColor: t.fg, alignItems: 'center', justifyContent: 'center' }}>
               <Text style={{ fontFamily: font.mono600, fontSize: 12, color: t.fg, letterSpacing: 0.48 }}>ENSEÑAR</Text>
@@ -94,21 +113,25 @@ export default function Lugar() {
       <View style={{ paddingTop: 12, paddingHorizontal: 20, paddingBottom: 16 + insets.bottom, borderTopWidth: 1, borderTopColor: t.line, gap: 8 }}>
         <View style={{ flexDirection: 'row', gap: 8 }}>
           {/* Etiqueta y minutos en dos textos de una línea: juntos se partían en pantallas estrechas */}
-          <Pressable accessibilityRole="button" accessibilityLabel="Cómo llegar, 12 minutos" style={{ flex: 1.6, height: 54, backgroundColor: t.accent, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 14, gap: 8 }}>
+          <Pressable accessibilityRole="button" accessibilityLabel={`Cómo llegar, ${walk} minutos`} style={{ flex: 1.6, height: 54, backgroundColor: t.accent, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 14, gap: 8 }}>
             <Text numberOfLines={1} style={{ flexShrink: 1, fontFamily: font.cond700, fontSize: 17, color: t.onAccent, textTransform: 'uppercase', letterSpacing: 0.68 }}>Cómo llegar</Text>
-            <Text numberOfLines={1} style={{ fontFamily: font.mono600, fontSize: 13, color: t.onAccent }}>12 MIN</Text>
+            <Text numberOfLines={1} style={{ fontFamily: font.mono600, fontSize: 13, color: t.onAccent }}>{walk} MIN</Text>
           </Pressable>
-          <Pressable accessibilityRole="button" style={{ flex: 1, height: 54, borderWidth: 1, borderColor: t.fg, alignItems: 'center', justifyContent: 'center' }}>
-            <Text style={{ fontFamily: font.cond700, fontSize: 17, color: t.fg, textTransform: 'uppercase', letterSpacing: 0.68 }}>Visitado</Text>
+          <Pressable accessibilityRole="button" onPress={toggleVisited} style={{ flex: 1, height: 54, borderWidth: 1, borderColor: t.fg, alignItems: 'center', justifyContent: 'center' }}>
+            <Text style={{ fontFamily: font.cond700, fontSize: 17, color: t.fg, textTransform: 'uppercase', letterSpacing: 0.68 }}>{visited ? 'Deshacer' : 'Visitado'}</Text>
           </Pressable>
         </View>
         <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-          <Pressable accessibilityRole="button" onPress={() => router.back()} style={{ minHeight: 44, justifyContent: 'center' }}>
-            <Text style={mono(12, { color: t.dim, letterSpacing: 0.48 })}>← 01 FUSHIMI INARI</Text>
-          </Pressable>
-          <Pressable accessibilityRole="button" style={{ minHeight: 44, justifyContent: 'center' }}>
-            <Text style={mono(12, { color: t.dim, letterSpacing: 0.48 })}>03 SANNENZAKA →</Text>
-          </Pressable>
+          {prev ? (
+            <Pressable accessibilityRole="button" onPress={() => goTo(prev.id)} style={{ minHeight: 44, justifyContent: 'center' }}>
+              <Text style={mono(12, { color: t.dim, letterSpacing: 0.48 })}>← {pad2(pos)} {prev.title.toUpperCase()}</Text>
+            </Pressable>
+          ) : <View />}
+          {nextPlace ? (
+            <Pressable accessibilityRole="button" onPress={() => goTo(nextPlace.id)} style={{ minHeight: 44, justifyContent: 'center' }}>
+              <Text style={mono(12, { color: t.dim, letterSpacing: 0.48 })}>{pad2(pos + 2)} {nextPlace.title.toUpperCase()} →</Text>
+            </Pressable>
+          ) : <View />}
         </View>
       </View>
     </View>

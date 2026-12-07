@@ -43,21 +43,46 @@ por eso tarda en abrir; sin cobertura, se queda en blanco.
 3. En segundo plano pide los cambios a Supabase y actualiza la pantalla.
 4. Con red, se suscribe a Realtime del viaje abierto.
 5. Las escrituras se aplican primero en local y se encolan; la cola se vacía al
-   recuperar red. Conflictos: gana el último cambio (`updated_at`), con
-   `trip_day_snapshots` (migración 043) como red de seguridad por día.
+   recuperar red.
+
+**Modelo elegido (2026-12-07): copia del servidor + cola de cambios encima.**
+- Por viaje se guarda la última copia traída del servidor y una cola ordenada de
+  cambios locales sin confirmar. Lo que pinta la pantalla es la copia con la cola
+  aplicada encima.
+- Los cambios son parches por campo, no filas enteras: si una persona marca
+  "visitado" sin cobertura y otra renombra la misma parada, se conservan los dos.
+  Si tocan el mismo campo, gana el que llega más tarde al servidor.
+- Al volver la red la cola se envía en orden. Un fallo de red para el envío y lo
+  deja todo en cola; un rechazo del servidor (permisos, fila borrada) aparta ese
+  cambio a una lista de descartados con su motivo, para poder avisar al usuario,
+  y sigue con el resto.
+- La copia se trae entera por viaje (unos cientos de filas), así que no hace falta
+  `updated_at` en `places` ni `trip_days` (hoy solo lo tiene `trips`) ni marcas de
+  borrado. `trip_day_snapshots` (migración 043) queda como red de seguridad por día.
+- El núcleo es código puro en `lib/sync/` (cola, superposición, envío), probado con
+  vitest en la raíz. `mobile/` solo pone los adaptadores: SQLite, cliente de
+  Supabase y estado de red.
 
 **Qué se sincroniza:** días, paradas, alojamientos, transportes, reservas,
 adjuntos (el archivo, no solo la URL firmada), fichas de la base de conocimiento de
 las paradas del viaje, rutas ya calculadas y previsión del tiempo.
 
-**Por validar:** librería de sincronización. Candidatos: cola propia sobre
-`expo-sqlite` (más control, más código) o un motor de sincronización para Supabase
-ya hecho. Se decide con una prueba corta antes de construir pantallas.
+**Librería:** cola propia sobre `expo-sqlite`. Motivos: funciona en Expo Go sin
+compilar, no añade un servicio de pago ni otro punto de fallo, y el volumen de datos
+por viaje es pequeño. Los motores ya hechos piden módulos nativos propios o un
+servidor intermedio.
+
+**Por validar en dispositivo:** el adaptador de SQLite y el comportamiento real al
+perder y recuperar cobertura.
 
 ## Sesión
 
 Supabase Auth con el almacenamiento seguro del dispositivo. La sesión se lee en
 local al arrancar; no se bloquea el arranque esperando a refrescar el token.
+
+La 1.x solo tiene acceso con Google. En la app nativa el retorno del acceso llega a
+una dirección propia (`tabi://…`, o `exp://…` mientras se prueba en Expo Go), que
+hay que añadir a las direcciones de retorno permitidas en el panel de Supabase.
 
 ## Cambios de servidor
 

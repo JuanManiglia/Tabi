@@ -7,8 +7,10 @@ import { useFonts, IBMPlexMono_400Regular, IBMPlexMono_500Medium, IBMPlexMono_60
 import { IBMPlexSansCondensed_600SemiBold, IBMPlexSansCondensed_700Bold } from '@expo-google-fonts/ibm-plex-sans-condensed'
 import { IBMPlexSans_400Regular } from '@expo-google-fonts/ibm-plex-sans'
 import { useTheme } from '../theme'
+import { installDemo } from '../data/demo'
 
 SplashScreen.preventAutoHideAsync()
+installDemo()
 
 export default function RootLayout() {
   const t = useTheme()
