@@ -45,7 +45,8 @@ export type TransitStep = {
 
 /** F5 — tarifa del tramo (routes[0].fare). Solo algunos países la devuelven
  *  (Japón sí); el resto deja `fare` ausente/null. */
-export type Fare = { value: number; currency: string; text: string }
+export type { Fare } from '@/lib/trips/travelMode'
+import { type Fare } from '@/lib/trips/travelMode'
 
 export type WalkStep = {
   kind: 'walk'

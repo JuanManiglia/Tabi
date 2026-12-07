@@ -1,11 +1,8 @@
 import { Footprints, Bike, Bus, TrainFront, TrainFrontTunnel, Car } from 'lucide-react'
 import { type DayWithPlaces } from './places'
 
-// TRANSIT = bus; TRANSIT_RAIL = metro/tren; SHINKANSEN = tren bala (los tres
-// van a Google como 'transit' pero con distinto filtro transit_mode — el
-// mismo que TRANSIT_RAIL, Google no separa alta velocidad aparte). Ver
-// app/actions/routes.ts.
-export type TravelMode = 'WALKING' | 'BICYCLING' | 'TRANSIT' | 'TRANSIT_RAIL' | 'DRIVING' | 'SHINKANSEN'
+export type { TravelMode } from './travelMode'
+import { type TravelMode } from './travelMode'
 
 export const DAY_COLORS = [
   '#FF6B6B', '#4B9EF5', '#4CAF82', '#FF9F43',

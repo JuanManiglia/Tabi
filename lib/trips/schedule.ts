@@ -2,8 +2,8 @@
 // encadena la hora aproximada de llegada al resto sumando lo que dura cada visita
 // + el trayecto hasta la siguiente. Lógica pura (sin red ni UI), testeable.
 
-import { type PlaceCategory } from './places'
-import { type TravelMode } from './routes'
+import { type PlaceCategory } from './placeTypes'
+import { type TravelMode } from './travelMode'
 
 // Duración de visita por defecto según categoría — sustituye al fijo de 60 min
 // cuando la parada no tiene `duration_min` puesto a mano. transport a 5 min

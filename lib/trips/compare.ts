@@ -6,8 +6,8 @@
 // plan para aplicar un día entero o paradas sueltas SIN borrar nada (lo que sale
 // del día va a la Lista de deseos).
 
-import { type Place, type DayWithPlaces } from './places'
-import { type TravelMode, TRAVEL_MODE_CONFIG } from './routes'
+import { type Place, type DayWithPlaces } from './placeTypes'
+import { type TravelMode, TRAVEL_MODE_IDS } from './travelMode'
 import { type PlaceExport, type TripExportData } from './export'
 import {
   buildApproxDurations, estimateArrivals, computeDaySummary, haversineKm, parseHM,
@@ -233,7 +233,7 @@ export interface DayMetrics {
   summary: DaySummary
 }
 
-const VALID_MODES = new Set<string>(TRAVEL_MODE_CONFIG.map(c => c.id))
+const VALID_MODES = new Set<string>(TRAVEL_MODE_IDS)
 
 /** Tramos a pie o en bici cuentan como "a pie"; el resto, como transporte. */
 export function isWalkMode(mode: TravelMode): boolean {

@@ -33,6 +33,7 @@ La tesis: **tan bonito como Wanderlog, pero rápido**.
 - [[TRD]] — stack, decisiones técnicas, modelo de costes de APIs, preguntas abiertas
 - [[Arquitectura]] — diagramas de sistema y secuencia, responsabilidades por componente
 - [[Esquema-Backend]] — modelo de datos (ER), migraciones 001–040, modelo RLS de roles
+- [[TRD-v2]] — base técnica de la 2.0: repo, datos local primero, cambios de servidor
 - [[Motor-de-Tiempos]] — deep-dive del subsistema diferencial: estancias, llegadas, GPS en vivo, sugeridor
 
 ## 04 — Diseño
@@ -42,6 +43,7 @@ La tesis: **tan bonito como Wanderlog, pero rápido**.
 ## 05 — Ejecución
 - [[Plan-de-Implementacion]] — crónica de fases hechas + cola de lo aparcado
 - [[Riesgos]] — registro de riesgos con mitigaciones
+- [[Plan-v2]] — **Tabi 2.0**: decisiones V1–V18 tras el viaje a Japón, fases y cabos sueltos
 
 ---
 

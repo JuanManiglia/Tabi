@@ -1,7 +1,7 @@
-import { type DayWithPlaces, type Place } from './places'
+import { type DayWithPlaces, type Place } from './placeTypes'
 import { type Accommodation } from './accommodations'
-import { type Flight, type TransportType } from './flights'
-import { type TripBooking, type BookingKind } from '@/app/actions/bookings'
+import { type Flight, type TransportType } from './flightTypes'
+import { type TripBooking, type BookingKind } from './bookingTypes'
 
 // Matemática del presupuesto (Ronda G/H2) — antes solo sumaba `places`; ahora
 // funde hospedaje, transporte y reservas, cada uno con su propio reparto

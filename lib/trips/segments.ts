@@ -3,10 +3,9 @@
 // guardada, y formatear la tarifa. Ver docs/vault/.../spec-f5 para el modelo
 // completo (segment-routes en IndexedDB, lib/offline/segmentRoutes.ts).
 
-import { type DayWithPlaces } from '@/lib/trips/places'
-import { type PlaceMap } from '@/components/itinerary/ItineraryBoard'
-import { type TravelMode } from '@/lib/trips/routes'
-import { type Fare } from '@/app/actions/routes'
+import { type DayWithPlaces } from '@/lib/trips/placeTypes'
+import { type PlaceMap } from '@/lib/trips/placeTypes'
+import { type TravelMode, type Fare } from '@/lib/trips/travelMode'
 import { convertAmount } from '@/lib/currency/rates'
 import { currencySymbol } from '@/lib/context/CurrencyContext'
 

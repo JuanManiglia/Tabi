@@ -31,7 +31,8 @@ import { type RestoreResult } from '@/app/actions/compare'
 import { DaySuggestions } from './DaySuggestions'
 import { PlaceItem } from './PlaceItem'
 
-export type PlaceMap = Record<string, Place[]>
+export type { PlaceMap } from '@/lib/trips/placeTypes'
+import { type PlaceMap } from '@/lib/trips/placeTypes'
 
 export function buildMap(days: DayWithPlaces[]): PlaceMap {
   return Object.fromEntries(days.map(d => [d.id, [...d.places]]))

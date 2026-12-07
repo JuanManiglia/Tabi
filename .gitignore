@@ -89,3 +89,10 @@ local.properties
 
 # Billing exports / private docs (kept locally, never committed)
 *.pdf
+
+# Expo app (mobile/) — proyecto aparte con su propio node_modules
+/mobile/node_modules/
+/mobile/.expo/
+/mobile/dist/
+/mobile/android/
+/mobile/ios/
