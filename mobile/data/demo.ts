@@ -1,11 +1,10 @@
-// TEMPORAL: todo lo falso vive aquí. Se borra cuando se conecte Supabase
-// (seed, sender y pull reales sustituyen a los de este archivo).
+// TEMPORAL: todo lo falso vive aquí (servidor en memoria de la demo sin login).
 import { applyOutbox } from '@/lib/sync'
 import type { Snapshot } from '@/lib/sync'
 import { loadTripState } from './db'
-import { flush, isOnline, setPull, setSeed, setSender } from './tripStore'
+import { DEMO_TRIP_ID, configureDemo, flush, setDemoOnline } from './tripStore'
 
-export const DEMO_TRIP_ID = 'demo-kioto'
+export { DEMO_TRIP_ID }
 
 const p = (
   id: string, sort_order: number, title: string, title_ja: string | null, start_time: string,
@@ -26,6 +25,15 @@ function seedSnapshot(): Snapshot {
   }
 }
 
+// Interruptor de red propio de la demo (no depende de la red real).
+let demoNet = true
+
+export function setDemoNet(value: boolean) {
+  demoNet = value
+  setDemoOnline(value)
+  if (value) void flush(DEMO_TRIP_ID)
+}
+
 let installed = false
 
 export function installDemo() {
@@ -35,17 +43,19 @@ export function installDemo() {
   // "Servidor" falso en memoria, inicializado desde lo guardado para que tras reiniciar coincida
   let server: Snapshot = loadTripState(DEMO_TRIP_ID)?.snapshot ?? seedSnapshot()
 
-  setSeed(() => seedSnapshot())
-  setSender(async op => {
-    if (!isOnline()) return { ok: false, retry: true, reason: 'sin red' }
-    await new Promise(r => setTimeout(r, 400))
-    // Pudo cortarse la red durante la espera
-    if (!isOnline()) return { ok: false, retry: true, reason: 'sin red' }
-    server = applyOutbox(server, [op]).view
-    return { ok: true }
+  configureDemo({
+    seed: () => seedSnapshot(),
+    send: async op => {
+      if (!demoNet) return { ok: false, retry: true, reason: 'sin red' }
+      await new Promise(r => setTimeout(r, 400))
+      // Pudo cortarse la red durante la espera
+      if (!demoNet) return { ok: false, retry: true, reason: 'sin red' }
+      server = applyOutbox(server, [op]).view
+      return { ok: true }
+    },
+    // Simula el refetch tras enviar
+    pull: async () => ({ places: [...server.places], trip_days: [...server.trip_days] }),
   })
-  // Simula el refetch tras enviar
-  setPull(async () => ({ places: [...server.places], trip_days: [...server.trip_days] }))
 
   void flush(DEMO_TRIP_ID)
 }

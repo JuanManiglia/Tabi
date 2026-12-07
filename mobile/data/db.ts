@@ -1,7 +1,5 @@
 import { openDatabaseSync } from 'expo-sqlite'
-import type { DeadOp, Op, Snapshot } from '@/lib/sync'
-
-export type TripState = { snapshot: Snapshot; outbox: Op[]; dead: DeadOp[]; fetchedAt: number }
+import type { DeadOp, Op, Snapshot, TripState } from '@/lib/sync'
 
 // Apertura síncrona: el primer pintado no necesita await.
 const db = openDatabaseSync('tabi.db')

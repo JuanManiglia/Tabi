@@ -84,11 +84,17 @@ La 1.x solo tiene acceso con Google. En la app nativa el retorno del acceso lleg
 una dirección propia (`tabi://…`, o `exp://…` mientras se prueba en Expo Go), que
 hay que añadir a las direcciones de retorno permitidas en el panel de Supabase.
 
+Probado el 2026-12-07 en Expo Go: con el servidor anunciado por IP de red local
+(`exp://192.168.1.134:8081/…`) Supabase ignora la dirección de retorno, aunque esté
+permitida, y manda a la web. Con el servidor anunciado por nombre
+(`REACT_NATIVE_PACKAGER_HOSTNAME=<ip>.nip.io` antes de `npx expo start --lan`) el
+acceso vuelve a la app. Antes de publicar hay que quitar `exp://**` de la lista.
+
 ## Cambios de servidor
 
 | Cambio | Motivo | Estado |
 |---|---|---|
-| `places.visited_at`, `places.visited_by` (migración 044) | "Visitado" pasa a ser estado del viaje y viaja por Realtime | Escrita, sin aplicar |
+| `places.visited_at`, `places.visited_by` (migración 044) | "Visitado" pasa a ser estado del viaje y viaja por Realtime | Aplicada el 2026-12-07 |
 | Foto del lugar resuelta en servidor al crear la parada | Hoy cada cliente la rellena después; a otros miembros a veces no les llegaba | Pendiente |
 | Tabla de fichas de lugar (base de conocimiento) | Sustituye a `place-guide`, cuya caché vive en memoria del servidor | Pendiente de diseño |
 | Horario efectivo de visita por lugar | El cronograma debe usar el cierre del pabellón, no el del recinto | Va dentro de la ficha |

@@ -1,149 +1,67 @@
 import { useSyncExternalStore } from 'react'
-import { applyOutbox, drain, enqueue } from '@/lib/sync'
-import type { DeadOp, Op, Sender, Snapshot } from '@/lib/sync'
+import { createTripStore } from '@/lib/sync'
+import type { NewOp, Sender, Snapshot, StoreDeps, TripView } from '@/lib/sync'
 import { loadTripState, saveTripState } from './db'
 
-export type TripView = { view: Snapshot; pending: number; dead: DeadOp[]; online: boolean }
-type DistributiveOmit<T, K extends keyof any> = T extends unknown ? Omit<T, K> : never
-export type NewOp = DistributiveOmit<Op, 'opId' | 'createdAt'>
+export type { NewOp, TripView }
 
-type Entry = {
-  snapshot: Snapshot
-  /** Ops que se están enviando ahora mismo. Se apartan de `outbox` para que un
-   *  cambio nuevo no se fusione con una op que quizá ya llegó al servidor. */
-  inflight: Op[]
-  outbox: Op[]
-  dead: DeadOp[]
-  fetchedAt: number
-  flushing: boolean
-  cached: TripView | null
+export const DEMO_TRIP_ID = 'demo-kioto'
+
+// La lógica vive en lib/sync/store.ts (pura y con tests); aquí se cablean dos
+// almacenes con SQLite: el de la demo (servidor falso) y el real (Supabase).
+function makeDeps(): StoreDeps {
+  return {
+    load: loadTripState,
+    save: saveTripState,
+    send: async () => ({ ok: false, retry: true, reason: 'sin sender' }),
+    pull: async () => null,
+    seed: () => ({ places: [], trip_days: [] }),
+    now: Date.now,
+  }
 }
 
-const entries = new Map<string, Entry>()
-const listeners = new Set<() => void>()
-let counter = 0
-let online = true
-let sender: Sender = async () => ({ ok: false, retry: true, reason: 'sin sender' })
-let seed: (tripId: string) => Snapshot = () => ({ places: [], trip_days: [] })
-let pull: (tripId: string) => Promise<Snapshot | null> = async () => null
+type Wiring = { send: Sender; pull: (tripId: string) => Promise<Snapshot | null>; seed: (tripId: string) => Snapshot }
 
-export function setSender(s: Sender) { sender = s }
-export function setSeed(s: (tripId: string) => Snapshot) { seed = s }
-export function setPull(p: (tripId: string) => Promise<Snapshot | null>) { pull = p }
-export function isOnline() { return online }
+const demoDeps = makeDeps()
+const remoteDeps = makeDeps()
+const demoStore = createTripStore(demoDeps)
+const remoteStore = createTripStore(remoteDeps)
 
+export function configureDemo(w: Wiring) { Object.assign(demoDeps, w) }
+export function configureRemote(w: Wiring) { Object.assign(remoteDeps, w) }
+
+const storeFor = (tripId: string) => (tripId === DEMO_TRIP_ID ? demoStore : remoteStore)
+
+// Viajes reales tocados en esta sesión: son los que se vacían al volver la red.
+const loadedReal = new Set<string>()
+function track(tripId: string) {
+  if (tripId !== DEMO_TRIP_ID) loadedReal.add(tripId)
+}
+export const loadedRealTrips = () => [...loadedReal]
+
+// Estado de red compartido; la demo tiene además su interruptor propio.
+export const isOnline = () => remoteStore.isOnline()
 export function setOnline(value: boolean) {
-  if (online === value) return
-  online = value
-  for (const e of entries.values()) e.cached = null
-  emit()
+  remoteStore.setOnline(value)
+  demoStore.setOnline(value)
 }
+export const setDemoOnline = (value: boolean) => demoStore.setOnline(value)
 
-function emit() { listeners.forEach(l => l()) }
-
-function subscribe(l: () => void) {
-  listeners.add(l)
-  return () => { listeners.delete(l) }
+export function mutate(tripId: string, op: NewOp) {
+  track(tripId)
+  storeFor(tripId).mutate(tripId, op)
 }
-
-// Carga perezosa: SQLite si hay estado guardado, si no el seed (que se guarda).
-function ensure(tripId: string): Entry {
-  let e = entries.get(tripId)
-  if (e) return e
-  const saved = loadTripState(tripId)
-  e = {
-    snapshot: saved?.snapshot ?? seed(tripId),
-    inflight: [],
-    outbox: saved?.outbox ?? [],
-    dead: saved?.dead ?? [],
-    fetchedAt: saved?.fetchedAt ?? Date.now(),
-    flushing: false,
-    cached: null,
-  }
-  entries.set(tripId, e)
-  if (!saved) persist(tripId, e)
-  return e
+export function flush(tripId: string) {
+  track(tripId)
+  return storeFor(tripId).flush(tripId)
 }
-
-// Todo lo no confirmado, en orden: lo que está en vuelo y lo encolado después.
-function pendingOps(e: Entry): Op[] {
-  return e.inflight.length ? [...e.inflight, ...e.outbox] : e.outbox
-}
-
-function persist(tripId: string, e: Entry) {
-  // Ops que apuntan a una fila que ya no existe pasan a muertas
-  const { orphaned } = applyOutbox(e.snapshot, pendingOps(e))
-  if (orphaned.length) {
-    const ids = new Set(orphaned.map(o => o.opId))
-    const now = Date.now()
-    // Las que están en vuelo no se tocan: su resultado lo decide el envío.
-    const dropped = e.outbox.filter(o => ids.has(o.opId))
-    if (dropped.length) {
-      e.outbox = e.outbox.filter(o => !ids.has(o.opId))
-      e.dead = [...e.dead, ...dropped.map(op => ({ op, reason: 'la fila ya no existe', failedAt: now }))]
-    }
-  }
-  // Se guarda también lo que está en vuelo: si la app muere a mitad de envío se
-  // reenvía al abrir, así que el envío real tiene que ser idempotente.
-  saveTripState(tripId, { snapshot: e.snapshot, outbox: pendingOps(e), dead: e.dead, fetchedAt: e.fetchedAt })
-}
-
-function commit(tripId: string, e: Entry) {
-  persist(tripId, e)
-  e.cached = null
-  emit()
-}
-
-function getView(tripId: string): TripView {
-  const e = ensure(tripId)
-  if (!e.cached) {
-    const ops = pendingOps(e)
-    e.cached = { view: applyOutbox(e.snapshot, ops).view, pending: ops.length, dead: e.dead, online }
-  }
-  return e.cached
+export function refresh(tripId: string) {
+  track(tripId)
+  return storeFor(tripId).refresh(tripId)
 }
 
 export function useTrip(tripId: string): TripView {
-  return useSyncExternalStore(subscribe, () => getView(tripId))
-}
-
-export function mutate(tripId: string, partial: NewOp) {
-  const e = ensure(tripId)
-  const op = { ...partial, opId: `${Date.now()}-${counter++}`, createdAt: Date.now() } as Op
-  e.outbox = enqueue(e.outbox, op)
-  commit(tripId, e)
-  void flush(tripId)
-}
-
-export async function flush(tripId: string): Promise<void> {
-  const e = ensure(tripId)
-  if (e.flushing) return
-  e.flushing = true
-  try {
-    while (e.outbox.length > 0) {
-      // Lo que se envía se aparta; lo que llegue mientras tanto se encola aparte.
-      e.inflight = e.outbox
-      e.outbox = []
-      const res = await drain(e.inflight, sender, Date.now)
-      // Lo no enviado vuelve delante, y lo nuevo se fusiona encima con las reglas
-      // de siempre (un borrado sobre un alta que no salió cancela los dos).
-      e.outbox = e.outbox.reduce(enqueue, res.remaining)
-      e.inflight = []
-      if (res.dead.length) e.dead = [...e.dead, ...res.dead]
-      if (res.sent.length > 0) {
-        // Lo confirmado pasa a la copia local ya, por si el refetch falla o tarda:
-        // sin esto el cambio desaparecería de la pantalla hasta la siguiente descarga.
-        e.snapshot = applyOutbox(e.snapshot, res.sent).view
-        try {
-          const fresh = await pull(tripId)
-          if (fresh) { e.snapshot = fresh; e.fetchedAt = Date.now() }
-        } catch { /* sin refetch: se queda el snapshot anterior */ }
-      }
-      commit(tripId, e)
-      if (res.remaining.length > 0) break
-    }
-  } finally {
-    if (e.inflight.length) { e.outbox = e.outbox.reduce(enqueue, e.inflight); e.inflight = [] }
-    e.flushing = false
-  }
+  const store = storeFor(tripId)
+  track(tripId)
+  return useSyncExternalStore(store.subscribe, () => store.getView(tripId))
 }

@@ -1,22 +1,135 @@
 import type { Row, Snapshot } from '@/lib/sync'
 
-export type Place = {
+// Forma única para las pantallas, venga de la demo o de Supabase.
+export type Stop = {
   id: string
-  trip_day_id: string
-  sort_order: number
+  dayId: string | null
   title: string
-  title_ja: string | null
-  start_time: string
-  walk_min: number | null
+  titleJa: string | null
+  time: string
+  walkMin: number | null
   tag: string | null
   kind: 'place' | 'food'
-  visited_at: string | null
-  visited_by: string | null
+  visited: boolean
+  category: string | null
+  address: string | null
+  notes: string | null
+  lat: number | null
+  lng: number | null
+  googlePlaceId: string | null
 }
 
-// Lugares del viaje ordenados por sort_order.
-export function selectPlaces(view: Snapshot): Place[] {
-  return (view.places as Row[]).map(r => r as unknown as Place).sort((a, b) => a.sort_order - b.sort_order)
+export type Day = {
+  id: string
+  number: number
+  total: number
+  date: string | null
+  title: string | null
+  city: string | null
+  cityJa: string | null
 }
 
 export const pad2 = (n: number) => String(n).padStart(2, '0')
+
+const str = (v: unknown): string | null => (typeof v === 'string' && v !== '' ? v : null)
+const num = (v: unknown): number | null => {
+  if (typeof v === 'number' && Number.isFinite(v)) return v
+  if (typeof v === 'string' && v.trim() !== '' && Number.isFinite(Number(v))) return Number(v)
+  return null
+}
+
+export function toStop(r: Row): Stop {
+  const start = str(r.start_time)
+  return {
+    id: r.id,
+    dayId: str(r.trip_day_id),
+    title: str(r.title) ?? '',
+    titleJa: str(r.title_ja),
+    time: start ? start.slice(0, 5) : '--:--',
+    walkMin: num(r.walk_min),
+    tag: str(r.tag),
+    kind: r.category === 'food' || r.kind === 'food' ? 'food' : 'place',
+    visited: r.visited_at != null,
+    category: str(r.category),
+    address: str(r.address),
+    notes: str(r.notes),
+    lat: num(r.lat),
+    lng: num(r.lng),
+    googlePlaceId: str(r.google_place_id),
+  }
+}
+
+export function selectDays(view: Snapshot): Day[] {
+  const rows = [...view.trip_days].sort((a, b) => (num(a.day_number) ?? 0) - (num(b.day_number) ?? 0))
+  return rows.map(r => ({
+    id: r.id,
+    number: num(r.day_number) ?? 0,
+    total: num(r.total_days) ?? rows.length,
+    date: str(r.date)?.slice(0, 10) ?? null,
+    title: str(r.title),
+    city: str(r.city),
+    cityJa: str(r.city_ja),
+  }))
+}
+
+export function selectAllStops(view: Snapshot): Stop[] {
+  return [...view.places]
+    .sort((a, b) => (num(a.sort_order) ?? 0) - (num(b.sort_order) ?? 0))
+    .map(toStop)
+}
+
+// Paradas de un día, ya ordenadas por sort_order.
+export function stopsOfDay(view: Snapshot, dayId: string | null): Stop[] {
+  return dayId ? selectAllStops(view).filter(s => s.dayId === dayId) : []
+}
+
+export function localDateString(d: Date = new Date()): string {
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`
+}
+
+// El día de hoy; si no hay, el primero posterior; si no, el primero.
+export function pickDayIndex(days: Day[], today: string = localDateString()): number {
+  if (days.length === 0) return 0
+  const exact = days.findIndex(d => d.date === today)
+  if (exact >= 0) return exact
+  const later = days.findIndex(d => d.date != null && d.date > today)
+  return later >= 0 ? later : 0
+}
+
+const MONTHS = ['ENE', 'FEB', 'MAR', 'ABR', 'MAY', 'JUN', 'JUL', 'AGO', 'SEP', 'OCT', 'NOV', 'DIC']
+const WEEKDAYS = ['DOM', 'LUN', 'MAR', 'MIÉ', 'JUE', 'VIE', 'SÁB']
+
+function parts(date: string) {
+  const [y, m, d] = date.slice(0, 10).split('-').map(Number)
+  return { y, m, d, wd: new Date(y, m - 1, d).getDay() }
+}
+
+// `JUE 12 NOV`
+export function formatDayDate(date: string | null): string | null {
+  if (!date) return null
+  const { m, d, wd } = parts(date)
+  if (!m || !d) return null
+  return `${WEEKDAYS[wd]} ${d} ${MONTHS[m - 1]}`
+}
+
+// `12 NOV → 25 NOV 2026`; null si no hay ninguna fecha.
+export function formatRange(start: string | null, end: string | null): string | null {
+  const s = start ? parts(start) : null
+  const e = end ? parts(end) : null
+  const fmt = (p: { y: number; m: number; d: number }, year: boolean) => `${p.d} ${MONTHS[p.m - 1]}${year ? ` ${p.y}` : ''}`
+  if (s && e) return `${fmt(s, s.y !== e.y)} → ${fmt(e, true)}`
+  if (s) return fmt(s, true)
+  if (e) return fmt(e, true)
+  return null
+}
+
+export const CATEGORY_LABEL: Record<string, string> = {
+  attraction: 'LUGAR', nature: 'NATURALEZA', food: 'COMIDA', hotel: 'HOTEL', transport: 'TRANSPORTE',
+  event: 'EVENTO', shopping: 'COMPRAS', nightlife: 'NOCHE', sport: 'DEPORTE', wellness: 'BIENESTAR', custom: 'OTRO',
+}
+
+export function mapsUrl(s: Stop): string | null {
+  if (s.lat == null || s.lng == null) return null
+  const base = `https://www.google.com/maps/dir/?api=1&destination=${s.lat},${s.lng}&travelmode=transit`
+  return s.googlePlaceId ? `${base}&destination_place_id=${encodeURIComponent(s.googlePlaceId)}` : base
+}

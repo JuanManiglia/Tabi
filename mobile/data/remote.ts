@@ -1,0 +1,131 @@
+import AsyncStorage from '@react-native-async-storage/async-storage'
+import NetInfo from '@react-native-community/netinfo'
+import { classifyError } from '@/lib/sync'
+import type { Op, Row, Sender, SendResult, Snapshot } from '@/lib/sync'
+import { supabase } from './supabase'
+import { configureRemote, flush, isOnline, loadedRealTrips, refresh, setOnline } from './tripStore'
+
+export type TripSummary = { id: string; title: string; start_date: string | null; end_date: string | null }
+
+const TRIPS_KEY = 'tabi.trips.v1'
+
+type PgError = { code?: string; message?: string } | null
+
+// status 0 = fallo de red (fetch): cuenta como "sin status" y se reintenta.
+function fail(status: number | undefined, error: PgError): SendResult {
+  const c = classifyError({ status: status ? status : undefined, code: error?.code, message: error?.message })
+  return { ok: false, ...c }
+}
+
+const send: Sender = async (op: Op) => {
+  if (!supabase) return { ok: false, retry: true, reason: 'sin sesión' }
+  if (!isOnline()) return { ok: false, retry: true, reason: 'sin red' }
+  try {
+    const { data } = await supabase.auth.getSession()
+    if (!data.session) return { ok: false, retry: true, reason: 'sin sesión' }
+
+    if (op.kind === 'update') {
+      const res = await supabase.from(op.table).update(op.patch).eq('id', op.rowId).select('id')
+      if (res.error) return fail(res.status, res.error)
+      if (!res.data || res.data.length === 0) return { ok: false, retry: false, reason: 'sin permiso o fila borrada' }
+      return { ok: true }
+    }
+    if (op.kind === 'insert') {
+      // Idempotente: la op puede reenviarse tras un cierre a mitad de envío.
+      const res = await supabase.from(op.table).upsert(op.row, { onConflict: 'id' })
+      if (res.error) return fail(res.status, res.error)
+      return { ok: true }
+    }
+    const res = await supabase.from(op.table).delete().eq('id', op.rowId)
+    if (res.error) return fail(res.status, res.error)
+    return { ok: true }
+  } catch (e) {
+    return { ok: false, retry: true, reason: e instanceof Error ? e.message : String(e) }
+  }
+}
+
+async function pull(tripId: string): Promise<Snapshot | null> {
+  if (!supabase) return null
+  try {
+    // Siempre '*': una columna que falte en producción no debe romper la descarga.
+    const [days, places] = await Promise.all([
+      supabase.from('trip_days').select('*').eq('trip_id', tripId).order('day_number'),
+      supabase.from('places').select('*').eq('trip_id', tripId).order('sort_order'),
+    ])
+    if (days.error || places.error) return null
+    return { trip_days: (days.data ?? []) as Row[], places: (places.data ?? []) as Row[] }
+  } catch {
+    return null
+  }
+}
+
+let openTripId: string | null = null
+
+// Escucha cambios de `places` del viaje (mismo filtro que la web) y refresca con debounce.
+export function subscribeTrip(tripId: string): () => void {
+  if (!supabase) return () => {}
+  const client = supabase
+  openTripId = tripId
+  let timer: ReturnType<typeof setTimeout> | null = null
+  const channel = client
+    .channel(`trip-places-${tripId}`)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'places', filter: `trip_id=eq.${tripId}` }, () => {
+      if (timer) clearTimeout(timer)
+      timer = setTimeout(() => { void refresh(tripId) }, 300)
+    })
+    .subscribe()
+  return () => {
+    if (timer) clearTimeout(timer)
+    if (openTripId === tripId) openTripId = null
+    void client.removeChannel(channel)
+  }
+}
+
+async function readCache(): Promise<TripSummary[]> {
+  try {
+    const raw = await AsyncStorage.getItem(TRIPS_KEY)
+    const parsed = raw ? JSON.parse(raw) : []
+    return Array.isArray(parsed) ? parsed as TripSummary[] : []
+  } catch {
+    return []
+  }
+}
+
+export async function clearTripsCache(): Promise<void> {
+  try { await AsyncStorage.removeItem(TRIPS_KEY) } catch { /* sin caché */ }
+}
+
+export async function listTrips(): Promise<{ trips: TripSummary[]; fromCache: boolean }> {
+  if (supabase && isOnline()) {
+    try {
+      const { data, error } = await supabase
+        .from('trips')
+        .select('id, title, start_date, end_date')
+        .order('start_date', { ascending: false })
+      if (!error && data) {
+        const trips = data as TripSummary[]
+        try { await AsyncStorage.setItem(TRIPS_KEY, JSON.stringify(trips)) } catch { /* sin caché */ }
+        return { trips, fromCache: false }
+      }
+    } catch { /* cae a la caché */ }
+  }
+  return { trips: await readCache(), fromCache: true }
+}
+
+let installed = false
+
+export function installRemote() {
+  if (installed) return
+  installed = true
+  configureRemote({ send, pull, seed: () => ({ places: [], trip_days: [] }) })
+
+  NetInfo.addEventListener(state => {
+    const on = state.isConnected !== false
+    const was = isOnline()
+    setOnline(on)
+    if (on && !was) {
+      loadedRealTrips().forEach(id => { void flush(id) })
+      if (openTripId) void refresh(openTripId)
+    }
+  })
+}
