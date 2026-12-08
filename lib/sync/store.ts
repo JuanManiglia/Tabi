@@ -97,6 +97,8 @@ export function createTripStore(deps: StoreDeps) {
   }
 
   function commit(tripId: string, e: Entry) {
+    // Tras clear(), un envío que seguía en marcha no debe volver a guardar nada.
+    if (entries.get(tripId) !== e) return
     persist(tripId, e)
     e.cached = null
     emit()
@@ -169,5 +171,18 @@ export function createTripStore(deps: StoreDeps) {
     commit(tripId, e)
   }
 
-  return { subscribe, getView, mutate, flush, refresh, setOnline, isOnline }
+  // Cambios aún sin confirmar de un viaje ya cargado (0 si no se ha abierto).
+  function pendingCount(tripId: string): number {
+    const e = entries.get(tripId)
+    return e ? pendingOps(e).length : 0
+  }
+
+  // Olvida todo lo cargado en memoria (cierre de sesión). Lo guardado en disco
+  // lo borra quien llama; lo que estuviera enviándose ya no se vuelve a guardar.
+  function clear() {
+    entries.clear()
+    emit()
+  }
+
+  return { subscribe, getView, mutate, flush, refresh, setOnline, isOnline, pendingCount, clear }
 }

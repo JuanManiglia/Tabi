@@ -67,6 +67,21 @@ export function loadTripState(tripId: string): TripState | null {
   }
 }
 
+// Borra los viajes guardados salvo el indicado (la demo). Para el cierre de sesión.
+export async function clearTripStates(keepId: string): Promise<void> {
+  for (const id of [...memory.keys()]) if (id !== keepId) memory.delete(id)
+  try {
+    const keys = (await AsyncStorage.getAllKeys()).filter(k => k.startsWith(FALLBACK_PREFIX) && k !== FALLBACK_PREFIX + keepId)
+    if (keys.length) await AsyncStorage.multiRemove(keys)
+  } catch { /* sin reserva guardada */ }
+  if (!db) return
+  try {
+    db.runSync('DELETE FROM trip_state WHERE trip_id != ?', [keepId])
+  } catch (e) {
+    console.warn('clearTripStates', e)
+  }
+}
+
 // Una sola fila por viaje: el upsert es atómico.
 export function saveTripState(tripId: string, state: TripState): void {
   if (!db) {

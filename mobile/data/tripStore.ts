@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react'
 import { createTripStore } from '@/lib/sync'
 import type { NewOp, Sender, Snapshot, StoreDeps, TripView } from '@/lib/sync'
-import { loadTripState, saveTripState } from './db'
+import { clearTripStates, loadTripState, saveTripState } from './db'
 
 export type { NewOp, TripView }
 
@@ -58,6 +58,21 @@ export function flush(tripId: string) {
 export function refresh(tripId: string) {
   track(tripId)
   return storeFor(tripId).refresh(tripId)
+}
+
+// Cierre de sesión: intenta enviar lo pendiente (con tope de tiempo) y después
+// borra los viajes reales de memoria y disco. La demo se queda.
+export async function clearRealTrips(): Promise<void> {
+  const ids = [...loadedReal].filter(id => remoteStore.pendingCount(id) > 0)
+  if (ids.length && remoteStore.isOnline()) {
+    await Promise.race([
+      Promise.allSettled(ids.map(id => remoteStore.flush(id))),
+      new Promise(resolve => setTimeout(resolve, 4000)),
+    ])
+  }
+  loadedReal.clear()
+  remoteStore.clear()
+  await clearTripStates(DEMO_TRIP_ID)
 }
 
 export function useTrip(tripId: string): TripView {

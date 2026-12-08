@@ -151,6 +151,21 @@ function subscribe(l: () => void) {
   return () => { listeners.delete(l) }
 }
 
+// Cierre de sesión: borra las listas de reservas guardadas y los archivos descargados.
+export async function clearDocs(): Promise<void> {
+  try {
+    const keys = (await AsyncStorage.getAllKeys()).filter(k => k.startsWith('tabi.docs.v1.'))
+    if (keys.length) await AsyncStorage.multiRemove(keys)
+  } catch { /* sin copia guardada */ }
+  try {
+    const dir = new Directory(Paths.document, 'trip-docs')
+    if (dir.exists) dir.delete()
+  } catch { /* sin archivos */ }
+  states.clear()
+  version += 1
+  listeners.forEach(l => l())
+}
+
 function localFile(tripId: string, f: DocFile): File {
   const safe = f.name.replace(/[^A-Za-z0-9._-]/g, '_').slice(-60)
   return new File(Paths.document, 'trip-docs', tripId, `${f.id}-${safe}`)

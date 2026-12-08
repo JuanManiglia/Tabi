@@ -317,4 +317,22 @@ describe('createTripStore', () => {
     store.setOnline(true)
     expect(l).toHaveBeenCalledTimes(4)
   })
+
+  it('clear olvida lo cargado y un envío que seguía en marcha no vuelve a guardar', async () => {
+    const { store, env, storage } = makeEnv()
+    env.hold = true
+    store.mutate(T, { table: 'places', rowId: 'p1', kind: 'update', patch: { name: 'X' } })
+    expect(store.pendingCount(T)).toBe(1)
+
+    const seen = vi.fn()
+    store.subscribe(seen)
+    store.clear()
+    storage.clear() // quien llama borra el disco
+    expect(seen).toHaveBeenCalledTimes(1)
+    expect(store.pendingCount(T)).toBe(0)
+
+    env.release(0)
+    await tick()
+    expect(storage.has(T)).toBe(false)
+  })
 })

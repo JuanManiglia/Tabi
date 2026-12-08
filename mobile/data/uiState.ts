@@ -10,6 +10,10 @@ export function getUi(tripId: string): TripUi {
   return store.get(tripId) ?? EMPTY
 }
 
+export function clearUi(): void {
+  store.clear()
+}
+
 export function setUi(tripId: string, patch: Partial<TripUi>): void {
   store.set(tripId, { ...getUi(tripId), ...patch })
 }

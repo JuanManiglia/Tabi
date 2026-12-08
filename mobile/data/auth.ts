@@ -6,7 +6,7 @@ import * as Linking from 'expo-linking'
 import * as WebBrowser from 'expo-web-browser'
 import type { Session } from '@supabase/supabase-js'
 import { supabase } from './supabase'
-import { clearTripsCache } from './remote'
+import { claimDevice, releaseDevice } from './wipe'
 
 WebBrowser.maybeCompleteAuthSession()
 
@@ -22,11 +22,23 @@ function set(next: AuthState) {
   listeners.forEach(l => l())
 }
 
+// La sesión no se publica hasta comprobar que los datos guardados son de esa
+// cuenta. Solo cuenta la última llamada: una respuesta vieja no pisa a otra nueva.
+let adoptSeq = 0
+function adopt(session: Session | null) {
+  const seq = ++adoptSeq
+  if (!session) { set({ session: null, loading: false }); return }
+  if (state.session?.user.id === session.user.id) { set({ session, loading: false }); return }
+  void claimDevice(session.user.id).then(() => {
+    if (seq === adoptSeq) set({ session, loading: false })
+  })
+}
+
 if (supabase) {
   supabase.auth.getSession()
-    .then(({ data }) => set({ session: data.session, loading: false }))
-    .catch(() => set({ session: null, loading: false }))
-  supabase.auth.onAuthStateChange((_event, session) => set({ session, loading: false }))
+    .then(({ data }) => adopt(data.session))
+    .catch(() => adopt(null))
+  supabase.auth.onAuthStateChange((_event, session) => adopt(session))
 }
 
 function subscribe(l: () => void) {
@@ -108,6 +120,7 @@ export async function signInWithGoogle(): Promise<{ ok: true } | { ok: false; re
 }
 
 export async function signOut(): Promise<void> {
-  await clearTripsCache()
+  // Primero se envía lo pendiente y se borra (hace falta la sesión para enviar).
+  await releaseDevice()
   if (supabase) await supabase.auth.signOut()
 }
