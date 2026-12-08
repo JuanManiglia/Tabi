@@ -26,7 +26,8 @@ export type PlaceGuide = {
 }
 
 // Sube cuando cambia el contenido de la guía y conviene regenerar las ya guardadas.
-export const GUIDE_VERSION = 3
+// 4: las de la versión 3 se generaron en producción sin fuentes (consultas fallidas).
+export const GUIDE_VERSION = 4
 
 export const GUIDE_TTL_DAYS = 180
 export const GUIDE_UNKNOWN_TTL_DAYS = 7

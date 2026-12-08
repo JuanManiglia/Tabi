@@ -8,10 +8,11 @@
 // Autenticación igual que place-card: Authorization: Bearer <token de Supabase>.
 // Si la tabla aún no existe (migración 046 sin aplicar) se sigue sin caché.
 
+import { AsyncLocalStorage } from 'node:async_hooks'
 import Anthropic from '@anthropic-ai/sdk'
 import { createClient } from '@supabase/supabase-js'
 import { NextResponse } from 'next/server'
-import { isCardFresh, type PlaceCard } from '@/lib/places/card'
+import type { PlaceCard } from '@/lib/places/card'
 import { fetchCard, mapLimit } from '@/lib/places/fetchCard'
 import {
   GUIDE_SCHEMA,
@@ -37,7 +38,9 @@ const CONCURRENCY = 3
 const ID_RE = /^[A-Za-z0-9_-]{10,200}$/
 const WIKI_TIMEOUT_MS = 6000
 const EXTRACT_MAX_CHARS = 2500
-const WIKI_UA = 'TabiTravelApp/2.0'
+// Wikimedia pide un identificador descriptivo con forma de contacto; uno genérico
+// desde una nube compartida acaba limitado.
+const WIKI_UA = 'TabiTravelApp/2.0 (https://tabi-app-six.vercel.app; guia de lugares)'
 
 const json = (body: unknown, status = 200) =>
   NextResponse.json(body, { status, headers: { 'Cache-Control': 'private, no-store' } })
@@ -59,18 +62,43 @@ const NEARBY_CHARS = 1200
 const JAPONISMO_MAX_QUERIES = 4
 const JAPONISMO_MAX_LINKS = 8
 
-async function getJson(url: string): Promise<unknown> {
+// Fallos de fuentes externas durante la generación de UNA guía (cada guía corre
+// en su propio contexto asíncrono). Sirve para no guardar como definitiva una
+// guía escrita sin fuentes porque Wikipedia o Japonismo no respondieron.
+const sourceErrors = new AsyncLocalStorage<{ n: number }>()
+
+function noteSourceError(url: string, status: number | string) {
+  const store = sourceErrors.getStore()
+  if (store) store.n += 1
+  let host = '?'
+  try { host = new URL(url).host } catch { /* url rara */ }
+  console.warn(JSON.stringify({ evt: 'src_error', host, status }))
+}
+
+async function getJsonOnce(url: string): Promise<{ ok: true; body: unknown } | { ok: false; status: number | string }> {
   const ctrl = new AbortController()
   const timer = setTimeout(() => ctrl.abort(), WIKI_TIMEOUT_MS)
   try {
-    const res = await fetch(url, { headers: { 'User-Agent': WIKI_UA }, signal: ctrl.signal, cache: 'no-store' })
-    if (!res.ok) return null
-    return await res.json()
-  } catch {
-    return null
+    const res = await fetch(url, { headers: { 'User-Agent': WIKI_UA, Accept: 'application/json' }, signal: ctrl.signal, cache: 'no-store' })
+    if (!res.ok) return { ok: false, status: res.status }
+    return { ok: true, body: await res.json() }
+  } catch (e) {
+    return { ok: false, status: e instanceof Error && e.name === 'AbortError' ? 'timeout' : 'network' }
   } finally {
     clearTimeout(timer)
   }
+}
+
+// Un reintento ante límite de peticiones o error del servidor; el resto se da por perdido.
+async function getJson(url: string): Promise<unknown> {
+  let res = await getJsonOnce(url)
+  if (!res.ok && (res.status === 429 || res.status === 'network' || (typeof res.status === 'number' && res.status >= 500))) {
+    await new Promise(r => setTimeout(r, 500 + Math.floor(Math.random() * 500)))
+    res = await getJsonOnce(url)
+  }
+  if (res.ok) return res.body
+  noteSourceError(url, res.status)
+  return null
 }
 
 const asRecord = (v: unknown): Record<string, unknown> | null =>
@@ -284,7 +312,15 @@ async function generateGuide(anthropic: Anthropic, id: string, card: PlaceCard):
   if (!name) return null
   const t0 = Date.now()
 
-  const { extracts, nearby, facts, wikidataUrl, candidates } = await gather(name, card.lat ?? null, card.lng ?? null, card.address ?? null)
+  const errs = { n: 0 }
+  const { extracts, nearby, facts, wikidataUrl, candidates } = await sourceErrors.run(errs, () =>
+    gather(name, card.lat ?? null, card.lng ?? null, card.address ?? null))
+  // Sin ninguna fuente y con fallos de red: no se escribe una guía "de memoria"
+  // que quedaría guardada meses; se deja para el siguiente intento.
+  if (errs.n > 0 && extracts.length === 0 && nearby.length === 0) {
+    console.warn(JSON.stringify({ evt: 'guide_skipped', id, srcErrors: errs.n, ms: Date.now() - t0 }))
+    return null
+  }
   const { system, user } = buildGuidePrompt({
     name,
     address: card.address ?? null,
@@ -327,7 +363,8 @@ async function generateGuide(anthropic: Anthropic, id: string, card: PlaceCard):
     const guide = toPlaceGuide(id, output, sources, MODEL, new Date().toISOString(), links)
     console.log(JSON.stringify({
       evt: 'guide', id, status: guide.status, extracts: extracts.length, nearby: nearby.length,
-      facts: facts.length, candidates: candidates.length, link: guide.links.length > 0, ms: Date.now() - t0,
+      facts: facts.length, candidates: candidates.length, link: guide.links.length > 0,
+      geo: card.lat != null, srcErrors: errs.n, ms: Date.now() - t0,
     }))
     return guide
   } catch (e) {
@@ -386,8 +423,9 @@ export async function GET(req: Request) {
             await sb.from('place_cards').upsert({ google_place_id: id, card, fetched_at: card.fetchedAt })
           } catch { /* caché compartida best-effort */ }
         }
-      } else if (card.lat === undefined && !isCardFresh(card, now)) {
-        // Ficha vieja sin coordenadas y caducada: se refresca para tener ubicación.
+      } else if (card.lat === undefined) {
+        // Ficha guardada antes de tener coordenadas: se refresca ya, aunque no haya
+        // caducado. Sin ubicación no hay búsqueda por cercanía ni enlace de Japonismo.
         const renewed = await fetchCard(id)
         if (renewed) {
           card = renewed
