@@ -93,7 +93,7 @@ export default function Lugar() {
     let alive = true
     void prefetchCards([cardId])
     setGuideBusy(true)
-    void prefetchGuides([cardId]).finally(() => { if (alive) setGuideBusy(false) })
+    void prefetchGuides([cardId], { urgent: true }).finally(() => { if (alive) setGuideBusy(false) })
     return () => { alive = false }
   }, [cardId])
   if (!place) return <View style={{ flex: 1, backgroundColor: t.bg }} />

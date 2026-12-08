@@ -63,7 +63,10 @@ async function fetchBatch(ids: string[], token: string) {
   } catch { /* sin red o error: nos quedamos con lo que haya */ }
 }
 
-export async function prefetchGuides(placeIds: string[]): Promise<void> {
+// `urgent` (la ficha abierta): pide ya esos ids por su cuenta, sin esperar a la
+// cola del día. Generar una guía tarda unos 10 s; sin esto, abrir una parada
+// esperaba a que terminasen todas las del día.
+export async function prefetchGuides(placeIds: string[], opts: { urgent?: boolean } = {}): Promise<void> {
   try {
     const ids = Array.from(new Set(placeIds.filter(Boolean)))
     if (ids.length === 0) return
@@ -74,6 +77,12 @@ export async function prefetchGuides(placeIds: string[]): Promise<void> {
       const g = memory.get(id)
       return !g || !isGuideFresh(g, now)
     })
+    if (opts.urgent) {
+      if (need.length === 0 || !supabase) return
+      const token = (await supabase.auth.getSession()).data.session?.access_token
+      if (token) await fetchBatch(need.slice(0, BATCH), token)
+      return
+    }
     const waiting = need.filter(id => inflight.has(id)).map(id => inflight.get(id)!)
     const fresh = need.filter(id => !inflight.has(id))
 

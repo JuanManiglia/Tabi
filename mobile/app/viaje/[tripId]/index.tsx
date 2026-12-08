@@ -5,6 +5,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { font, useTheme } from '../../../theme'
 import { Chip, DayStrip, Enter, Scrim, TabBar, Tap } from '../../../ui'
+import { StopEditor } from '../../../ui/StopEditor'
 import { DEMO_TRIP_ID, setDemoNet } from '../../../data/demo'
 import { mutate, refresh, useTrip } from '../../../data/tripStore'
 import { subscribeTrip } from '../../../data/remote'
@@ -90,6 +91,29 @@ export default function Hoy() {
       table: 'places', rowId: id, kind: 'update',
       patch: { visited_at: new Date().toISOString(), visited_by: isDemo ? 'demo' : (session?.user.id ?? null) },
     })
+  // Edición del día: los cambios pasan por la misma cola que "visitado", así que
+  // funcionan sin cobertura y se envían al volver la red.
+  const [editing, setEditing] = useState(false)
+  const [editId, setEditId] = useState<string | null>(null)
+  const editStop = editId ? places.find(pl => pl.id === editId) ?? null : null
+  const patchStop = (id: string, patch: Record<string, unknown>) =>
+    mutate(tripId, { table: 'places', rowId: id, kind: 'update', patch })
+  const moveStop = (i: number, dir: -1 | 1) => {
+    const j = i + dir
+    if (j < 0 || j >= places.length) return
+    // Se renumera el día entero: el orden guardado puede venir repetido o con huecos.
+    const order = [...places]
+    order[i] = places[j]
+    order[j] = places[i]
+    order.forEach((s, k) => { if (s.sortOrder !== k) patchStop(s.id, { sort_order: k }) })
+  }
+  const moveToDay = (id: string, dayId: string) => {
+    const target = stopsOfDay(view, dayId)
+    const last = target.reduce((max, s) => Math.max(max, s.sortOrder), -1)
+    patchStop(id, { trip_day_id: dayId, sort_order: last + 1 })
+  }
+  const deleteStop = (id: string) => mutate(tripId, { table: 'places', rowId: id, kind: 'delete' })
+
   const navUrl = next && !isDemo ? mapsUrl(next) : null
   const comoLlegar = () => { if (navUrl) void Linking.openURL(navUrl) }
   const navDisabled = !isDemo && navUrl == null
@@ -270,6 +294,9 @@ export default function Hoy() {
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 20, paddingTop: 26, paddingBottom: 8 }}>
             <Text style={{ fontFamily: font.mono600, fontSize: 11, color: t.dim, letterSpacing: 1.1 }}>RUTA DEL DÍA</Text>
             <View style={{ flex: 1, height: 1, backgroundColor: t.line }} />
+            <Pressable accessibilityRole="button" accessibilityState={{ selected: editing }} onPress={() => setEditing(v => !v)} hitSlop={10} style={{ height: 32, paddingHorizontal: 12, justifyContent: 'center', backgroundColor: editing ? t.accent : t.panel }}>
+              <Text style={{ fontFamily: font.mono600, fontSize: 11, color: editing ? t.onAccent : t.fg, letterSpacing: 0.88 }}>{editing ? 'LISTO' : 'EDITAR'}</Text>
+            </Pressable>
           </View>
         ) : null}
 
@@ -286,7 +313,7 @@ export default function Hoy() {
             const tagColor = done ? t.ok : wet ? t.warn : isNext ? t.accentText : t.dim
             return (
               <Enter key={s.id} index={i + 1}>
-                <Pressable accessibilityRole="button" accessibilityLabel={`${s.time}. ${s.title}. ${tag}`} onPress={() => openLugar(s.id)} style={{ minHeight: 62, flexDirection: 'row', alignItems: 'stretch' }}>
+                <Pressable accessibilityRole="button" accessibilityLabel={editing ? `Editar ${s.title}` : `${s.time}. ${s.title}. ${tag}`} onPress={() => (editing ? setEditId(s.id) : openLugar(s.id))} style={{ minHeight: 62, flexDirection: 'row', alignItems: 'stretch' }}>
                   <View style={{ width: 52, justifyContent: 'center' }}>
                     <Text style={{ fontFamily: isNext ? font.mono600 : font.mono, fontSize: 15, color: done ? t.done : t.fg }}>{s.time}</Text>
                   </View>
@@ -299,7 +326,21 @@ export default function Hoy() {
                     <Text numberOfLines={1} style={{ fontFamily: font.cond600, fontSize: 17, textTransform: 'uppercase', color: done ? t.done : food ? t.accentText : t.fg, textDecorationLine: done ? 'line-through' : 'none' }}>{s.title}</Text>
                     {tag ? <Text style={{ fontFamily: done || wet || isNext ? font.mono600 : font.mono, fontSize: 10, letterSpacing: 0.7, color: tagColor }}>{tag}</Text> : null}
                   </View>
-                  {s.photoUrl ? (
+                  {editing ? (
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, paddingLeft: 8 }}>
+                      {([[-1, '↑', 'Subir'], [1, '↓', 'Bajar']] as const).map(([dir, symbol, verb]) => {
+                        const off = dir === -1 ? i === 0 : i === places.length - 1
+                        return (
+                          <Pressable key={symbol} accessibilityRole="button" accessibilityLabel={`${verb} ${s.title}`} disabled={off} onPress={() => moveStop(i, dir)} style={{ width: 40, height: 44, alignItems: 'center', justifyContent: 'center', backgroundColor: t.panel, opacity: off ? 0.3 : 1 }}>
+                            <Text style={{ fontFamily: font.mono600, fontSize: 17, color: t.fg }}>{symbol}</Text>
+                          </Pressable>
+                        )
+                      })}
+                      <Pressable accessibilityRole="button" accessibilityLabel={`Más opciones de ${s.title}`} onPress={() => setEditId(s.id)} style={{ width: 40, height: 44, alignItems: 'center', justifyContent: 'center', backgroundColor: t.panel }}>
+                        <Text style={{ fontFamily: font.mono600, fontSize: 17, color: t.accentText }}>⋯</Text>
+                      </Pressable>
+                    </View>
+                  ) : s.photoUrl ? (
                     <View style={{ justifyContent: 'center', paddingLeft: 10 }}>
                       <Image source={s.photoUrl} contentFit="cover" transition={150} style={{ width: 46, height: 46, opacity: done ? 0.45 : 1 }} accessible={false} />
                     </View>
@@ -327,6 +368,18 @@ export default function Hoy() {
         viaje: () => router.replace({ pathname: '/viaje/[tripId]/plan', params: { tripId } }),
         entradas: () => router.replace({ pathname: '/viaje/[tripId]/entradas', params: { tripId } }),
       }} />
+
+      {editStop ? (
+        <StopEditor
+          key={editStop.id}
+          stop={editStop}
+          days={days}
+          onClose={() => setEditId(null)}
+          onPatch={patch => patchStop(editStop.id, patch)}
+          onMoveDay={dayId => moveToDay(editStop.id, dayId)}
+          onDelete={() => deleteStop(editStop.id)}
+        />
+      ) : null}
     </View>
   )
 }

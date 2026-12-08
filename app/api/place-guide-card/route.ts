@@ -117,10 +117,12 @@ async function generateGuide(anthropic: Anthropic, id: string, card: PlaceCard):
   try {
     const response = await anthropic.messages.create({
       model: MODEL,
-      max_tokens: 2000,
+      // Margen para el razonamiento del modelo además del JSON (unos 800 tokens).
+      max_tokens: 4000,
       system: [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }],
       messages: [{ role: 'user', content: user }],
-      output_config: { format: { type: 'json_schema', schema: GUIDE_SCHEMA } },
+      // Esfuerzo bajo: es una redacción guiada por extractos; baja la espera por guía.
+      output_config: { effort: 'low', format: { type: 'json_schema', schema: GUIDE_SCHEMA } },
     })
     if (response.stop_reason === 'refusal' || response.stop_reason === 'max_tokens') return null
 

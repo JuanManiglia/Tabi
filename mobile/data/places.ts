@@ -20,6 +20,7 @@ export type Stop = {
   photoUrl: string | null
   endTime: string | null
   durationMin: number | null
+  sortOrder: number
 }
 
 export type Day = {
@@ -63,6 +64,7 @@ export function toStop(r: Row): Stop {
     photoUrl: photo && photo.startsWith('http') ? photo : null,
     endTime: str(r.end_time)?.slice(0, 5) ?? null,
     durationMin: num(r.duration_min),
+    sortOrder: num(r.sort_order) ?? 0,
   }
 }
 

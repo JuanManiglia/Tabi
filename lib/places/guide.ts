@@ -43,7 +43,8 @@ export const GUIDE_SCHEMA: Record<string, unknown> = {
     etiquette: stringList,
     duration: nullableString,
     bestTime: nullableString,
-    setting: { type: ['string', 'null'], enum: ['interior', 'exterior', 'mixto', null] },
+    // anyOf y no `type: ['string','null']` con enum: la API rechaza esa combinación (400).
+    setting: { anyOf: [{ type: 'string', enum: ['interior', 'exterior', 'mixto'] }, { type: 'null' }] },
   },
   required: ['status', 'intro', 'history', 'highlights', 'tips', 'etiquette', 'duration', 'bestTime', 'setting'],
   additionalProperties: false,

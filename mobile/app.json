@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "Tabi",
+    "name": "Tabi 2",
     "slug": "tabi",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -15,7 +15,7 @@
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
-      "package": "app.tabi.travel"
+      "package": "app.tabi.travel.next"
     },
     "web": {
       "favicon": "./assets/images/favicon.png"
@@ -31,7 +31,13 @@
         }
       ],
       "expo-sqlite",
-      "expo-sharing"
+      "expo-sharing",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Tabi usa tu ubicación para mostrarte en el mapa del día."
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,
