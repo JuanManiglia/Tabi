@@ -39,6 +39,7 @@ export function AddStop({ dayLabel, near, onClose, onAddHit, onAddManual }: {
     setHits(null)
     setNotice(res.reason === 'sin red' ? 'SIN CONEXIÓN: NO SE PUEDE BUSCAR. PUEDES AÑADIRLA A MANO.'
       : res.reason === 'sin sesión' ? 'INICIA SESIÓN PARA BUSCAR LUGARES.'
+        : res.reason === 'límite' ? 'HAS LLEGADO AL TOPE DE BÚSQUEDAS DE HOY. PUEDES AÑADIRLA A MANO.'
         : 'LA BÚSQUEDA FALLÓ. INTÉNTALO OTRA VEZ.')
   }
 

@@ -5,6 +5,7 @@
 
 import { createClient } from '@supabase/supabase-js'
 import { NextResponse } from 'next/server'
+import { allowUsage } from '@/lib/places/usage'
 import { SEARCH_FIELD_MASK, toPlaceHits } from '@/lib/places/search'
 
 export const runtime = 'nodejs'
@@ -38,6 +39,11 @@ export async function GET(req: Request) {
   })
   const { data: userData, error: userError } = await sb.auth.getUser(token)
   if (userError || !userData?.user) return json({ error: 'No autenticado' }, 401)
+
+  if (!(await allowUsage(sb, 'search', 1))) {
+    console.warn(JSON.stringify({ evt: 'usage_limit', kind: 'search', n: 1 }))
+    return json({ hits: [], error: 'limite' }, 429)
+  }
 
   const lat = coord(params.get('lat'), -90, 90)
   const lng = coord(params.get('lng'), -180, 180)

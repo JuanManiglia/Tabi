@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Linking, Pressable, ScrollView, Text, View } from 'react-native'
+import { AppState, Linking, Pressable, ScrollView, Text, View } from 'react-native'
 import { Image } from 'expo-image'
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -15,7 +15,8 @@ import { mutate, refresh, useTrip } from '../../../data/tripStore'
 import { subscribeTrip } from '../../../data/remote'
 import { useSession } from '../../../data/auth'
 import { prefetchCards } from '../../../data/cards'
-import { prefetchGuides } from '../../../data/guides'
+import { prefetchGuides, useSettings } from '../../../data/guides'
+import { proposeReplan } from '@/lib/weather/replan'
 import { getUi, setUi } from '../../../data/uiState'
 import { prefetchWeather, useDayWeather, weatherKey } from '../../../data/weather'
 import { centroid, isRainyAt, rainLabel, weatherText } from '@/lib/weather/hourly'
@@ -39,7 +40,14 @@ export default function Hoy() {
   useEffect(() => {
     if (isDemo) return
     void refresh(tripId)
-    return subscribeTrip(tripId)
+    const unsubscribe = subscribeTrip(tripId)
+    // Al volver a la app desde otra (Maps, cámara…) se piden los cambios del grupo:
+    // con la app en segundo plano el aviso en tiempo real puede haberse perdido.
+    const sub = AppState.addEventListener('change', state => { if (state === 'active') void refresh(tripId) })
+    return () => {
+      sub.remove()
+      unsubscribe()
+    }
   }, [tripId, isDemo])
 
   const days = selectDays(view)
@@ -117,6 +125,22 @@ export default function Hoy() {
     patchStop(id, { trip_day_id: dayId, sort_order: last + 1 })
   }
   const deleteStop = (id: string) => mutate(tripId, { table: 'places', rowId: id, kind: 'delete' })
+  // Lluvia: propuesta de cruzar paradas al aire libre con otras bajo techo. El
+  // interior/exterior sale de la guía de cada lugar; sin guía, no se sabe.
+  const settings = useSettings(places.map(pl => pl.googlePlaceId ?? '').filter(Boolean))
+  const replan = weather && rainyStops.length > 0
+    ? proposeReplan(places.map(pl => ({
+      id: pl.id, title: pl.title, time: pl.time, visited: pl.visited, sortOrder: pl.sortOrder,
+      setting: pl.googlePlaceId ? settings[pl.googlePlaceId] ?? null : null,
+    })), weather)
+    : null
+  const [replanOpen, setReplanOpen] = useState(false)
+  const applyReplan = () => {
+    if (!replan) return
+    replan.changes.forEach(c => patchStop(c.id, { start_time: `${c.toTime}:00`, sort_order: c.sortOrder }))
+    setReplanOpen(false)
+  }
+
   // Parada nueva al final del día; se crea en el móvil y se envía por la cola.
   const [adding, setAdding] = useState(false)
   const addStop = (input: { hit?: PlaceHit; title?: string }) => {
@@ -307,6 +331,38 @@ export default function Hoy() {
                 ? `${rainyStops[0].title} coincide con la lluvia.`
                 : `${rainyStops.length} paradas coinciden con la lluvia: ${rainyStops.slice(0, 3).map(s => s.title).join(', ')}${rainyStops.length > 3 ? '…' : ''}.`}
             </Text>
+
+            {/* Propuesta: cruzar paradas al aire libre con otras bajo techo en horas secas */}
+            {replan && !replanOpen ? (
+              <Pressable accessibilityRole="button" onPress={() => setReplanOpen(true)} style={{ minHeight: 40, justifyContent: 'center', alignSelf: 'flex-start' }}>
+                <Text style={{ fontFamily: font.mono600, fontSize: 12, color: t.warn, letterSpacing: 0.6 }}>VER PROPUESTA PARA EVITARLA →</Text>
+              </Pressable>
+            ) : null}
+            {replan && replanOpen ? (
+              <View style={{ marginTop: 6, gap: 8 }}>
+                <Text style={{ fontFamily: font.mono600, fontSize: 10, color: t.warn, letterSpacing: 1 }}>PROPUESTA: INTERCAMBIAR HORAS</Text>
+                {replan.changes.map(c => (
+                  <View key={c.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                    <Text numberOfLines={1} style={{ flex: 1, fontFamily: font.cond600, fontSize: 15, color: t.warnText, textTransform: 'uppercase' }}>{c.title}</Text>
+                    <Text style={{ fontFamily: font.mono, fontSize: 12, color: t.warnText }}>{c.fromTime}</Text>
+                    <Text style={{ fontFamily: font.mono600, fontSize: 12, color: t.warn }}>→ {c.toTime}</Text>
+                  </View>
+                ))}
+                {replan.stillWet.length > 0 ? (
+                  <Text style={{ fontFamily: font.sans, fontSize: 12, lineHeight: 17, color: t.warnText }}>
+                    {replan.stillWet.length === 1 ? 'Una parada sigue bajo la lluvia: no hay hueco bajo techo para cambiarla.' : `${replan.stillWet.length} paradas siguen bajo la lluvia: no hay huecos bajo techo para cambiarlas.`}
+                  </Text>
+                ) : null}
+                <View style={{ flexDirection: 'row', gap: 8, marginTop: 2 }}>
+                  <Tap accessibilityRole="button" onPress={applyReplan} style={{ flex: 1.3, height: 46, alignItems: 'center', justifyContent: 'center', backgroundColor: t.warn }}>
+                    <Text style={{ fontFamily: font.cond700, fontSize: 15, color: t.warnBg, textTransform: 'uppercase', letterSpacing: 0.75 }}>Aplicar</Text>
+                  </Tap>
+                  <Tap accessibilityRole="button" onPress={() => setReplanOpen(false)} style={{ flex: 1, height: 46, alignItems: 'center', justifyContent: 'center', borderWidth: 1.5, borderColor: t.warn }}>
+                    <Text style={{ fontFamily: font.cond700, fontSize: 15, color: t.warn, textTransform: 'uppercase', letterSpacing: 0.75 }}>Ahora no</Text>
+                  </Tap>
+                </View>
+              </View>
+            ) : null}
           </View>
         ) : null}
 

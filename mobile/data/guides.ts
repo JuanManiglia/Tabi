@@ -110,3 +110,22 @@ export function useGuide(placeId: string | null): PlaceGuide | null {
   const getSnapshot = useCallback(() => (placeId ? memory.get(placeId) ?? null : null), [placeId])
   return useSyncExternalStore(subscribe, getSnapshot, getSnapshot)
 }
+
+// Interior/exterior de varios lugares a la vez (para decidir qué mover si llueve).
+// La instantánea es una cadena estable mientras no cambie ningún valor.
+export function useSettings(placeIds: string[]): Record<string, PlaceGuide['setting']> {
+  const key = placeIds.join(',')
+  const getSnapshot = useCallback(
+    () => key.split(',').filter(Boolean).map(id => `${id}=${memory.get(id)?.setting ?? ''}`).join('|'),
+    [key],
+  )
+  const snap = useSyncExternalStore(subscribe, getSnapshot, getSnapshot)
+  const out: Record<string, PlaceGuide['setting']> = {}
+  for (const pair of snap.split('|')) {
+    const at = pair.lastIndexOf('=')
+    if (at <= 0) continue
+    const value = pair.slice(at + 1)
+    out[pair.slice(0, at)] = value === 'interior' || value === 'exterior' || value === 'mixto' ? value : null
+  }
+  return out
+}

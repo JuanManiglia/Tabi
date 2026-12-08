@@ -7,6 +7,7 @@
 
 import { createClient } from '@supabase/supabase-js'
 import { NextResponse } from 'next/server'
+import { allowUsage } from '@/lib/places/usage'
 import { isCardFresh, type PlaceCard } from '@/lib/places/card'
 import { fetchCard, mapLimit } from '@/lib/places/fetchCard'
 
@@ -47,7 +48,15 @@ export async function GET(req: Request) {
     }
   } catch { /* tabla ausente: seguimos sin caché */ }
 
-  const toFetch = ids.filter(id => !cards.has(id))
+  const pending = ids.filter(id => !cards.has(id))
+  // Solo lo que va a Google cuenta para el tope diario; superado, se sirve lo guardado.
+  const allowed = pending.length === 0 || await allowUsage(sb, 'card', pending.length)
+  if (!allowed) console.warn(JSON.stringify({ evt: 'usage_limit', kind: 'card', n: pending.length }))
+  const toFetch = allowed ? pending : []
+  for (const id of allowed ? [] : pending) {
+    const old = stale.get(id)
+    if (old) cards.set(id, old)
+  }
   const fetched = await mapLimit(toFetch, CONCURRENCY, async id => {
     const card = await fetchCard(id)
     if (card) {

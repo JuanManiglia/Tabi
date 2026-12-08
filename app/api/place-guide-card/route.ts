@@ -12,6 +12,7 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 import Anthropic from '@anthropic-ai/sdk'
 import { createClient } from '@supabase/supabase-js'
 import { NextResponse } from 'next/server'
+import { allowUsage } from '@/lib/places/usage'
 import type { PlaceCard } from '@/lib/places/card'
 import { fetchCard, mapLimit } from '@/lib/places/fetchCard'
 import {
@@ -401,7 +402,10 @@ export async function GET(req: Request) {
   } catch { /* tabla ausente: seguimos sin caché */ }
 
   const missing = ids.filter(id => !guides.has(id))
-  if (missing.length > 0) {
+  // Generar guías cuesta (Google y Claude): cuenta para el tope diario del usuario.
+  const allowed = missing.length === 0 || await allowUsage(sb, 'guide', missing.length)
+  if (!allowed) console.warn(JSON.stringify({ evt: 'usage_limit', kind: 'guide', n: missing.length }))
+  if (missing.length > 0 && allowed) {
     // Datos del lugar: solo del servidor (caché de fichas o Google).
     const cards = new Map<string, PlaceCard>()
     try {
