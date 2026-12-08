@@ -15,7 +15,11 @@
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
-      "package": "app.tabi.travel.next"
+      "package": "app.tabi.travel.next",
+      "permissions": [
+        "android.permission.ACCESS_COARSE_LOCATION",
+        "android.permission.ACCESS_FINE_LOCATION"
+      ]
     },
     "web": {
       "favicon": "./assets/images/favicon.png"
@@ -63,6 +67,12 @@
         "projectId": "fa0b04df-6f26-4d7b-9464-82e9e50a515d"
       }
     },
-    "owner": "jmaniglia"
+    "owner": "jmaniglia",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/fa0b04df-6f26-4d7b-9464-82e9e50a515d"
+    }
   }
 }

@@ -82,6 +82,24 @@ export async function clearTripStates(keepId: string): Promise<void> {
   }
 }
 
+// Cambios sin enviar guardados en el móvil, sumando todos los viajes salvo el indicado.
+export function countPendingOps(keepId: string): number {
+  const size = (raw: string): number => {
+    try { const ops = JSON.parse(raw) as unknown; return Array.isArray(ops) ? ops.length : 0 } catch { return 0 }
+  }
+  if (!db) {
+    let n = 0
+    memory.forEach((state, id) => { if (id !== keepId) n += state.outbox.length })
+    return n
+  }
+  try {
+    const rows = db.getAllSync<{ outbox_json: string }>('SELECT outbox_json FROM trip_state WHERE trip_id != ?', [keepId])
+    return rows.reduce((n, r) => n + size(r.outbox_json), 0)
+  } catch {
+    return 0
+  }
+}
+
 // Una sola fila por viaje: el upsert es atómico.
 export function saveTripState(tripId: string, state: TripState): void {
   if (!db) {

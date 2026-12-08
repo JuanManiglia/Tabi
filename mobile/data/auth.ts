@@ -6,6 +6,7 @@ import * as Linking from 'expo-linking'
 import * as WebBrowser from 'expo-web-browser'
 import type { Session } from '@supabase/supabase-js'
 import { supabase } from './supabase'
+import { flushRealTrips, pendingRealOps } from './tripStore'
 import { claimDevice, releaseDevice } from './wipe'
 
 WebBrowser.maybeCompleteAuthSession()
@@ -117,6 +118,13 @@ export async function signInWithGoogle(): Promise<{ ok: true } | { ok: false; re
   } catch (e) {
     return { ok: false, reason: e instanceof Error ? e.message : String(e) }
   }
+}
+
+// Intenta enviar lo pendiente y dice cuántos cambios se perderían al salir ahora.
+export async function unsentBeforeSignOut(): Promise<number> {
+  if (pendingRealOps() === 0) return 0
+  await flushRealTrips()
+  return pendingRealOps()
 }
 
 export async function signOut(): Promise<void> {

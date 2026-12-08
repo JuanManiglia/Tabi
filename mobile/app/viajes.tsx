@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Pressable, RefreshControl, Text, View, useWindowDimensions } from 'react-native'
+import { Alert, Pressable, RefreshControl, Text, View, useWindowDimensions } from 'react-native'
 import Animated from 'react-native-reanimated'
 import { Image } from 'expo-image'
 import { Redirect, useRouter } from 'expo-router'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { font, useTheme } from '../theme'
 import { Chip, Enter, Flap, Scrim, Tap, useParallax } from '../ui'
-import { signOut, useSession } from '../data/auth'
+import { signOut, unsentBeforeSignOut, useSession } from '../data/auth'
 import { listTrips } from '../data/remote'
 import type { TripSummary } from '../data/remote'
 import { formatRange, pad2 } from '../data/places'
@@ -69,9 +69,26 @@ export default function Viajes() {
     await load()
     setRefreshing(false)
   }
-  const exit = async () => {
+  const [leaving, setLeaving] = useState(false)
+  const leave = async () => {
     await signOut()
     router.replace('/login')
+  }
+  // Salir borra lo guardado en el móvil: si queda algo sin enviar, se pregunta antes.
+  const exit = async () => {
+    if (leaving) return
+    setLeaving(true)
+    const unsent = await unsentBeforeSignOut()
+    if (unsent === 0) { await leave(); return }
+    Alert.alert(
+      unsent === 1 ? 'Hay 1 cambio sin enviar' : `Hay ${unsent} cambios sin enviar`,
+      'No han llegado al servidor. Si sales ahora se pierden. Con conexión se envían solos.',
+      [
+        { text: 'Quedarme', style: 'cancel', onPress: () => setLeaving(false) },
+        { text: 'Salir y perderlos', style: 'destructive', onPress: () => { void leave() } },
+      ],
+      { cancelable: true, onDismiss: () => setLeaving(false) },
+    )
   }
   const open = (id: string) => router.push({ pathname: '/viaje/[tripId]', params: { tripId: id } })
 
@@ -144,8 +161,8 @@ export default function Viajes() {
   const topBar = (
     <View style={{ position: 'absolute', top: 0, left: 0, right: 0, paddingTop: insets.top + 10, paddingHorizontal: 20, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
       <Text style={{ fontFamily: font.mono600, fontSize: 12, color: t.fg, letterSpacing: 1.2 }}>TABI · {pad2(items.length)} {items.length === 1 ? 'VIAJE' : 'VIAJES'}</Text>
-      <Pressable accessibilityRole="button" onPress={exit} style={{ minHeight: 44, justifyContent: 'center', paddingLeft: 16 }}>
-        <Text style={{ fontFamily: font.mono600, fontSize: 12, color: t.fg, letterSpacing: 0.48 }}>SALIR</Text>
+      <Pressable accessibilityRole="button" disabled={leaving} onPress={() => { void exit() }} style={{ minHeight: 44, justifyContent: 'center', paddingLeft: 16, opacity: leaving ? 0.5 : 1 }}>
+        <Text style={{ fontFamily: font.mono600, fontSize: 12, color: t.fg, letterSpacing: 0.48 }}>{leaving ? 'SALIENDO…' : 'SALIR'}</Text>
       </Pressable>
     </View>
   )
