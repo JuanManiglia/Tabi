@@ -1,15 +1,19 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Linking, Pressable, ScrollView, Text, View } from 'react-native'
+import { Image } from 'expo-image'
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { font, useTheme } from '../../../theme'
+import { Chip, Enter, Scrim, Tap } from '../../../ui'
 import { DEMO_TRIP_ID, setDemoNet } from '../../../data/demo'
 import { mutate, refresh, useTrip } from '../../../data/tripStore'
 import { subscribeTrip } from '../../../data/remote'
 import { useSession } from '../../../data/auth'
-import { formatDayDate, mapsUrl, pad2, pickDayIndex, selectDays, stopsOfDay } from '../../../data/places'
+import { prefetchCards } from '../../../data/cards'
+import { formatDayDate, localDateString, mapsUrl, pad2, pickDayIndex, selectDays, stopsOfDay } from '../../../data/places'
 
 const tabs = ['Hoy', 'Mapa', 'Viaje', 'Entradas']
+const DAY_CHIP = 54
 
 export default function Hoy() {
   const t = useTheme()
@@ -20,6 +24,7 @@ export default function Hoy() {
   const { session } = useSession()
   const { view, pending, dead, online } = useTrip(tripId)
   const [dayOverride, setDayOverride] = useState<number | null>(null)
+  const strip = useRef<React.ComponentRef<typeof ScrollView>>(null)
 
   // Viaje real: una descarga al abrir y escucha de cambios mientras la pantalla vive.
   useEffect(() => {
@@ -34,7 +39,19 @@ export default function Hoy() {
   const places = stopsOfDay(view, day?.id ?? null)
   const next = places.find(pl => !pl.visited)
   const nextPos = next ? places.indexOf(next) + 1 : 0
-  const others = places.filter(pl => pl !== next)
+  const doneCount = places.filter(pl => pl.visited).length
+  const today = localDateString()
+
+  // Fichas de las paradas del día: se bajan al abrirlo para tenerlas sin cobertura.
+  const cardIds = isDemo ? '' : places.map(pl => pl.googlePlaceId).filter(Boolean).join(',')
+  useEffect(() => {
+    if (cardIds) void prefetchCards(cardIds.split(','))
+  }, [cardIds])
+
+  // La tira de días se coloca sola en el día elegido.
+  useEffect(() => {
+    strip.current?.scrollTo({ x: Math.max(0, (dayIdx - 2) * DAY_CHIP), animated: false })
+  }, [dayIdx, days.length])
 
   const dateLabel = formatDayDate(day?.date ?? null)
   const dayLine = day ? `DÍA ${pad2(day.number)} / ${pad2(day.total)}${dateLabel ? ` · ${dateLabel}` : ''}` : 'SIN DÍAS'
@@ -52,98 +69,145 @@ export default function Hoy() {
   const navDisabled = !isDemo && navUrl == null
 
   const stat = (label: string, value: string, color?: string) => (
-    <View style={{ flex: 1, backgroundColor: t.panel, padding: 10, gap: 3 }}>
+    <View style={{ flex: 1, backgroundColor: t.bg, padding: 10, gap: 3 }}>
       <Text style={{ fontFamily: font.mono, fontSize: 10, color: t.dim, letterSpacing: 0.6 }}>{label}</Text>
       <Text style={{ fontFamily: font.mono600, fontSize: 15, color: color ?? t.fg }}>{value}</Text>
     </View>
   )
 
-  const arrow = (label: string, symbol: string, to: number) => (
-    <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={() => setDayOverride(to)} style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}>
-      <Text style={{ fontFamily: font.mono600, fontSize: 16, color: t.fg }}>{symbol}</Text>
-    </Pressable>
-  )
-  const multi = days.length > 1
-
   const status = pending > 0
     ? { text: `SIN ENVIAR · ${pending}`, color: t.warn }
     : dead.length > 0
       ? { text: `${dead.length} RECHAZADOS`, color: t.warn }
-      : { text: 'AL DÍA', color: t.dim }
+      : { text: 'AL DÍA', color: t.ok }
 
   return (
     <View style={{ flex: 1, backgroundColor: t.bg }}>
-      <View style={{ paddingTop: 8 + insets.top, paddingHorizontal: 20, paddingBottom: 14, borderBottomWidth: 1, borderBottomColor: t.line }}>
-        <Pressable accessibilityRole="button" onPress={goBack} style={{ minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start' }}>
+      <View style={{ paddingTop: 6 + insets.top, paddingHorizontal: 20, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+        <Pressable accessibilityRole="button" onPress={goBack} style={{ minHeight: 44, justifyContent: 'center' }}>
           <Text style={{ fontFamily: font.mono600, fontSize: 13, color: t.fg, letterSpacing: 0.52 }}>← VIAJES</Text>
         </Pressable>
-        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end' }}>
-          <View style={{ gap: 4, flexShrink: 1 }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', marginLeft: multi ? -14 : 0 }}>
-              {multi ? (dayIdx > 0 ? arrow('Día anterior', '‹', dayIdx - 1) : <View style={{ width: 44, height: 44 }} />) : null}
-              <Text style={{ fontFamily: font.mono500, fontSize: 12, color: t.dim, letterSpacing: 0.72 }}>{dayLine}</Text>
-              {multi && dayIdx < days.length - 1 ? arrow('Día siguiente', '›', dayIdx + 1) : null}
-            </View>
-            <Text accessibilityRole="header" style={{ fontFamily: font.cond700, fontSize: 34, lineHeight: 34, color: t.fg, textTransform: 'uppercase', letterSpacing: 0.34 }}>
-              {title}
-              {isDemo && day?.cityJa ? <Text style={{ fontFamily: font.jp, fontSize: 22, fontWeight: '500', color: t.dim, textTransform: 'none' }}> {day.cityJa}</Text> : null}
-            </Text>
-          </View>
-          {isDemo ? (
-            <View style={{ alignItems: 'flex-end', gap: 4 }}>
-              <Text style={{ fontFamily: font.mono600, fontSize: 22, color: t.fg }}>14°</Text>
-              <Text style={{ fontFamily: font.mono600, fontSize: 11, color: t.warn, letterSpacing: 0.66 }}>LLUVIA 15–17</Text>
-            </View>
-          ) : null}
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
+          <View style={{ width: 7, height: 7, backgroundColor: status.color }} />
+          <Text style={{ fontFamily: font.mono600, fontSize: 11, color: status.color, letterSpacing: 0.66 }}>{status.text}</Text>
         </View>
       </View>
 
-      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1 }}>
-        <View style={{ paddingTop: 16, paddingHorizontal: 20, paddingBottom: 18, gap: 12, borderBottomWidth: 1, borderBottomColor: t.line }}>
-          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-            {next ? (
-              <Text style={{ fontFamily: font.mono600, fontSize: 11, letterSpacing: 0.88, color: t.onAccent, backgroundColor: t.accent, paddingVertical: 4, paddingHorizontal: 8 }}>SIGUIENTE · {pad2(nextPos)}/{pad2(places.length)}</Text>
-            ) : <View />}
-            <Text style={{ fontFamily: font.mono, fontSize: 12, color: status.color }}>{status.text}</Text>
+      {days.length > 1 ? (
+        <ScrollView
+          ref={strip}
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          style={{ flexGrow: 0, borderBottomWidth: 1, borderBottomColor: t.line }}
+          contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 4, paddingBottom: 12, gap: 6 }}
+        >
+          {days.map((d, i) => {
+            const selected = i === dayIdx
+            const isToday = d.date === today
+            const wd = formatDayDate(d.date)?.split(' ')[0] ?? ''
+            return (
+              <Pressable
+                key={d.id}
+                accessibilityRole="button"
+                accessibilityState={{ selected }}
+                accessibilityLabel={`Día ${d.number}${isToday ? ', hoy' : ''}`}
+                onPress={() => setDayOverride(i)}
+                style={{ width: DAY_CHIP - 6, height: 54, alignItems: 'center', justifyContent: 'center', gap: 2, backgroundColor: selected ? t.accent : t.panel }}
+              >
+                <Text style={{ fontFamily: font.mono600, fontSize: 18, lineHeight: 21, color: selected ? t.onAccent : t.fg }}>{pad2(d.number)}</Text>
+                <Text style={{ fontFamily: font.mono, fontSize: 9, letterSpacing: 0.54, color: selected ? t.onAccent : isToday ? t.accentText : t.dim }}>{isToday ? 'HOY' : wd}</Text>
+              </Pressable>
+            )
+          })}
+        </ScrollView>
+      ) : null}
+
+      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1, paddingBottom: 20 }}>
+        <View style={{ paddingTop: 18, paddingHorizontal: 20, gap: 8 }}>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end', gap: 12 }}>
+            <View style={{ gap: 6, flexShrink: 1 }}>
+              <Text style={{ fontFamily: font.mono500, fontSize: 12, color: t.dim, letterSpacing: 0.72 }}>{dayLine}</Text>
+              <Text accessibilityRole="header" style={{ fontFamily: font.cond700, fontSize: 40, lineHeight: 40, color: t.fg, textTransform: 'uppercase', letterSpacing: 0.3 }}>
+                {title}
+                {isDemo && day?.cityJa ? <Text style={{ fontFamily: font.jp, fontSize: 24, fontWeight: '500', color: t.dim, textTransform: 'none' }}> {day.cityJa}</Text> : null}
+              </Text>
+            </View>
+            {isDemo ? (
+              <View style={{ alignItems: 'flex-end', gap: 4 }}>
+                <Text style={{ fontFamily: font.mono600, fontSize: 24, color: t.fg }}>14°</Text>
+                <Text style={{ fontFamily: font.mono600, fontSize: 11, color: t.warn, letterSpacing: 0.66 }}>LLUVIA 15–17</Text>
+              </View>
+            ) : null}
           </View>
 
-          {next ? (
-            <>
-              <Pressable accessibilityRole="button" accessibilityLabel={`Abrir ${next.title}`} onPress={() => openLugar(next.id)} style={{ minHeight: 44, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end', gap: 12 }}>
-                <View style={{ gap: 4, flexShrink: 1 }}>
-                  {next.titleJa ? <Text style={{ fontFamily: font.jp, fontSize: 34, fontWeight: '700', lineHeight: 37, color: t.fg }}>{next.titleJa}</Text> : null}
-                  <Text style={{ fontFamily: font.cond600, fontSize: 22, color: t.fg, textTransform: 'uppercase', letterSpacing: 0.44 }}>{next.title}</Text>
-                </View>
-                <View style={{ alignItems: 'flex-end' }}>
-                  <Text style={{ fontFamily: font.mono600, fontSize: 40, lineHeight: 40, color: t.accentText }}>{next.time}</Text>
-                  {next.walkMin != null ? <Text style={{ fontFamily: font.mono, fontSize: 12, color: t.dim, marginTop: 4 }}>{next.walkMin} MIN A PIE</Text> : null}
-                </View>
-              </Pressable>
+          {places.length > 0 ? (
+            <View style={{ gap: 7, paddingTop: 6 }} accessible accessibilityLabel={`${doneCount} de ${places.length} paradas hechas`}>
+              <View style={{ flexDirection: 'row', gap: 3 }}>
+                {places.map(pl => (
+                  <View key={pl.id} style={{ flex: 1, height: 5, backgroundColor: pl.visited ? t.ok : pl === next ? t.accent : t.line }} />
+                ))}
+              </View>
+              <Text style={{ fontFamily: font.mono, fontSize: 11, color: t.dim, letterSpacing: 0.66 }}>{pad2(doneCount)} / {pad2(places.length)} HECHAS</Text>
+            </View>
+          ) : null}
+        </View>
 
+        {next ? (
+          <Enter key={next.id} style={{ marginTop: 18, marginHorizontal: 20, backgroundColor: t.panel, overflow: 'hidden' }}>
+            <Pressable accessibilityRole="button" accessibilityLabel={`Abrir ${next.title}`} onPress={() => openLugar(next.id)}>
+              {next.photoUrl ? (
+                <View style={{ height: 170, backgroundColor: t.photo }}>
+                  <Image source={next.photoUrl} contentFit="cover" transition={250} style={{ flex: 1 }} accessible={false} />
+                  <Scrim height={90} color={t.panel} />
+                </View>
+              ) : null}
+              <View style={{ paddingHorizontal: 16, paddingTop: next.photoUrl ? 0 : 16, marginTop: next.photoUrl ? -13 : 0, gap: 12 }}>
+                <Chip text={`SIGUIENTE · ${pad2(nextPos)}/${pad2(places.length)}`} bg={t.accent} fg={t.onAccent} />
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end', gap: 12 }}>
+                  <View style={{ gap: 4, flex: 1 }}>
+                    {next.titleJa ? <Text style={{ fontFamily: font.jp, fontSize: 34, fontWeight: '700', lineHeight: 38, color: t.fg }}>{next.titleJa}</Text> : null}
+                    <Text numberOfLines={3} style={{ fontFamily: font.cond700, fontSize: next.titleJa ? 22 : 30, lineHeight: next.titleJa ? 25 : 31, color: t.fg, textTransform: 'uppercase', letterSpacing: 0.3 }}>{next.title}</Text>
+                  </View>
+                  <View style={{ alignItems: 'flex-end' }}>
+                    <Text style={{ fontFamily: font.mono600, fontSize: 40, lineHeight: 42, color: t.accentText }}>{next.time}</Text>
+                    {next.walkMin != null ? <Text style={{ fontFamily: font.mono, fontSize: 12, color: t.dim, marginTop: 2 }}>{next.walkMin} MIN A PIE</Text> : null}
+                  </View>
+                </View>
+              </View>
+            </Pressable>
+
+            <View style={{ padding: 16, paddingTop: 14, gap: 10 }}>
               {isDemo ? (
-                <View style={{ flexDirection: 'row', gap: 8 }}>
+                <View style={{ flexDirection: 'row', gap: 6 }}>
                   {stat('PABELLÓN', '→ 18:00')}
                   {stat('ENTRADA', 'ADJUNTA', t.ok)}
                   {stat('GOSHUIN', 'SÍ · 500¥')}
                 </View>
               ) : null}
-
               <View style={{ flexDirection: 'row', gap: 8 }}>
-                <Pressable accessibilityRole="button" disabled={navDisabled} onPress={comoLlegar} style={{ flex: 1.3, height: 52, backgroundColor: t.accent, alignItems: 'center', justifyContent: 'center', opacity: navDisabled ? 0.4 : 1 }}>
-                  <Text style={{ fontFamily: font.cond700, fontSize: 17, color: t.onAccent, textTransform: 'uppercase', letterSpacing: 0.68 }}>Cómo llegar</Text>
-                </Pressable>
-                <Pressable accessibilityRole="button" onPress={() => markVisited(next.id)} style={{ flex: 1, height: 52, borderWidth: 1, borderColor: t.fg, alignItems: 'center', justifyContent: 'center' }}>
-                  <Text style={{ fontFamily: font.cond700, fontSize: 17, color: t.fg, textTransform: 'uppercase', letterSpacing: 0.68 }}>Visitado</Text>
-                </Pressable>
+                <Tap accessibilityRole="button" disabled={navDisabled} onPress={comoLlegar} style={{ flex: 1.3, height: 54, backgroundColor: t.accent, alignItems: 'center', justifyContent: 'center', opacity: navDisabled ? 0.4 : 1 }}>
+                  <Text numberOfLines={1} style={{ fontFamily: font.cond700, fontSize: 17, color: t.onAccent, textTransform: 'uppercase', letterSpacing: 0.68 }}>Cómo llegar</Text>
+                </Tap>
+                <Tap accessibilityRole="button" onPress={() => markVisited(next.id)} style={{ flex: 1, height: 54, borderWidth: 1.5, borderColor: t.fg, alignItems: 'center', justifyContent: 'center' }}>
+                  <Text numberOfLines={1} style={{ fontFamily: font.cond700, fontSize: 17, color: t.fg, textTransform: 'uppercase', letterSpacing: 0.68 }}>Visitado</Text>
+                </Tap>
               </View>
-            </>
-          ) : places.length > 0 ? (
-            <Text accessibilityRole="header" style={{ fontFamily: font.cond700, fontSize: 34, lineHeight: 37, color: t.fg, textTransform: 'uppercase', letterSpacing: 0.34 }}>DÍA COMPLETO</Text>
-          ) : null}
-        </View>
+            </View>
+          </Enter>
+        ) : places.length > 0 ? (
+          <Enter style={{ marginTop: 18, marginHorizontal: 20, padding: 18, gap: 6, backgroundColor: t.panel, borderLeftWidth: 3, borderLeftColor: t.ok }}>
+            <Text accessibilityRole="header" style={{ fontFamily: font.cond700, fontSize: 32, lineHeight: 34, color: t.fg, textTransform: 'uppercase', letterSpacing: 0.3 }}>Día completo</Text>
+            <Text style={{ fontFamily: font.mono, fontSize: 12, color: t.ok, letterSpacing: 0.6 }}>{pad2(places.length)} PARADAS HECHAS</Text>
+          </Enter>
+        ) : (
+          <View style={{ marginTop: 18, marginHorizontal: 20, padding: 18, gap: 6, backgroundColor: t.panel, borderLeftWidth: 3, borderLeftColor: t.line }}>
+            <Text style={{ fontFamily: font.cond700, fontSize: 24, color: t.fg, textTransform: 'uppercase' }}>Día sin paradas</Text>
+            <Text style={{ fontFamily: font.sans, fontSize: 15, lineHeight: 24, color: t.body }}>Añádelas desde la web; aparecerán aquí.</Text>
+          </View>
+        )}
 
         {isDemo ? (
-          <View style={{ paddingVertical: 10, paddingHorizontal: 20, backgroundColor: t.warnBg, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
+          <View style={{ marginTop: 12, marginHorizontal: 20, paddingVertical: 6, paddingHorizontal: 14, backgroundColor: t.warnBg, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
             <Text style={{ flexShrink: 1, fontFamily: font.sans, fontSize: 13, lineHeight: 17.55, color: t.warnText }}>Yasaka-jinja queda bajo la lluvia</Text>
             <Pressable accessibilityRole="link" style={{ minHeight: 44, justifyContent: 'center' }}>
               <Text style={{ fontFamily: font.mono600, fontSize: 12, color: t.warn, letterSpacing: 0.48 }}>REORDENAR</Text>
@@ -151,25 +215,43 @@ export default function Hoy() {
           </View>
         ) : null}
 
-        {places.length === 0 ? (
-          <Text style={{ paddingHorizontal: 20, paddingTop: 16, fontFamily: font.mono, fontSize: 12, color: t.dim, letterSpacing: 0.72 }}>SIN PARADAS</Text>
+        {places.length > 0 ? (
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 20, paddingTop: 26, paddingBottom: 8 }}>
+            <Text style={{ fontFamily: font.mono600, fontSize: 11, color: t.dim, letterSpacing: 1.1 }}>RUTA DEL DÍA</Text>
+            <View style={{ flex: 1, height: 1, backgroundColor: t.line }} />
+          </View>
         ) : null}
 
         <View style={{ paddingHorizontal: 20 }}>
-          {others.map((s, i) => {
+          {places.map((s, i) => {
             const done = s.visited
+            const isNext = s === next
             const rain = !done && s.tag === 'LLUVIA'
             const food = !done && s.kind === 'food'
-            const tag = done ? 'HECHO' : s.tag ?? (s.walkMin != null ? `${s.walkMin} MIN` : '')
+            const tag = done ? 'HECHO' : isNext ? 'SIGUIENTE' : s.tag ?? (s.walkMin != null ? `${s.walkMin} MIN` : s.durationMin != null ? `${s.durationMin} MIN` : '')
+            const tagColor = done ? t.ok : isNext ? t.accentText : rain ? t.warn : t.dim
             return (
-              <Pressable key={s.id} accessibilityRole="button" onPress={() => openLugar(s.id)} style={{ height: 50, flexDirection: 'row', alignItems: 'center', gap: 10, borderBottomWidth: i < others.length - 1 ? 1 : 0, borderBottomColor: t.line }}>
-                <Text style={{ width: 56, fontFamily: font.mono, fontSize: 15, color: done ? t.done : t.fg }}>{s.time}</Text>
-                <Text numberOfLines={1} style={{ flex: 1, fontFamily: font.cond600, fontSize: 16, textTransform: 'uppercase', color: done ? t.done : food ? t.accentText : t.fg }}>{s.title}</Text>
-                <Text style={{
-                  fontFamily: done || rain ? font.mono600 : font.mono, fontSize: 11, letterSpacing: 0.66,
-                  color: done ? t.ok : rain ? t.warn : t.dim,
-                }}>{tag}</Text>
-              </Pressable>
+              <Enter key={s.id} index={i + 1}>
+                <Pressable accessibilityRole="button" accessibilityLabel={`${s.time}. ${s.title}. ${tag}`} onPress={() => openLugar(s.id)} style={{ minHeight: 62, flexDirection: 'row', alignItems: 'stretch' }}>
+                  <View style={{ width: 52, justifyContent: 'center' }}>
+                    <Text style={{ fontFamily: isNext ? font.mono600 : font.mono, fontSize: 15, color: done ? t.done : t.fg }}>{s.time}</Text>
+                  </View>
+                  {/* Raíl: línea continua con un nodo cuadrado por parada */}
+                  <View style={{ width: 22, alignItems: 'center', justifyContent: 'center' }}>
+                    <View style={{ position: 'absolute', top: i === 0 ? '50%' : 0, bottom: i === places.length - 1 ? '50%' : 0, width: 1.5, backgroundColor: t.line }} />
+                    <View style={{ width: isNext ? 12 : 9, height: isNext ? 12 : 9, backgroundColor: done ? t.ok : isNext ? t.accent : t.bg, borderWidth: done || isNext ? 0 : 1.5, borderColor: t.dim }} />
+                  </View>
+                  <View style={{ flex: 1, justifyContent: 'center', paddingLeft: 10, paddingVertical: 10, gap: 3 }}>
+                    <Text numberOfLines={1} style={{ fontFamily: font.cond600, fontSize: 17, textTransform: 'uppercase', color: done ? t.done : food ? t.accentText : t.fg, textDecorationLine: done ? 'line-through' : 'none' }}>{s.title}</Text>
+                    {tag ? <Text style={{ fontFamily: done || rain || isNext ? font.mono600 : font.mono, fontSize: 10, letterSpacing: 0.7, color: tagColor }}>{tag}</Text> : null}
+                  </View>
+                  {s.photoUrl ? (
+                    <View style={{ justifyContent: 'center', paddingLeft: 10 }}>
+                      <Image source={s.photoUrl} contentFit="cover" transition={150} style={{ width: 46, height: 46, opacity: done ? 0.45 : 1 }} accessible={false} />
+                    </View>
+                  ) : null}
+                </Pressable>
+              </Enter>
             )
           })}
         </View>

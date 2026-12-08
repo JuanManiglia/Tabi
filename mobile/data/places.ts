@@ -17,6 +17,9 @@ export type Stop = {
   lat: number | null
   lng: number | null
   googlePlaceId: string | null
+  photoUrl: string | null
+  endTime: string | null
+  durationMin: number | null
 }
 
 export type Day = {
@@ -40,6 +43,7 @@ const num = (v: unknown): number | null => {
 
 export function toStop(r: Row): Stop {
   const start = str(r.start_time)
+  const photo = str(r.photo_url)
   return {
     id: r.id,
     dayId: str(r.trip_day_id),
@@ -56,6 +60,9 @@ export function toStop(r: Row): Stop {
     lat: num(r.lat),
     lng: num(r.lng),
     googlePlaceId: str(r.google_place_id),
+    photoUrl: photo && photo.startsWith('http') ? photo : null,
+    endTime: str(r.end_time)?.slice(0, 5) ?? null,
+    durationMin: num(r.duration_min),
   }
 }
 

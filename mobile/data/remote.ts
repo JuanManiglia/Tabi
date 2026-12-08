@@ -5,7 +5,7 @@ import type { Op, Row, Sender, SendResult, Snapshot } from '@/lib/sync'
 import { supabase } from './supabase'
 import { configureRemote, flush, isOnline, loadedRealTrips, refresh, setOnline } from './tripStore'
 
-export type TripSummary = { id: string; title: string; start_date: string | null; end_date: string | null }
+export type TripSummary = { id: string; title: string; start_date: string | null; end_date: string | null; cover_url?: string | null }
 
 const TRIPS_KEY = 'tabi.trips.v1'
 
@@ -100,7 +100,7 @@ export async function listTrips(): Promise<{ trips: TripSummary[]; fromCache: bo
     try {
       const { data, error } = await supabase
         .from('trips')
-        .select('id, title, start_date, end_date')
+        .select('id, title, start_date, end_date, cover_url')
         .order('start_date', { ascending: false })
       if (!error && data) {
         const trips = data as TripSummary[]

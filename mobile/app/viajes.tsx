@@ -1,17 +1,62 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Pressable, RefreshControl, ScrollView, Text, View } from 'react-native'
+import { Pressable, RefreshControl, Text, View, useWindowDimensions } from 'react-native'
+import Animated from 'react-native-reanimated'
+import { Image } from 'expo-image'
 import { Redirect, useRouter } from 'expo-router'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { font, useTheme } from '../theme'
+import { Chip, Enter, Flap, Scrim, Tap, useParallax } from '../ui'
 import { signOut, useSession } from '../data/auth'
 import { listTrips } from '../data/remote'
 import type { TripSummary } from '../data/remote'
-import { formatRange } from '../data/places'
+import { formatRange, pad2 } from '../data/places'
+
+const MONTHS = ['ENE', 'FEB', 'MAR', 'ABR', 'MAY', 'JUN', 'JUL', 'AGO', 'SEP', 'OCT', 'NOV', 'DIC']
+const DAY_MS = 86_400_000
+
+// Fechas 'YYYY-MM-DD' como día civil local, sin desfase de zona horaria.
+function toDay(iso: string | null): number | null {
+  if (!iso) return null
+  const [y, m, d] = iso.slice(0, 10).split('-').map(Number)
+  if (!y || !m || !d) return null
+  return Math.round(new Date(y, m - 1, d).getTime() / DAY_MS)
+}
+
+type Phase = 'now' | 'next' | 'past' | 'undated'
+type Item = {
+  trip: TripSummary; phase: Phase; days: number | null; status: string; start: number | null
+  // Cifra grande del destacado y su leyenda.
+  figure: string | null; figureLabel: string
+}
+
+function describe(trip: TripSummary, today: number): Item {
+  const start = toDay(trip.start_date)
+  const end = toDay(trip.end_date) ?? start
+  const days = start != null && end != null ? end - start + 1 : null
+  const base = { trip, days, start }
+  if (start == null || end == null) return { ...base, phase: 'undated', status: 'SIN FECHAS', figure: null, figureLabel: '' }
+  if (today > end) return { ...base, phase: 'past', status: 'HECHO', figure: null, figureLabel: '' }
+  if (today >= start) {
+    const n = today - start + 1
+    return { ...base, phase: 'now', status: `EN CURSO · DÍA ${n} DE ${days}`, figure: pad2(n), figureLabel: `DÍA DE ${days}` }
+  }
+  const left = start - today
+  return {
+    ...base, phase: 'next', status: left === 1 ? 'SALE MAÑANA' : `FALTAN ${left} DÍAS`,
+    figure: String(left).padStart(2, '0'), figureLabel: left === 1 ? 'DÍA PARA SALIR' : 'DÍAS PARA SALIR',
+  }
+}
+
+function cover(trip: TripSummary): string | null {
+  return trip.cover_url && trip.cover_url.startsWith('http') ? trip.cover_url : null
+}
 
 export default function Viajes() {
   const t = useTheme()
   const router = useRouter()
   const insets = useSafeAreaInsets()
+  const win = useWindowDimensions()
+  const { onScroll, imageStyle } = useParallax()
   const { session, loading } = useSession()
   const [data, setData] = useState<{ trips: TripSummary[]; fromCache: boolean } | null>(null)
   const [refreshing, setRefreshing] = useState(false)
@@ -28,48 +73,156 @@ export default function Viajes() {
     await signOut()
     router.replace('/login')
   }
+  const open = (id: string) => router.push({ pathname: '/viaje/[tripId]', params: { tripId: id } })
 
   if (!loading && !session) return <Redirect href="/login" />
 
+  const now = new Date()
+  const today = Math.round(new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime() / DAY_MS)
+  const items = (data?.trips ?? []).map(trip => describe(trip, today))
+  // Destacado: el viaje en curso; si no hay, el siguiente en salir.
+  const upcoming = items
+    .filter(i => i.phase === 'now' || i.phase === 'next')
+    .sort((a, b) => (a.start ?? 0) - (b.start ?? 0))
+  const hero = upcoming[0] ?? null
+  const later = upcoming.slice(1)
+  const undated = items.filter(i => i.phase === 'undated')
+  const past = items.filter(i => i.phase === 'past').sort((a, b) => (b.start ?? 0) - (a.start ?? 0))
+
+  const section = (label: string, count: number) => (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 20, paddingTop: 30, paddingBottom: 12 }}>
+      <Text style={{ fontFamily: font.mono600, fontSize: 11, color: t.dim, letterSpacing: 1.1 }}>{label}</Text>
+      <View style={{ flex: 1, height: 1, backgroundColor: t.line }} />
+      <Text style={{ fontFamily: font.mono, fontSize: 11, color: t.dim, letterSpacing: 0.44 }}>{pad2(count)}</Text>
+    </View>
+  )
+
+  let order = 0
+  const row = (item: Item, dimmed: boolean) => {
+    const { trip } = item
+    const src = cover(trip)
+    const d = trip.start_date ? trip.start_date.slice(0, 10).split('-').map(Number) : null
+    order += 1
+    return (
+      <Enter key={trip.id} index={order}>
+        <Tap
+          accessibilityRole="button"
+          accessibilityLabel={`${trip.title}. ${item.status}`}
+          onPress={() => open(trip.id)}
+          style={{
+            flexDirection: 'row', alignItems: 'stretch', marginHorizontal: 20, marginBottom: 8, minHeight: 84,
+            backgroundColor: t.panel, borderLeftWidth: 3, borderLeftColor: dimmed ? t.line : t.accent, overflow: 'hidden',
+          }}
+        >
+          <View style={{ width: 66, alignItems: 'center', justifyContent: 'center', borderRightWidth: 1, borderRightColor: t.line }}>
+            {d ? (
+              <>
+                <Text style={{ fontFamily: font.mono600, fontSize: 24, lineHeight: 28, color: dimmed ? t.done : t.fg }}>{pad2(d[2])}</Text>
+                <Text style={{ fontFamily: font.mono, fontSize: 10, color: t.dim, letterSpacing: 0.6 }}>{MONTHS[d[1] - 1]} {String(d[0]).slice(2)}</Text>
+              </>
+            ) : (
+              <Text style={{ fontFamily: font.mono600, fontSize: 24, color: t.dim }}>--</Text>
+            )}
+          </View>
+          <View style={{ flex: 1, justifyContent: 'center', paddingHorizontal: 14, paddingVertical: 12, gap: 6 }}>
+            <Text numberOfLines={2} style={{ fontFamily: font.cond700, fontSize: 21, lineHeight: 23, color: dimmed ? t.body : t.fg, textTransform: 'uppercase', letterSpacing: 0.21 }}>{trip.title}</Text>
+            <Text numberOfLines={1} style={{ fontFamily: font.mono, fontSize: 11, color: dimmed ? t.dim : t.accentText, letterSpacing: 0.44 }}>
+              {item.status}{item.days ? ` · ${item.days} ${item.days === 1 ? 'DÍA' : 'DÍAS'}` : ''}
+            </Text>
+          </View>
+          {src ? <Image source={src} contentFit="cover" transition={200} style={{ width: 92, opacity: dimmed ? 0.5 : 1 }} accessible={false} /> : null}
+        </Tap>
+      </Enter>
+    )
+  }
+
+  const heroSrc = hero ? cover(hero.trip) : null
+  const heroRange = hero ? formatRange(hero.trip.start_date, hero.trip.end_date) : null
+  const heroH = Math.round(Math.min(Math.max(win.height * 0.52, 340), 520))
+  const topBarH = insets.top + 62
+
+  const topBar = (
+    <View style={{ position: 'absolute', top: 0, left: 0, right: 0, paddingTop: insets.top + 10, paddingHorizontal: 20, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+      <Text style={{ fontFamily: font.mono600, fontSize: 12, color: t.fg, letterSpacing: 1.2 }}>TABI · {pad2(items.length)} {items.length === 1 ? 'VIAJE' : 'VIAJES'}</Text>
+      <Pressable accessibilityRole="button" onPress={exit} style={{ minHeight: 44, justifyContent: 'center', paddingLeft: 16 }}>
+        <Text style={{ fontFamily: font.mono600, fontSize: 12, color: t.fg, letterSpacing: 0.48 }}>SALIR</Text>
+      </Pressable>
+    </View>
+  )
+
   return (
     <View style={{ flex: 1, backgroundColor: t.bg }}>
-      <View style={{ paddingTop: 26 + insets.top, paddingHorizontal: 20, paddingBottom: 14, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end', borderBottomWidth: 1, borderBottomColor: t.line }}>
-        <Text accessibilityRole="header" style={{ fontFamily: font.cond700, fontSize: 34, lineHeight: 34, color: t.fg, textTransform: 'uppercase', letterSpacing: 0.34 }}>Viajes</Text>
-        <Pressable accessibilityRole="button" onPress={exit} style={{ minHeight: 44, justifyContent: 'center' }}>
-          <Text style={{ fontFamily: font.mono600, fontSize: 12, color: t.dim, letterSpacing: 0.48 }}>SALIR</Text>
-        </Pressable>
-      </View>
-      <ScrollView
+      <Animated.ScrollView
+        onScroll={onScroll}
+        scrollEventThrottle={16}
         style={{ flex: 1 }}
-        contentContainerStyle={{ flexGrow: 1, paddingBottom: insets.bottom + 16 }}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={t.dim} />}
+        contentContainerStyle={{ flexGrow: 1, paddingBottom: insets.bottom + 28 }}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={t.dim} progressViewOffset={insets.top} />}
       >
+        {hero ? (
+          <>
+            <View style={{ height: heroH, backgroundColor: t.panel, overflow: 'hidden' }}>
+              {heroSrc ? (
+                <Animated.View style={[{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }, imageStyle]}>
+                  <Image source={heroSrc} contentFit="cover" transition={300} style={{ flex: 1 }} accessible={false} />
+                </Animated.View>
+              ) : (
+                // Sin portada: 旅 (tabi, "viaje") como marca de agua.
+                <Text accessible={false} style={{ position: 'absolute', right: -40, top: insets.top + 10, fontFamily: font.jp, fontSize: 340, lineHeight: 380, fontWeight: '700', color: t.line }}>旅</Text>
+              )}
+              <Scrim height={topBarH + 50} to="up" />
+              <Scrim height={Math.round(heroH * 0.66)} />
+            </View>
+
+            <Enter style={{ marginTop: -168, paddingHorizontal: 20, gap: 14 }}>
+              <Chip text={hero.phase === 'now' ? 'EN CURSO' : 'PRÓXIMA SALIDA'} bg={t.accent} fg={t.onAccent} />
+              <Text accessibilityRole="header" numberOfLines={3} style={{ fontFamily: font.cond700, fontSize: 50, lineHeight: 49, color: t.fg, textTransform: 'uppercase', letterSpacing: 0.25 }}>{hero.trip.title}</Text>
+              <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 14 }}>
+                {hero.figure ? <Flap value={hero.figure} size={46} label={hero.status} /> : null}
+                <View style={{ flex: 1, gap: 5, paddingBottom: 3 }}>
+                  <Text style={{ fontFamily: font.mono600, fontSize: 12, color: t.accentText, letterSpacing: 0.84 }}>{hero.figureLabel}</Text>
+                  <Text numberOfLines={1} style={{ fontFamily: font.mono, fontSize: 12, color: t.body, letterSpacing: 0.36 }}>
+                    {(heroRange ?? '').toUpperCase()}{hero.phase === 'next' && hero.days ? ` · ${hero.days} D` : ''}
+                  </Text>
+                </View>
+              </View>
+              <Tap
+                accessibilityRole="button"
+                accessibilityLabel={`Abrir ${hero.trip.title}`}
+                onPress={() => open(hero.trip.id)}
+                style={{ height: 56, backgroundColor: t.accent, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 18, marginTop: 4 }}
+              >
+                <Text style={{ fontFamily: font.cond700, fontSize: 19, color: t.onAccent, textTransform: 'uppercase', letterSpacing: 0.76 }}>
+                  {hero.phase === 'now' ? 'Abrir hoy' : 'Abrir viaje'}
+                </Text>
+                <Text style={{ fontFamily: font.mono600, fontSize: 18, color: t.onAccent }}>→</Text>
+              </Tap>
+            </Enter>
+          </>
+        ) : (
+          <View style={{ paddingTop: topBarH + 8, paddingHorizontal: 20, paddingBottom: 6 }}>
+            <Text accessibilityRole="header" style={{ fontFamily: font.cond700, fontSize: 50, lineHeight: 50, color: t.fg, textTransform: 'uppercase', letterSpacing: 0.25 }}>Viajes</Text>
+          </View>
+        )}
+
         {data?.fromCache ? (
-          <Text style={{ paddingHorizontal: 20, paddingTop: 12, fontFamily: font.mono, fontSize: 11, color: t.warn, letterSpacing: 0.44 }}>SIN CONEXIÓN · LISTA GUARDADA</Text>
-        ) : null}
-        {data && data.trips.length === 0 ? (
-          <View style={{ paddingHorizontal: 20, paddingTop: 24, gap: 6 }}>
-            <Text style={{ fontFamily: font.mono, fontSize: 12, color: t.dim, letterSpacing: 0.72 }}>SIN VIAJES</Text>
-            <Text style={{ fontFamily: font.sans, fontSize: 15, lineHeight: 24, color: t.body }}>Crea uno en la web.</Text>
+          <View style={{ marginHorizontal: 20, marginTop: 16, paddingHorizontal: 12, paddingVertical: 9, backgroundColor: t.warnBg }}>
+            <Text style={{ fontFamily: font.mono, fontSize: 11, color: t.warnText, letterSpacing: 0.44 }}>SIN CONEXIÓN · LISTA GUARDADA</Text>
           </View>
         ) : null}
-        <View style={{ paddingHorizontal: 20 }}>
-          {(data?.trips ?? []).map((trip, i, all) => {
-            const range = formatRange(trip.start_date, trip.end_date)
-            return (
-              <Pressable
-                key={trip.id}
-                accessibilityRole="button"
-                onPress={() => router.push({ pathname: '/viaje/[tripId]', params: { tripId: trip.id } })}
-                style={{ height: 64, justifyContent: 'center', gap: 4, borderBottomWidth: i < all.length - 1 ? 1 : 0, borderBottomColor: t.line }}
-              >
-                <Text numberOfLines={1} style={{ fontFamily: font.cond600, fontSize: 18, color: t.fg, textTransform: 'uppercase' }}>{trip.title}</Text>
-                {range ? <Text style={{ fontFamily: font.mono, fontSize: 11, color: t.dim, letterSpacing: 0.44 }}>{range}</Text> : null}
-              </Pressable>
-            )
-          })}
-        </View>
-      </ScrollView>
+
+        {data && items.length === 0 ? (
+          <View style={{ marginHorizontal: 20, marginTop: 16, padding: 20, gap: 8, backgroundColor: t.panel, borderLeftWidth: 3, borderLeftColor: t.accent }}>
+            <Text style={{ fontFamily: font.cond700, fontSize: 24, color: t.fg, textTransform: 'uppercase' }}>Sin viajes todavía</Text>
+            <Text style={{ fontFamily: font.sans, fontSize: 15, lineHeight: 24, color: t.body }}>Crea el primero en la web y aparecerá aquí.</Text>
+          </View>
+        ) : null}
+
+        {later.length > 0 ? <>{section('DESPUÉS', later.length)}{later.map(i => row(i, false))}</> : null}
+        {undated.length > 0 ? <>{section('SIN FECHAS', undated.length)}{undated.map(i => row(i, false))}</> : null}
+        {past.length > 0 ? <>{section('HECHOS', past.length)}{past.map(i => row(i, true))}</> : null}
+        {topBar}
+      </Animated.ScrollView>
     </View>
   )
 }

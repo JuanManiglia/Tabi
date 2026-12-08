@@ -96,7 +96,8 @@ acceso vuelve a la app. Antes de publicar hay que quitar `exp://**` de la lista.
 |---|---|---|
 | `places.visited_at`, `places.visited_by` (migración 044) | "Visitado" pasa a ser estado del viaje y viaja por Realtime | Aplicada el 2026-12-07 |
 | Foto del lugar resuelta en servidor al crear la parada | Hoy cada cliente la rellena después; a otros miembros a veces no les llegaba | Pendiente |
-| Tabla de fichas de lugar (base de conocimiento) | Sustituye a `place-guide`, cuya caché vive en memoria del servidor | Pendiente de diseño |
+| `place_cards` (migración 045) y `GET /api/place-card` | Datos de Google del lugar (fotos, valoración, horario, resumen) en caché compartida: el primero que abre un lugar paga la consulta una vez. La app los guarda en el móvil. La ruta acepta el token de la app; aún no tiene cuota por usuario | Código hecho el 2026-12-08; falta aplicar la 045 y desplegar |
+| Tabla de fichas de lugar (base de conocimiento) | Sustituye a `place-guide`, cuya caché vive en memoria del servidor. Se apoyará en `place_cards` para los datos de Google | Pendiente de diseño |
 | Horario efectivo de visita por lugar | El cronograma debe usar el cierre del pabellón, no el del recinto | Va dentro de la ficha |
 | Tokens de dispositivo y envío de avisos push | Modo guía y avisos del clima | Pendiente |
 | Buzón de reenvío de correo por usuario | Entradas por reenvío | Pendiente; necesita proveedor de correo entrante |

@@ -23,6 +23,12 @@ export function useTheme(): Theme & { isDark: boolean } {
   return { ...(isDark ? dark : light), isDark }
 }
 
+// '#RRGGBB' con transparencia, para degradados que no viran a gris.
+export function alpha(hex: string, a: number): string {
+  const n = parseInt(hex.slice(1), 16)
+  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`
+}
+
 export const font = {
   mono: 'IBMPlexMono_400Regular',
   mono500: 'IBMPlexMono_500Medium',

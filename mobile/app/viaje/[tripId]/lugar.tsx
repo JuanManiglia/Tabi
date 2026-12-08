@@ -1,16 +1,59 @@
-import { Linking, Pressable, ScrollView, Text, View } from 'react-native'
+import { useEffect, useState } from 'react'
+import { Linking, Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native'
+import Animated from 'react-native-reanimated'
+import { Image } from 'expo-image'
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { font, useTheme } from '../../../theme'
+import { Chip, Enter, Scrim, Tap, useParallax } from '../../../ui'
 import { DEMO_TRIP_ID } from '../../../data/demo'
 import { mutate, useTrip } from '../../../data/tripStore'
 import { useSession } from '../../../data/auth'
 import { CATEGORY_LABEL, mapsUrl, pad2, pickDayIndex, selectAllStops, selectDays, stopsOfDay } from '../../../data/places'
+import { photoSrc, prefetchCards, useCard } from '../../../data/cards'
+import { openStatus } from '@/lib/places/card'
+
+const HERO_H = 320
+
+// Carrusel de fotos a pantalla completa de ancho, con contador.
+function Gallery({ photos, width, height, counterTop, children }: { photos: string[]; width: number; height: number; counterTop: number; children?: React.ReactNode }) {
+  const t = useTheme()
+  const [page, setPage] = useState(0)
+  return (
+    <View style={{ width, height }}>
+      <ScrollView
+        horizontal
+        pagingEnabled
+        showsHorizontalScrollIndicator={false}
+        onMomentumScrollEnd={e => setPage(Math.round(e.nativeEvent.contentOffset.x / width))}
+        accessibilityLabel={`Fotos del lugar, ${photos.length}`}
+      >
+        {photos.map(src => (
+          <Image key={src} source={src} contentFit="cover" transition={200} style={{ width, height, backgroundColor: t.photo }} accessible={false} />
+        ))}
+      </ScrollView>
+      {children}
+      {photos.length > 1 ? (
+        <View pointerEvents="none" style={{ position: 'absolute', right: 20, top: counterTop, backgroundColor: t.bg, paddingHorizontal: 8, height: 24, justifyContent: 'center' }}>
+          <Text style={{ fontFamily: font.mono600, fontSize: 11, color: t.fg, letterSpacing: 0.66 }}>{pad2(page + 1)} / {pad2(photos.length)}</Text>
+        </View>
+      ) : null}
+    </View>
+  )
+}
+
+function durationLabel(min: number): string {
+  if (min < 60) return `${min} MIN`
+  const h = Math.floor(min / 60)
+  const m = min % 60
+  return m ? `${h} H ${pad2(m)}` : `${h} H`
+}
 
 export default function Lugar() {
   const t = useTheme()
   const router = useRouter()
   const insets = useSafeAreaInsets()
+  const { onScroll, imageStyle } = useParallax()
   const { tripId, id } = useLocalSearchParams<{ tripId: string; id?: string }>()
   const isDemo = tripId === DEMO_TRIP_ID
   const { session } = useSession()
@@ -21,6 +64,12 @@ export default function Lugar() {
   const found = all.find(pl => pl.id === id)
   const dayStops = stopsOfDay(view, found ? found.dayId : (fallbackDay?.id ?? null))
   const place = found ?? dayStops.find(pl => !pl.visited) ?? dayStops[0]
+  const cardId = !isDemo ? (place?.googlePlaceId ?? null) : null
+  const card = useCard(cardId)
+  const win = useWindowDimensions()
+  const [hoursOpen, setHoursOpen] = useState(false)
+  // Ficha del lugar: se pide al abrir si no estaba ya descargada.
+  useEffect(() => { if (cardId) void prefetchCards([cardId]) }, [cardId])
   if (!place) return <View style={{ flex: 1, backgroundColor: t.bg }} />
   const places = found ? dayStops : stopsOfDay(view, place.dayId)
   const pos = places.indexOf(place)
@@ -65,25 +114,58 @@ export default function Lugar() {
       <Text style={mono(12, { color: t.dim })}>{mins}</Text>
     </View>
   )
+  const cell = (label: string, value: string, first?: boolean) => (
+    <View style={{ flex: 1, paddingVertical: 12, paddingHorizontal: 12, gap: 4, borderLeftWidth: first ? 0 : 1, borderLeftColor: t.line }}>
+      <Text style={mono(10, { color: t.dim, letterSpacing: 1 })}>{label}</Text>
+      <Text numberOfLines={1} style={{ fontFamily: font.mono600, fontSize: 16, color: t.fg }}>{value}</Text>
+    </View>
+  )
+  const block = (label: string, text: string) => (
+    <View style={{ backgroundColor: t.panel, borderLeftWidth: 3, borderLeftColor: t.line, padding: 14, gap: 6 }}>
+      <Text style={mono(10, { color: t.dim, letterSpacing: 1 })}>{label}</Text>
+      <Text style={body}>{text}</Text>
+    </View>
+  )
 
   const categoryLabel = isDemo ? 'TEMPLO · HIGASHIYAMA' : (place.category ? (CATEGORY_LABEL[place.category] ?? 'OTRO') : null)
+  const cardPhotos = card ? card.photos.map(n => photoSrc(n, 1000)) : []
+  const photos = cardPhotos.length > 0 ? cardPhotos : place.photoUrl ? [place.photoUrl] : []
+  const hasPhoto = photos.length > 0
+  const open = card ? openStatus(card, new Date()) : null
+  // weekdayText empieza en lunes; getDay() en domingo.
+  const todayIdx = (new Date().getDay() + 6) % 7
+  const ratingValue = card?.rating != null
+    ? `${card.rating.toFixed(1)} ★${card.ratingCount != null ? ` · ${card.ratingCount >= 1000 ? `${Math.round(card.ratingCount / 100) / 10}K` : card.ratingCount}` : ''}`
+    : null
+  const timeValue = place.endTime && place.time !== '--:--' ? `${place.time} → ${place.endTime}` : place.time
+  const topBarH = insets.top + 58
 
   return (
     <View style={{ flex: 1, backgroundColor: t.bg }}>
-      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingTop: insets.top, flexGrow: 1 }}>
-        <View style={{ paddingTop: 20, paddingHorizontal: 20, paddingBottom: 14, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', borderBottomWidth: 1, borderBottomColor: t.line }}>
-          <Pressable accessibilityRole="button" onPress={() => router.back()} style={{ minHeight: 44, justifyContent: 'center' }}>
-            <Text style={{ fontFamily: font.mono600, fontSize: 13, color: t.fg, letterSpacing: 0.52 }}>← HOY</Text>
-          </Pressable>
-          <Text style={mono(12, { color: t.dim, letterSpacing: 0.72 })}>PARADA {pad2(pos + 1)} / {pad2(places.length)}</Text>
-        </View>
+      <Animated.ScrollView onScroll={onScroll} scrollEventThrottle={16} style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1, paddingBottom: 20 }}>
+        {hasPhoto ? (
+          <View style={{ height: HERO_H + insets.top, backgroundColor: t.photo, overflow: 'hidden' }}>
+            <Animated.View style={[{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }, imageStyle]}>
+              <Gallery key={place.id} photos={photos} width={win.width} height={HERO_H + insets.top} counterTop={topBarH + 4}>
+                <Scrim height={topBarH + 40} to="up" />
+                <Scrim height={170} />
+              </Gallery>
+            </Animated.View>
+          </View>
+        ) : (
+          <View style={{ height: topBarH + 12 }} />
+        )}
 
-        <View style={{ padding: 20, gap: 14, borderBottomWidth: 1, borderBottomColor: t.line }}>
-          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 }}>
-            <View style={{ gap: 6, flexShrink: 1 }}>
-              {categoryLabel ? <Text style={mono(11, { color: t.dim, letterSpacing: 0.88 })}>{categoryLabel}</Text> : null}
-              {place.titleJa ? <Text style={{ fontFamily: font.jp, fontSize: 52, fontWeight: '700', lineHeight: 55, color: t.fg }}>{place.titleJa}</Text> : null}
-              <Text accessibilityRole="header" style={{ fontFamily: font.cond700, fontSize: 26, color: t.fg, textTransform: 'uppercase', letterSpacing: 0.52 }}>{place.title}</Text>
+        <Enter key={place.id} style={{ marginTop: hasPhoto ? -74 : 0, paddingHorizontal: 20, gap: 10 }}>
+          <View style={{ flexDirection: 'row', gap: 6 }}>
+            {categoryLabel ? <Chip text={categoryLabel} bg={t.fg} fg={t.bg} /> : null}
+            {visited ? <Chip text="HECHO" bg={t.ok} fg={t.bg} /> : null}
+            {open && open.state !== 'unknown' ? <Chip text={open.state === 'open' ? 'ABIERTO' : 'CERRADO'} bg={open.state === 'open' ? t.panel : t.warnBg} fg={open.state === 'open' ? t.ok : t.warnText} /> : null}
+          </View>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end', gap: 12 }}>
+            <View style={{ gap: 4, flex: 1 }}>
+              {place.titleJa ? <Text style={{ fontFamily: font.jp, fontSize: 52, fontWeight: '700', lineHeight: 56, color: t.fg }}>{place.titleJa}</Text> : null}
+              <Text accessibilityRole="header" style={{ fontFamily: font.cond700, fontSize: place.titleJa ? 26 : 38, lineHeight: place.titleJa ? 29 : 39, color: t.fg, textTransform: 'uppercase', letterSpacing: 0.38 }}>{place.title}</Text>
             </View>
             {isDemo ? (
               <Pressable accessibilityRole="button" style={{ height: 44, paddingHorizontal: 14, borderWidth: 1, borderColor: t.fg, alignItems: 'center', justifyContent: 'center' }}>
@@ -91,23 +173,92 @@ export default function Lugar() {
               </Pressable>
             ) : null}
           </View>
-          {isDemo ? (
-            <View style={{ flexDirection: 'row', gap: 8, height: 132 }}>
-              <View style={{ flex: 2, backgroundColor: t.photo, justifyContent: 'flex-end', padding: 10 }}>
-                <Text style={mono(10, { color: t.photoText, letterSpacing: 0.4 })}>FOTO · ESCENARIO DE MADERA</Text>
+        </Enter>
+
+        <Enter index={1} style={{ marginTop: 18, marginHorizontal: 20, flexDirection: 'row', backgroundColor: t.panel }}>
+          {cell('HORA', timeValue, true)}
+          {place.durationMin != null ? cell('DURACIÓN', durationLabel(place.durationMin)) : null}
+          {ratingValue ? cell('VALORACIÓN', ratingValue) : cell('PARADA', `${pad2(pos + 1)} / ${pad2(places.length)}`)}
+        </Enter>
+
+        {card && (card.summary || card.weekdayText.length > 0 || card.website || card.phone) ? (
+          <Enter index={2} style={{ marginTop: 12, marginHorizontal: 20, gap: 8 }}>
+            {card.summary ? block('SOBRE EL LUGAR', card.summary) : null}
+
+            {card.weekdayText.length > 0 ? (
+              <View style={{ backgroundColor: t.panel, borderLeftWidth: 3, borderLeftColor: open?.state === 'open' ? t.ok : open?.state === 'closed' ? t.warn : t.line }}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ expanded: hoursOpen }}
+                  accessibilityLabel={`Horario. ${open?.label ?? ''}`}
+                  onPress={() => setHoursOpen(v => !v)}
+                  style={{ minHeight: 56, paddingHorizontal: 14, paddingVertical: 10, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}
+                >
+                  <View style={{ gap: 4, flex: 1 }}>
+                    <Text style={mono(10, { color: t.dim, letterSpacing: 1 })}>HORARIO</Text>
+                    <Text numberOfLines={1} style={{ fontFamily: font.mono600, fontSize: 14, color: open?.state === 'open' ? t.ok : open?.state === 'closed' ? t.warn : t.fg }}>
+                      {open?.label || 'VER SEMANA'}
+                    </Text>
+                  </View>
+                  <Text style={{ fontFamily: font.mono600, fontSize: 12, color: t.accentText, letterSpacing: 0.48 }}>{hoursOpen ? 'CERRAR' : 'SEMANA'}</Text>
+                </Pressable>
+                {hoursOpen ? (
+                  <View style={{ paddingHorizontal: 14, paddingBottom: 12, gap: 6 }}>
+                    {card.weekdayText.map((line, i) => {
+                      const cut = line.indexOf(':')
+                      const dayName = cut > 0 ? line.slice(0, cut) : line
+                      const hours = cut > 0 ? line.slice(cut + 1).trim() : ''
+                      const isToday = i === todayIdx
+                      return (
+                        <View key={line} style={{ flexDirection: 'row', gap: 10 }}>
+                          <Text style={{ width: 92, fontFamily: isToday ? font.mono600 : font.mono, fontSize: 12, color: isToday ? t.fg : t.dim, textTransform: 'uppercase' }}>{dayName}</Text>
+                          <Text style={{ flex: 1, fontFamily: isToday ? font.mono600 : font.mono, fontSize: 12, color: isToday ? t.fg : t.body }}>{hours}</Text>
+                        </View>
+                      )
+                    })}
+                  </View>
+                ) : null}
               </View>
-              <View style={{ flex: 1, backgroundColor: t.map, justifyContent: 'flex-end', padding: 10 }}>
-                <Text style={mono(10, { color: t.mapText, letterSpacing: 0.4 })}>MAPA</Text>
+            ) : null}
+
+            {card.website || card.phone ? (
+              <View style={{ flexDirection: 'row', gap: 8 }}>
+                {card.website ? (
+                  <Tap accessibilityRole="link" onPress={() => { void Linking.openURL(card.website!) }} style={{ flex: 1, height: 48, borderWidth: 1, borderColor: t.line, alignItems: 'center', justifyContent: 'center' }}>
+                    <Text style={{ fontFamily: font.mono600, fontSize: 12, color: t.fg, letterSpacing: 0.72 }}>WEB OFICIAL ↗</Text>
+                  </Tap>
+                ) : null}
+                {card.phone ? (
+                  <Tap accessibilityRole="link" onPress={() => { void Linking.openURL(`tel:${card.phone!.replace(/[^+\d]/g, '')}`) }} style={{ flex: 1, height: 48, borderWidth: 1, borderColor: t.line, alignItems: 'center', justifyContent: 'center' }}>
+                    <Text style={{ fontFamily: font.mono600, fontSize: 12, color: t.fg, letterSpacing: 0.72 }}>LLAMAR</Text>
+                  </Tap>
+                ) : null}
               </View>
+            ) : null}
+          </Enter>
+        ) : null}
+
+        {isDemo ? (
+          <View style={{ flexDirection: 'row', gap: 8, height: 132, marginTop: 12, marginHorizontal: 20 }}>
+            <View style={{ flex: 2, backgroundColor: t.photo, justifyContent: 'flex-end', padding: 10 }}>
+              <Text style={mono(10, { color: t.photoText, letterSpacing: 0.4 })}>FOTO · ESCENARIO DE MADERA</Text>
             </View>
-          ) : null}
-          {!isDemo && place.address ? <Text style={body}>{place.address}</Text> : null}
-          {!isDemo && place.notes ? <Text style={body}>{place.notes}</Text> : null}
-        </View>
+            <View style={{ flex: 1, backgroundColor: t.map, justifyContent: 'flex-end', padding: 10 }}>
+              <Text style={mono(10, { color: t.mapText, letterSpacing: 0.4 })}>MAPA</Text>
+            </View>
+          </View>
+        ) : null}
+
+        {!isDemo && (place.address || place.notes) ? (
+          <Enter index={3} style={{ marginTop: 8, marginHorizontal: 20, gap: 8 }}>
+            {place.address ? block('DIRECCIÓN', place.address) : null}
+            {place.notes ? block('NOTAS', place.notes) : null}
+          </Enter>
+        ) : null}
 
         {isDemo ? (
           <>
-            <View style={{ paddingHorizontal: 20 }}>
+            <View style={{ paddingHorizontal: 20, marginTop: 6 }}>
               {row('PABELLÓN', '06:00 → 18:00', t.fg, <Text style={mono(11, { color: t.warn, letterSpacing: 0.44 })}>ÚLT. 17:30</Text>)}
               {row('ENTRADA', '500¥ · ADJUNTA', t.ok, action('ABRIR'))}
               {row('GOSHUIN', '500¥ → 17:00', t.fg, action('GUARDAR'))}
@@ -132,35 +283,40 @@ export default function Lugar() {
           </>
         ) : null}
 
-        <View style={{ flex: 1 }} />
-      </ScrollView>
+        {/* Barra superior dentro del scroll: se va con la foto */}
+        <View style={{ position: 'absolute', top: 0, left: 0, right: 0, paddingTop: insets.top + 8, paddingHorizontal: 20, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+          <Pressable accessibilityRole="button" onPress={() => router.back()} style={{ minHeight: 44, justifyContent: 'center' }}>
+            <Text style={{ fontFamily: font.mono600, fontSize: 13, color: t.fg, letterSpacing: 0.52 }}>← HOY</Text>
+          </Pressable>
+          <Text style={mono(12, { color: t.fg, letterSpacing: 0.72 })}>PARADA {pad2(pos + 1)} / {pad2(places.length)}</Text>
+        </View>      </Animated.ScrollView>
 
       <View style={{ paddingTop: 12, paddingHorizontal: 20, paddingBottom: 16 + insets.bottom, borderTopWidth: 1, borderTopColor: t.line, gap: 8 }}>
         <View style={{ flexDirection: 'row', gap: 8 }}>
           {/* Etiqueta y minutos en dos textos de una línea: juntos se partían en pantallas estrechas */}
-          <Pressable
+          <Tap
             accessibilityRole="button"
             accessibilityLabel={place.walkMin != null ? `Cómo llegar, ${place.walkMin} minutos` : 'Cómo llegar'}
             disabled={navDisabled}
             onPress={comoLlegar}
-            style={{ flex: 1.6, height: 54, backgroundColor: t.accent, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 14, gap: 8, opacity: navDisabled ? 0.4 : 1 }}
+            style={{ flex: 1.6, height: 56, backgroundColor: t.accent, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 14, gap: 8, opacity: navDisabled ? 0.4 : 1 }}
           >
             <Text numberOfLines={1} style={{ flexShrink: 1, fontFamily: font.cond700, fontSize: 17, color: t.onAccent, textTransform: 'uppercase', letterSpacing: 0.68 }}>Cómo llegar</Text>
-            {place.walkMin != null ? <Text numberOfLines={1} style={{ fontFamily: font.mono600, fontSize: 13, color: t.onAccent }}>{place.walkMin} MIN</Text> : null}
-          </Pressable>
-          <Pressable accessibilityRole="button" onPress={toggleVisited} style={{ flex: 1, height: 54, borderWidth: 1, borderColor: t.fg, alignItems: 'center', justifyContent: 'center' }}>
-            <Text style={{ fontFamily: font.cond700, fontSize: 17, color: t.fg, textTransform: 'uppercase', letterSpacing: 0.68 }}>{visited ? 'Deshacer' : 'Visitado'}</Text>
-          </Pressable>
+            <Text numberOfLines={1} style={{ fontFamily: font.mono600, fontSize: 13, color: t.onAccent }}>{place.walkMin != null ? `${place.walkMin} MIN` : '→'}</Text>
+          </Tap>
+          <Tap accessibilityRole="button" onPress={toggleVisited} style={{ flex: 1, height: 56, borderWidth: 1.5, borderColor: visited ? t.ok : t.fg, alignItems: 'center', justifyContent: 'center' }}>
+            <Text numberOfLines={1} style={{ fontFamily: font.cond700, fontSize: 17, color: visited ? t.ok : t.fg, textTransform: 'uppercase', letterSpacing: 0.68 }}>{visited ? 'Deshacer' : 'Visitado'}</Text>
+          </Tap>
         </View>
-        <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 12 }}>
           {prev ? (
-            <Pressable accessibilityRole="button" onPress={() => goTo(prev.id)} style={{ minHeight: 44, justifyContent: 'center' }}>
-              <Text style={mono(12, { color: t.dim, letterSpacing: 0.48 })}>← {pad2(pos)} {prev.title.toUpperCase()}</Text>
+            <Pressable accessibilityRole="button" onPress={() => goTo(prev.id)} style={{ minHeight: 44, justifyContent: 'center', flexShrink: 1 }}>
+              <Text numberOfLines={1} style={mono(12, { color: t.dim, letterSpacing: 0.48 })}>← {pad2(pos)} {prev.title.toUpperCase()}</Text>
             </Pressable>
           ) : <View />}
           {nextPlace ? (
-            <Pressable accessibilityRole="button" onPress={() => goTo(nextPlace.id)} style={{ minHeight: 44, justifyContent: 'center' }}>
-              <Text style={mono(12, { color: t.dim, letterSpacing: 0.48 })}>{pad2(pos + 2)} {nextPlace.title.toUpperCase()} →</Text>
+            <Pressable accessibilityRole="button" onPress={() => goTo(nextPlace.id)} style={{ minHeight: 44, justifyContent: 'center', flexShrink: 1 }}>
+              <Text numberOfLines={1} style={mono(12, { color: t.dim, letterSpacing: 0.48 })}>{pad2(pos + 2)} {nextPlace.title.toUpperCase()} →</Text>
             </Pressable>
           ) : <View />}
         </View>
