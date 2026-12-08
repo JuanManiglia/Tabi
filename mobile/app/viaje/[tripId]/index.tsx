@@ -6,6 +6,10 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { font, useTheme } from '../../../theme'
 import { Chip, DayStrip, Enter, Scrim, TabBar, Tap } from '../../../ui'
 import { StopEditor } from '../../../ui/StopEditor'
+import { AddStop } from '../../../ui/AddStop'
+import { PHOTO_BASE } from '../../../data/search'
+import { newId, newStopRow } from '@/lib/places/search'
+import type { PlaceHit } from '@/lib/places/search'
 import { DEMO_TRIP_ID, setDemoNet } from '../../../data/demo'
 import { mutate, refresh, useTrip } from '../../../data/tripStore'
 import { subscribeTrip } from '../../../data/remote'
@@ -113,6 +117,16 @@ export default function Hoy() {
     patchStop(id, { trip_day_id: dayId, sort_order: last + 1 })
   }
   const deleteStop = (id: string) => mutate(tripId, { table: 'places', rowId: id, kind: 'delete' })
+  // Parada nueva al final del día; se crea en el móvil y se envía por la cola.
+  const [adding, setAdding] = useState(false)
+  const addStop = (input: { hit?: PlaceHit; title?: string }) => {
+    if (!day) return
+    const last = places.reduce((max, s) => Math.max(max, s.sortOrder), -1)
+    const base = newStopRow({ id: newId(), tripId, dayId: day.id, sortOrder: last + 1, hit: input.hit ?? null, title: input.title, photoBase: PHOTO_BASE })
+    // Quién la añadió, como hace la web (la demo no tiene usuario).
+    const row = !isDemo && session?.user.id ? { ...base, added_by: session.user.id } : base
+    mutate(tripId, { table: 'places', rowId: row.id, kind: 'insert', row })
+  }
 
   const navUrl = next && !isDemo ? mapsUrl(next) : null
   const comoLlegar = () => { if (navUrl) void Linking.openURL(navUrl) }
@@ -266,7 +280,13 @@ export default function Hoy() {
         ) : (
           <View style={{ marginTop: 18, marginHorizontal: 20, padding: 18, gap: 6, backgroundColor: t.panel, borderLeftWidth: 3, borderLeftColor: t.line }}>
             <Text style={{ fontFamily: font.cond700, fontSize: 24, color: t.fg, textTransform: 'uppercase' }}>Día sin paradas</Text>
-            <Text style={{ fontFamily: font.sans, fontSize: 15, lineHeight: 24, color: t.body }}>Añádelas desde la web; aparecerán aquí.</Text>
+            <Text style={{ fontFamily: font.sans, fontSize: 15, lineHeight: 24, color: t.body }}>Añade la primera desde aquí o desde la web.</Text>
+            {day ? (
+              <Tap accessibilityRole="button" onPress={() => setAdding(true)} style={{ marginTop: 8, height: 50, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10, backgroundColor: t.accent }}>
+                <Text style={{ fontFamily: font.mono600, fontSize: 18, color: t.onAccent }}>+</Text>
+                <Text style={{ fontFamily: font.cond700, fontSize: 16, color: t.onAccent, textTransform: 'uppercase', letterSpacing: 0.8 }}>Añadir parada</Text>
+              </Tap>
+            ) : null}
           </View>
         )}
 
@@ -351,6 +371,13 @@ export default function Hoy() {
           })}
         </View>
 
+        {editing && day ? (
+          <Tap accessibilityRole="button" onPress={() => setAdding(true)} style={{ marginTop: 12, marginHorizontal: 20, height: 52, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10, borderWidth: 1.5, borderColor: t.accent }}>
+            <Text style={{ fontFamily: font.mono600, fontSize: 18, color: t.accentText }}>+</Text>
+            <Text style={{ fontFamily: font.cond700, fontSize: 16, color: t.fg, textTransform: 'uppercase', letterSpacing: 0.8 }}>Añadir parada</Text>
+          </Tap>
+        ) : null}
+
         {/* Solo demo: simula la red sin depender de la conexión real */}
         {isDemo ? (
           <Pressable accessibilityRole="button" onPress={() => setDemoNet(!online)} style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: 20, marginTop: 16 }}>
@@ -368,6 +395,16 @@ export default function Hoy() {
         viaje: () => router.replace({ pathname: '/viaje/[tripId]/plan', params: { tripId } }),
         entradas: () => router.replace({ pathname: '/viaje/[tripId]/entradas', params: { tripId } }),
       }} />
+
+      {adding && day ? (
+        <AddStop
+          dayLabel={`DÍA ${pad2(day.number)}`}
+          near={point}
+          onClose={() => setAdding(false)}
+          onAddHit={hit => addStop({ hit })}
+          onAddManual={title => addStop({ title })}
+        />
+      ) : null}
 
       {editStop ? (
         <StopEditor

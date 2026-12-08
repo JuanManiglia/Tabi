@@ -1,4 +1,4 @@
-import { type PlaceCategory } from './places'
+import { type PlaceCategory } from './placeTypes'
 
 // Map Google Places types → our category
 const TYPE_MAP: Record<string, PlaceCategory> = {
