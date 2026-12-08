@@ -86,7 +86,7 @@ export default function Lugar() {
   const win = useWindowDimensions()
   const [hoursOpen, setHoursOpen] = useState(false)
   const guide = useGuide(cardId)
-  const [guideBusy, setGuideBusy] = useState(false)
+  const [guideBusy, setGuideBusy] = useState(cardId != null)
   // Ficha y guía del lugar: se piden al abrir si no estaban ya descargadas.
   useEffect(() => {
     if (!cardId) return
@@ -325,11 +325,28 @@ export default function Lugar() {
               </View>
             ) : null}
 
+            {/* Artículo de Japonismo sobre este lugar: solo enlace, su contenido no se copia */}
+            {(guide.links ?? []).map(l => (
+              <Tap
+                key={l.url}
+                accessibilityRole="link"
+                accessibilityLabel={`Leer más en Japonismo: ${l.title}`}
+                onPress={() => { void Linking.openURL(l.url) }}
+                style={{ flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: t.panel, borderLeftWidth: 3, borderLeftColor: t.accent, padding: 14 }}
+              >
+                <View style={{ flex: 1, gap: 5 }}>
+                  <Text style={mono(10, { color: t.accentText, letterSpacing: 1 })}>LEER MÁS EN JAPONISMO</Text>
+                  <Text numberOfLines={2} style={{ fontFamily: font.sans, fontSize: 15, lineHeight: 21, color: t.fg }}>{l.title}</Text>
+                </View>
+                <Text style={{ fontFamily: font.mono600, fontSize: 18, color: t.accentText }}>↗</Text>
+              </Tap>
+            ))}
+
             <View style={{ gap: 4, paddingTop: 2 }}>
-              <Text style={mono(10, { color: t.dim, letterSpacing: 0.7 })}>GUÍA GENERADA CON IA{guide.sources.length > 0 ? ' A PARTIR DE WIKIPEDIA' : ''} · PUEDE CONTENER ERRORES</Text>
+              <Text style={mono(10, { color: t.dim, letterSpacing: 0.7 })}>GUÍA GENERADA CON IA{guide.sources.length > 0 ? ' A PARTIR DE FUENTES LIBRES' : ''} · PUEDE CONTENER ERRORES</Text>
               {guide.sources.map(src => (
                 <Pressable key={src.url} accessibilityRole="link" onPress={() => { void Linking.openURL(src.url) }} style={{ minHeight: 40, justifyContent: 'center' }}>
-                  <Text numberOfLines={1} style={link}>{src.title.toUpperCase()} ↗</Text>
+                  <Text numberOfLines={1} style={link}>{(src.kind ?? 'wikipedia').toUpperCase()} · {src.title.toUpperCase()} ↗</Text>
                 </Pressable>
               ))}
             </View>
@@ -337,6 +354,26 @@ export default function Lugar() {
         ) : cardId && guideBusy && !guide ? (
           <View style={{ marginTop: 24, marginHorizontal: 20, padding: 14, backgroundColor: t.panel, borderLeftWidth: 3, borderLeftColor: t.line }}>
             <Text style={mono(11, { color: t.dim, letterSpacing: 0.66 })}>PREPARANDO LA GUÍA DEL LUGAR…</Text>
+          </View>
+        ) : cardId && guide?.status === 'unknown' ? (
+          // Sin fuentes suficientes: se dice, en vez de dejar un hueco que parece un fallo.
+          <View style={{ marginTop: 24, marginHorizontal: 20, padding: 14, backgroundColor: t.panel, borderLeftWidth: 3, borderLeftColor: t.line, gap: 6 }}>
+            <Text style={mono(11, { color: t.dim, letterSpacing: 0.66 })}>SIN GUÍA PARA ESTE LUGAR</Text>
+            <Text style={{ fontFamily: font.sans, fontSize: 14, lineHeight: 21, color: t.body }}>No hay fuentes fiables suficientes para escribirla sin inventar.</Text>
+          </View>
+        ) : cardId && !guide ? (
+          <View style={{ marginTop: 24, marginHorizontal: 20, padding: 14, backgroundColor: t.panel, borderLeftWidth: 3, borderLeftColor: t.warn, gap: 8 }}>
+            <Text style={mono(11, { color: t.warn, letterSpacing: 0.66 })}>NO SE PUDO PREPARAR LA GUÍA</Text>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => {
+                setGuideBusy(true)
+                void prefetchGuides([cardId], { urgent: true }).finally(() => setGuideBusy(false))
+              }}
+              style={{ minHeight: 40, justifyContent: 'center', alignSelf: 'flex-start' }}
+            >
+              <Text style={link}>REINTENTAR</Text>
+            </Pressable>
           </View>
         ) : null}
 

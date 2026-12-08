@@ -1,6 +1,6 @@
 // Guías de lugar para la app nativa. GET /api/place-guide-card?ids=a,b
 //
-// Cada guía se genera UNA vez con Claude a partir de Wikipedia y se guarda en la caché
+// Cada guía se genera UNA vez con Claude a partir de Wikipedia, Wikivoyage y Wikidata, y se guarda en la caché
 // compartida place_guides. El nombre y demás datos del lugar salen SOLO del servidor
 // (place_cards o Google Places): nunca se acepta texto del cliente, para que la ruta no
 // sirva para generar contenido arbitrario.
@@ -15,10 +15,15 @@ import { isCardFresh, type PlaceCard } from '@/lib/places/card'
 import { fetchCard, mapLimit } from '@/lib/places/fetchCard'
 import {
   GUIDE_SCHEMA,
+  articleIndexOf,
   buildGuidePrompt,
   isGuideFresh,
+  isInJapan,
   pickWikiTitle,
+  searchVariants,
   toPlaceGuide,
+  wikidataFacts,
+  type GuideLink,
   type GuideSource,
   type PlaceGuide,
 } from '@/lib/places/guide'
@@ -37,21 +42,30 @@ const WIKI_UA = 'TabiTravelApp/2.0'
 const json = (body: unknown, status = 200) =>
   NextResponse.json(body, { status, headers: { 'Cache-Control': 'private, no-store' } })
 
-type Extract = { title: string; lang: string; text: string; url: string }
+type Extract = { title: string; lang: string; text: string; url: string; kind: 'wikipedia' | 'wikivoyage'; qid: string | null }
 
-async function wikiGet(lang: string, params: Record<string, string>): Promise<Record<string, unknown> | null> {
+type WikiSite = { host: string; lang: string; kind: 'wikipedia' | 'wikivoyage'; geo: boolean }
+
+const SITE_ES: WikiSite = { host: 'es.wikipedia.org', lang: 'es', kind: 'wikipedia', geo: true }
+const SITE_EN: WikiSite = { host: 'en.wikipedia.org', lang: 'en', kind: 'wikipedia', geo: true }
+const SITE_JA: WikiSite = { host: 'ja.wikipedia.org', lang: 'ja', kind: 'wikipedia', geo: true }
+// Wikivoyage: solo búsqueda por nombre (sin geosearch).
+const SITE_VOYAGE: WikiSite = { host: 'es.wikivoyage.org', lang: 'es', kind: 'wikivoyage', geo: false }
+
+const MAX_EXTRACTS = 3
+const NEARBY_RADIUS_M = 300
+const NEARBY_MAX = 2
+const NEARBY_CHARS = 1200
+const JAPONISMO_MAX_QUERIES = 4
+const JAPONISMO_MAX_LINKS = 8
+
+async function getJson(url: string): Promise<unknown> {
   const ctrl = new AbortController()
   const timer = setTimeout(() => ctrl.abort(), WIKI_TIMEOUT_MS)
   try {
-    const qs = new URLSearchParams({ format: 'json', origin: '*', ...params })
-    const res = await fetch(`https://${lang}.wikipedia.org/w/api.php?${qs}`, {
-      headers: { 'User-Agent': WIKI_UA },
-      signal: ctrl.signal,
-      cache: 'no-store',
-    })
+    const res = await fetch(url, { headers: { 'User-Agent': WIKI_UA }, signal: ctrl.signal, cache: 'no-store' })
     if (!res.ok) return null
-    const body: unknown = await res.json()
-    return typeof body === 'object' && body !== null ? (body as Record<string, unknown>) : null
+    return await res.json()
   } catch {
     return null
   } finally {
@@ -59,59 +73,227 @@ async function wikiGet(lang: string, params: Record<string, string>): Promise<Re
   }
 }
 
+const asRecord = (v: unknown): Record<string, unknown> | null =>
+  typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : null
+
+async function wikiGet(host: string, params: Record<string, string>): Promise<Record<string, unknown> | null> {
+  const qs = new URLSearchParams({ format: 'json', origin: '*', ...params })
+  return asRecord(await getJson(`https://${host}/w/api.php?${qs}`))
+}
+
 const titlesOf = (list: unknown): string[] =>
   (Array.isArray(list) ? list : [])
     .map(r => (typeof r === 'object' && r !== null ? (r as { title?: unknown }).title : null))
     .filter((t): t is string => typeof t === 'string')
 
-async function wikiExtract(lang: string, name: string, lat: number | null, lng: number | null): Promise<Extract | null> {
-  const candidates: string[] = []
-  if (lat !== null && lng !== null) {
-    const geo = await wikiGet(lang, { action: 'query', list: 'geosearch', gscoord: `${lat}|${lng}`, gsradius: '500', gslimit: '10' })
-    candidates.push(...titlesOf((geo?.query as { geosearch?: unknown } | undefined)?.geosearch))
-  }
-  const search = await wikiGet(lang, { action: 'query', list: 'search', srsearch: name, srlimit: '5' })
-  candidates.push(...titlesOf((search?.query as { search?: unknown } | undefined)?.search))
+type GeoHit = { title: string; dist: number | null }
 
-  const title = pickWikiTitle(name, candidates)
-  if (!title) return null
+async function geoHits(host: string, lat: number, lng: number, radius: number, limit: number): Promise<GeoHit[]> {
+  const geo = await wikiGet(host, { action: 'query', list: 'geosearch', gscoord: `${lat}|${lng}`, gsradius: String(radius), gslimit: String(limit) })
+  const list = (geo?.query as { geosearch?: unknown } | undefined)?.geosearch
+  return (Array.isArray(list) ? list : []).flatMap((r): GeoHit[] => {
+    const o = asRecord(r)
+    return typeof o?.title === 'string' ? [{ title: o.title, dist: typeof o.dist === 'number' ? o.dist : null }] : []
+  })
+}
 
-  const page = await wikiGet(lang, {
+const geoTitles = async (host: string, lat: number, lng: number, radius: number, limit: number): Promise<string[]> =>
+  (await geoHits(host, lat, lng, radius, limit)).map(h => h.title)
+
+// Extracto de un título concreto (con el elemento de Wikidata de la página, si lo tiene).
+async function extractOfTitle(site: WikiSite, title: string, maxChars = EXTRACT_MAX_CHARS): Promise<Extract | null> {
+  const page = await wikiGet(site.host, {
     action: 'query',
-    prop: 'extracts',
+    prop: 'extracts|pageprops',
+    ppprop: 'wikibase_item',
     exintro: '1',
     explaintext: '1',
     redirects: '1',
     titles: title,
   })
-  const pages = (page?.query as { pages?: Record<string, { extract?: unknown }> } | undefined)?.pages
-  const extract = pages ? Object.values(pages)[0]?.extract : null
+  const pages = (page?.query as { pages?: Record<string, { extract?: unknown; pageprops?: { wikibase_item?: unknown } }> } | undefined)?.pages
+  const first = pages ? Object.values(pages)[0] : null
+  const extract = first?.extract
   if (typeof extract !== 'string' || extract.trim() === '') return null
+  const qid = first?.pageprops?.wikibase_item
   return {
     title,
-    lang,
-    text: extract.trim().slice(0, EXTRACT_MAX_CHARS),
-    url: `https://${lang}.wikipedia.org/wiki/${encodeURIComponent(title.replace(/ /g, '_'))}`,
+    lang: site.lang,
+    kind: site.kind,
+    qid: typeof qid === 'string' && /^Q\d+$/.test(qid) ? qid : null,
+    text: extract.trim().slice(0, maxChars),
+    url: `https://${site.host}/wiki/${encodeURIComponent(title.replace(/ /g, '_'))}`,
   }
 }
 
-// Primero en español; si no hay resultado, en inglés. Máximo dos extractos.
-async function wikiExtracts(name: string, lat: number | null, lng: number | null): Promise<Extract[]> {
-  const [es, en] = await Promise.all([wikiExtract('es', name, lat, lng), wikiExtract('en', name, lat, lng)])
-  return [es, en].filter((e): e is Extract => e !== null)
+async function wikiExtract(site: WikiSite, name: string, lat: number | null, lng: number | null): Promise<Extract | null> {
+  const [geo, search] = await Promise.all([
+    site.geo && lat !== null && lng !== null ? geoTitles(site.host, lat, lng, 500, 10) : Promise.resolve([] as string[]),
+    wikiGet(site.host, { action: 'query', list: 'search', srsearch: name, srlimit: '5' }),
+  ])
+  const candidates = [...geo, ...titlesOf((search?.query as { search?: unknown } | undefined)?.search)]
+  const title = pickWikiTitle(name, candidates)
+  return title ? extractOfTitle(site, title) : null
+}
+
+// Wikidata: datos sencillos (facts) y título del artículo en la Wikipedia japonesa.
+async function wikidataInfo(qid: string): Promise<{ facts: string[]; jaTitle: string | null }> {
+  const qs = new URLSearchParams({
+    action: 'wbgetentities',
+    ids: qid,
+    props: 'sitelinks|claims',
+    sitefilter: 'jawiki',
+    format: 'json',
+    origin: '*',
+  })
+  const body = asRecord(await getJson(`https://www.wikidata.org/w/api.php?${qs}`))
+  const entity = asRecord(asRecord(body?.entities)?.[qid])
+  if (!entity) return { facts: [], jaTitle: null }
+  const ja = asRecord(asRecord(entity.sitelinks)?.jawiki)?.title
+  return { facts: wikidataFacts(entity), jaTitle: typeof ja === 'string' && ja !== '' ? ja : null }
+}
+
+const decodeEntities = (s: string) =>
+  s
+    .replace(/&#(\d+);/g, (_, n: string) => String.fromCodePoint(Number(n)))
+    .replace(/&#x([0-9a-f]+);/gi, (_, n: string) => String.fromCodePoint(parseInt(n, 16)))
+    .replace(/&amp;/g, '&')
+    .replace(/&quot;/g, '"')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+
+// Japonismo: SOLO título y enlace (nunca el contenido del artículo).
+async function japonismoSearch(queries: string[]): Promise<GuideLink[]> {
+  const lists = await Promise.all(
+    queries.map(q =>
+      getJson(`https://japonismo.com/wp-json/wp/v2/search?${new URLSearchParams({ search: q, per_page: '5', subtype: 'post', _fields: 'title,url' })}`),
+    ),
+  )
+  const seen = new Set<string>()
+  const links: GuideLink[] = []
+  for (const list of lists) {
+    for (const r of Array.isArray(list) ? list : []) {
+      const o = asRecord(r)
+      const url = o?.url
+      const title = o?.title
+      if (typeof url !== 'string' || typeof title !== 'string') continue
+      if (!url.startsWith('https://japonismo.com/') || seen.has(url)) continue
+      const clean = decodeEntities(title).trim()
+      if (!clean) continue
+      seen.add(url)
+      links.push({ kind: 'japonismo', title: clean, url })
+    }
+  }
+  return links.slice(0, JAPONISMO_MAX_LINKS)
+}
+
+const settled = async <T,>(p: Promise<T>, fallback: T): Promise<T> => {
+  try {
+    return await p
+  } catch {
+    return fallback
+  }
+}
+
+type Nearby = Extract & { distanceM?: number }
+type Gathered = {
+  extracts: Extract[]
+  nearby: Nearby[]
+  facts: string[]
+  wikidataUrl: string | null
+  candidates: GuideLink[]
+}
+
+const LATIN_RE = /^[\x20-\x7EÀ-ɏ‐-―]+$/
+
+// Consultas a Japonismo (máx. 4): nombre, título de la página elegida y títulos cercanos, solo alfabeto latino.
+function japonismoQueries(name: string, pageTitle: string | null, nearbyTitles: string[]): string[] {
+  const nameV = searchVariants(name)
+  const pageV = pageTitle && pageTitle.toLowerCase() !== name.toLowerCase() ? searchVariants(pageTitle) : []
+  const groups = [nameV.slice(0, 2), pageV.slice(0, 1), nearbyTitles.slice(0, 2), nameV.slice(2), pageV.slice(1)]
+  const seen = new Set<string>()
+  const out: string[] = []
+  for (const q of groups.flat()) {
+    const key = q.toLowerCase()
+    if (!LATIN_RE.test(q) || seen.has(key)) continue
+    seen.add(key)
+    out.push(q)
+  }
+  return out.slice(0, JAPONISMO_MAX_QUERIES)
+}
+
+// Páginas cercanas (radio 300 m) cuando nada casa con el nombre: es, si no en, si no ja (solo en Japón).
+async function nearbyExtracts(lat: number, lng: number, inJapan: boolean): Promise<Nearby[]> {
+  const sites = inJapan ? [SITE_ES, SITE_EN, SITE_JA] : [SITE_ES, SITE_EN]
+  for (const site of sites) {
+    const hits = await settled(geoHits(site.host, lat, lng, NEARBY_RADIUS_M, NEARBY_MAX), [] as GeoHit[])
+    if (hits.length === 0) continue
+    const pages = await Promise.all(hits.map(h => settled(extractOfTitle(site, h.title, NEARBY_CHARS), null)))
+    const found = pages.flatMap((e, i): Nearby[] => (e ? [{ ...e, distanceM: hits[i].dist ?? undefined }] : []))
+    if (found.length > 0) return found
+  }
+  return []
+}
+
+async function gather(name: string, lat: number | null, lng: number | null, address: string | null): Promise<Gathered> {
+  const inJapan = isInJapan(lat, lng, address)
+  const [es, en, voyage] = await Promise.all([
+    settled(wikiExtract(SITE_ES, name, lat, lng), null),
+    settled(wikiExtract(SITE_EN, name, lat, lng), null),
+    settled(wikiExtract(SITE_VOYAGE, name, null, null), null),
+  ])
+
+  const qid = es?.qid ?? en?.qid ?? null
+  const needJaGeo = !es && !en && inJapan && lat !== null && lng !== null
+  const [info, jaGeo] = await Promise.all([
+    qid ? settled(wikidataInfo(qid), { facts: [], jaTitle: null }) : Promise.resolve({ facts: [] as string[], jaTitle: null as string | null }),
+    needJaGeo ? settled(geoTitles(SITE_JA.host, lat, lng, 120, 1), [] as string[]) : Promise.resolve([] as string[]),
+  ])
+
+  // El japonés solo se pide si no hay extracto en español (para no alargar el prompt).
+  const jaTitle = info.jaTitle ?? jaGeo[0] ?? null
+  const ja = !es && jaTitle ? await settled(extractOfTitle(SITE_JA, jaTitle), null) : null
+
+  const extracts = [es, en, ja, voyage].filter((e): e is Extract => e !== null).slice(0, MAX_EXTRACTS)
+
+  // Nada casa con el nombre: contexto cercano para situar el lugar dentro de un recinto mayor.
+  const nearby = !es && !en && !ja && lat !== null && lng !== null ? await settled(nearbyExtracts(lat, lng, inJapan), [] as Nearby[]) : []
+
+  const candidates = inJapan
+    ? await settled(japonismoSearch(japonismoQueries(name, (es ?? en ?? ja)?.title ?? null, nearby.map(n => n.title))), [] as GuideLink[])
+    : []
+  return {
+    extracts,
+    nearby,
+    facts: info.facts,
+    wikidataUrl: qid && info.facts.length > 0 ? `https://www.wikidata.org/wiki/${qid}` : null,
+    candidates,
+  }
+}
+
+type GuideErrorKind = 'api' | 'refusal' | 'max_tokens' | 'parse'
+
+// Un aviso por fallo de Claude; sin datos personales.
+function warnGuideError(id: string, kind: GuideErrorKind, status?: number) {
+  console.warn(JSON.stringify({ evt: 'guide_error', id, kind, status: status ?? null }))
 }
 
 // Devuelve la guía, o null si la generación falla (no se guarda nada).
 async function generateGuide(anthropic: Anthropic, id: string, card: PlaceCard): Promise<PlaceGuide | null> {
   const name = card.name
   if (!name) return null
+  const t0 = Date.now()
 
-  const extracts = await wikiExtracts(name, card.lat ?? null, card.lng ?? null)
+  const { extracts, nearby, facts, wikidataUrl, candidates } = await gather(name, card.lat ?? null, card.lng ?? null, card.address ?? null)
   const { system, user } = buildGuidePrompt({
     name,
     address: card.address ?? null,
     types: card.types,
     extracts: extracts.map(({ title, lang, text }) => ({ title, lang, text })),
+    nearby: nearby.map(({ title, lang, text, distanceM }) => ({ title, lang, text, distanceM })),
+    googleSummary: card.summary ?? null,
+    facts,
+    articleCandidates: candidates.map(c => c.title),
   })
 
   try {
@@ -124,7 +306,8 @@ async function generateGuide(anthropic: Anthropic, id: string, card: PlaceCard):
       // Esfuerzo bajo: es una redacción guiada por extractos; baja la espera por guía.
       output_config: { effort: 'low', format: { type: 'json_schema', schema: GUIDE_SCHEMA } },
     })
-    if (response.stop_reason === 'refusal' || response.stop_reason === 'max_tokens') return null
+    if (response.stop_reason === 'refusal') { warnGuideError(id, 'refusal'); return null }
+    if (response.stop_reason === 'max_tokens') { warnGuideError(id, 'max_tokens'); return null }
 
     let text = ''
     for (const block of response.content) {
@@ -134,13 +317,22 @@ async function generateGuide(anthropic: Anthropic, id: string, card: PlaceCard):
     try {
       output = JSON.parse(text)
     } catch {
+      warnGuideError(id, 'parse')
       return null
     }
-    const sources: GuideSource[] = extracts.map(e => ({ title: e.title, url: e.url }))
-    return toPlaceGuide(id, output, sources, MODEL, new Date().toISOString())
+    const sources: GuideSource[] = [...extracts, ...nearby].map(e => ({ title: e.title, url: e.url, kind: e.kind }))
+    if (wikidataUrl) sources.push({ kind: 'wikidata', title: 'Wikidata', url: wikidataUrl })
+    const idx = articleIndexOf(output, candidates.length)
+    const links = idx !== null ? [candidates[idx]] : []
+    const guide = toPlaceGuide(id, output, sources, MODEL, new Date().toISOString(), links)
+    console.log(JSON.stringify({
+      evt: 'guide', id, status: guide.status, extracts: extracts.length, nearby: nearby.length,
+      facts: facts.length, candidates: candidates.length, link: guide.links.length > 0, ms: Date.now() - t0,
+    }))
+    return guide
   } catch (e) {
     // Límite de tasa o error de la API (Anthropic.RateLimitError / APIError): se omite este id.
-    if (e instanceof Anthropic.APIError) return null
+    warnGuideError(id, 'api', e instanceof Anthropic.APIError ? e.status : undefined)
     return null
   }
 }
