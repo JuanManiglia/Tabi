@@ -11,6 +11,7 @@ import { mutate, useTrip } from '../../../data/tripStore'
 import { useSession } from '../../../data/auth'
 import { CATEGORY_LABEL, mapsUrl, pad2, pickDayIndex, selectAllStops, selectDays, stopsOfDay } from '../../../data/places'
 import { photoSrc, prefetchCards, useCard } from '../../../data/cards'
+import { prefetchGuides, useGuide } from '../../../data/guides'
 import { openStatus } from '@/lib/places/card'
 
 const HERO_H = 320
@@ -84,8 +85,17 @@ export default function Lugar() {
   const card = useCard(cardId)
   const win = useWindowDimensions()
   const [hoursOpen, setHoursOpen] = useState(false)
-  // Ficha del lugar: se pide al abrir si no estaba ya descargada.
-  useEffect(() => { if (cardId) void prefetchCards([cardId]) }, [cardId])
+  const guide = useGuide(cardId)
+  const [guideBusy, setGuideBusy] = useState(false)
+  // Ficha y guía del lugar: se piden al abrir si no estaban ya descargadas.
+  useEffect(() => {
+    if (!cardId) return
+    let alive = true
+    void prefetchCards([cardId])
+    setGuideBusy(true)
+    void prefetchGuides([cardId]).finally(() => { if (alive) setGuideBusy(false) })
+    return () => { alive = false }
+  }, [cardId])
   if (!place) return <View style={{ flex: 1, backgroundColor: t.bg }} />
   const places = found ? dayStops : stopsOfDay(view, place.dayId)
   const pos = places.indexOf(place)
@@ -252,6 +262,82 @@ export default function Lugar() {
               </View>
             ) : null}
           </Enter>
+        ) : null}
+
+        {/* Guía del lugar: generada una vez a partir de Wikipedia y guardada en el móvil */}
+        {guide && guide.status === 'ok' ? (
+          <Enter index={3} style={{ marginTop: 24, paddingHorizontal: 20, gap: 18 }}>
+            <View style={{ gap: 10 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                <Text accessibilityRole="header" style={h2}>Qué es</Text>
+                <View style={{ flex: 1, height: 1, backgroundColor: t.line }} />
+                {guide.setting ? <Text style={mono(10, { color: t.dim, letterSpacing: 1 })}>{guide.setting.toUpperCase()}</Text> : null}
+              </View>
+              {guide.intro ? <Text style={{ ...body, fontSize: 16, lineHeight: 25, color: t.fg }}>{guide.intro}</Text> : null}
+              {guide.history ? <Text style={body}>{guide.history}</Text> : null}
+            </View>
+
+            {guide.duration || guide.bestTime ? (
+              <View style={{ backgroundColor: t.panel }}>
+                {guide.duration ? (
+                  <View style={{ flexDirection: 'row', gap: 12, paddingHorizontal: 14, paddingVertical: 12, borderBottomWidth: guide.bestTime ? 1 : 0, borderBottomColor: t.line }}>
+                    <Text style={mono(10, { width: 104, color: t.dim, letterSpacing: 1, paddingTop: 3 })}>VISITA</Text>
+                    <Text style={{ flex: 1, fontFamily: font.mono600, fontSize: 14, color: t.fg }}>{guide.duration.toUpperCase()}</Text>
+                  </View>
+                ) : null}
+                {guide.bestTime ? (
+                  <View style={{ flexDirection: 'row', gap: 12, paddingHorizontal: 14, paddingVertical: 12 }}>
+                    <Text style={mono(10, { width: 104, color: t.dim, letterSpacing: 1, paddingTop: 3 })}>MEJOR MOMENTO</Text>
+                    <Text style={{ flex: 1, fontFamily: font.sans, fontSize: 14, lineHeight: 20, color: t.fg }}>{guide.bestTime}</Text>
+                  </View>
+                ) : null}
+              </View>
+            ) : null}
+
+            {guide.highlights.length > 0 ? (
+              <View style={{ gap: 4 }}>
+                <Text accessibilityRole="header" style={{ ...h2, marginBottom: 4 }}>No te pierdas</Text>
+                {guide.highlights.map((line, i) => (
+                  <View key={line} style={{ flexDirection: 'row', gap: 12, paddingVertical: 10, borderBottomWidth: i < guide.highlights.length - 1 ? 1 : 0, borderBottomColor: t.line }}>
+                    <Text style={{ width: 24, fontFamily: font.mono600, fontSize: 14, color: t.accentText, paddingTop: 2 }}>{pad2(i + 1)}</Text>
+                    <Text style={{ ...body, flex: 1 }}>{line}</Text>
+                  </View>
+                ))}
+              </View>
+            ) : null}
+
+            {guide.tips.length > 0 ? (
+              <View style={{ gap: 8 }}>
+                <Text accessibilityRole="header" style={h2}>Antes de ir</Text>
+                {guide.tips.map(line => (
+                  <View key={line} style={{ flexDirection: 'row', gap: 12 }}>
+                    <View style={{ width: 7, height: 7, backgroundColor: t.fg, marginTop: 9 }} />
+                    <Text style={{ ...body, flex: 1 }}>{line}</Text>
+                  </View>
+                ))}
+              </View>
+            ) : null}
+
+            {guide.etiquette.length > 0 ? (
+              <View style={{ backgroundColor: t.warnBg, borderLeftWidth: 3, borderLeftColor: t.warn, padding: 14, gap: 8 }}>
+                <Text style={mono(10, { color: t.warn, letterSpacing: 1 })}>ETIQUETA</Text>
+                {guide.etiquette.map(line => <Text key={line} style={{ fontFamily: font.sans, fontSize: 14, lineHeight: 21, color: t.warnText }}>{line}</Text>)}
+              </View>
+            ) : null}
+
+            <View style={{ gap: 4, paddingTop: 2 }}>
+              <Text style={mono(10, { color: t.dim, letterSpacing: 0.7 })}>GUÍA GENERADA CON IA{guide.sources.length > 0 ? ' A PARTIR DE WIKIPEDIA' : ''} · PUEDE CONTENER ERRORES</Text>
+              {guide.sources.map(src => (
+                <Pressable key={src.url} accessibilityRole="link" onPress={() => { void Linking.openURL(src.url) }} style={{ minHeight: 40, justifyContent: 'center' }}>
+                  <Text numberOfLines={1} style={link}>{src.title.toUpperCase()} ↗</Text>
+                </Pressable>
+              ))}
+            </View>
+          </Enter>
+        ) : cardId && guideBusy && !guide ? (
+          <View style={{ marginTop: 24, marginHorizontal: 20, padding: 14, backgroundColor: t.panel, borderLeftWidth: 3, borderLeftColor: t.line }}>
+            <Text style={mono(11, { color: t.dim, letterSpacing: 0.66 })}>PREPARANDO LA GUÍA DEL LUGAR…</Text>
+          </View>
         ) : null}
 
         {isDemo ? (

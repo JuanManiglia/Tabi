@@ -21,6 +21,10 @@ export type PlaceCard = {
   priceLevel: string | null
   types: string[]
   fetchedAt: string         // ISO
+  // Añadidos después: las fichas ya guardadas no los tienen (tolerar undefined).
+  lat?: number | null       // location.latitude
+  lng?: number | null       // location.longitude
+  address?: string | null   // formattedAddress
 }
 
 export const CARD_FIELD_MASK = [
@@ -35,6 +39,8 @@ export const CARD_FIELD_MASK = [
   'googleMapsUri',
   'priceLevel',
   'types',
+  'location',
+  'formattedAddress',
 ].join(',')
 
 export const CARD_TTL_DAYS = 30
@@ -84,6 +90,9 @@ export function toPlaceCard(placeId: string, google: unknown, nowIso: string): P
     priceLevel: str(g.priceLevel),
     types: (Array.isArray(g.types) ? g.types : []).filter((s): s is string => typeof s === 'string'),
     fetchedAt: nowIso,
+    lat: isObj(g.location) ? num(g.location.latitude) : null,
+    lng: isObj(g.location) ? num(g.location.longitude) : null,
+    address: str(g.formattedAddress),
   }
 }
 

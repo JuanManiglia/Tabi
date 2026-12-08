@@ -10,7 +10,10 @@ import { mutate, refresh, useTrip } from '../../../data/tripStore'
 import { subscribeTrip } from '../../../data/remote'
 import { useSession } from '../../../data/auth'
 import { prefetchCards } from '../../../data/cards'
+import { prefetchGuides } from '../../../data/guides'
 import { getUi, setUi } from '../../../data/uiState'
+import { prefetchWeather, useDayWeather, weatherKey } from '../../../data/weather'
+import { centroid, isRainyAt, rainLabel, weatherText } from '@/lib/weather/hourly'
 import { formatDayDate, localDateString, mapsUrl, pad2, pickDayIndex, selectDays, stopsOfDay } from '../../../data/places'
 
 export default function Hoy() {
@@ -52,8 +55,29 @@ export default function Hoy() {
   // Fichas de las paradas del día: se bajan al abrirlo para tenerlas sin cobertura.
   const cardIds = isDemo ? '' : places.map(pl => pl.googlePlaceId).filter(Boolean).join(',')
   useEffect(() => {
-    if (cardIds) void prefetchCards(cardIds.split(','))
+    if (!cardIds) return
+    const ids = cardIds.split(',')
+    // Primero las fichas (la guía se apoya en ellas), luego las guías.
+    void prefetchCards(ids).then(() => prefetchGuides(ids))
   }, [cardIds])
+
+  // Clima del día en el punto medio de sus paradas; se guarda para verlo sin cobertura.
+  const point = isDemo ? null : centroid(places)
+  const wKey = weatherKey(day?.date ?? null, point)
+  const weather = useDayWeather(wKey)
+  useEffect(() => {
+    if (wKey) void prefetchWeather([{ date: day?.date ?? null, point }])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wKey])
+  const rain = weather ? rainLabel(weather) : null
+  const isToday = day?.date === localDateString()
+  const nowTemp = weather && isToday ? weather.hours.find(h => h.hour === new Date().getHours())?.temp ?? null : null
+  const tempText = !weather ? null
+    : nowTemp != null ? `${Math.round(nowTemp)}°`
+      : weather.tempMax != null && weather.tempMin != null ? `${Math.round(weather.tempMax)}° / ${Math.round(weather.tempMin)}°`
+        : null
+  const rainyStops = weather ? places.filter(pl => !pl.visited && isRainyAt(weather, pl.time)) : []
+  const visitHours = weather ? weather.hours.filter(h => h.hour >= 7 && h.hour <= 22 && (h.temp != null || h.rainProb != null)) : []
 
   const dateLabel = formatDayDate(day?.date ?? null)
   const dayLine = day ? `DÍA ${pad2(day.number)} / ${pad2(day.total)}${dateLabel ? ` · ${dateLabel}` : ''}` : 'SIN DÍAS'
@@ -128,6 +152,11 @@ export default function Hoy() {
                 <Text style={{ fontFamily: font.mono600, fontSize: 24, color: t.fg }}>14°</Text>
                 <Text style={{ fontFamily: font.mono600, fontSize: 11, color: t.warn, letterSpacing: 0.66 }}>LLUVIA 15–17</Text>
               </View>
+            ) : tempText ? (
+              <View style={{ alignItems: 'flex-end', gap: 4 }} accessible accessibilityLabel={`Clima: ${tempText}. ${rain ?? weatherText(weather?.code ?? null)}`}>
+                <Text style={{ fontFamily: font.mono600, fontSize: nowTemp != null ? 24 : 17, color: t.fg }}>{tempText}</Text>
+                <Text style={{ fontFamily: font.mono600, fontSize: 11, color: rain ? t.warn : t.dim, letterSpacing: 0.66 }}>{rain ?? weatherText(weather?.code ?? null)}</Text>
+              </View>
             ) : null}
           </View>
 
@@ -141,6 +170,26 @@ export default function Hoy() {
               <Text style={{ fontFamily: font.mono, fontSize: 11, color: t.dim, letterSpacing: 0.66 }}>{pad2(doneCount)} / {pad2(places.length)} HECHAS</Text>
             </View>
           ) : null}
+        </View>
+
+        {/* Clima por horas: temperatura y probabilidad de lluvia de 07 a 22 */}
+        {visitHours.length > 0 ? (
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0, marginTop: 14 }} contentContainerStyle={{ paddingHorizontal: 20, gap: 4 }}>
+            {visitHours.map(h => {
+              const wet = (h.rainProb ?? 0) >= 50
+              const current = isToday && h.hour === new Date().getHours()
+              return (
+                <View key={h.hour} accessible accessibilityLabel={`${h.hour} horas, ${h.temp != null ? Math.round(h.temp) : '--'} grados, lluvia ${h.rainProb ?? 0} por ciento`} style={{ width: 46, paddingVertical: 8, alignItems: 'center', gap: 4, backgroundColor: wet ? t.warnBg : t.panel, borderTopWidth: 2, borderTopColor: current ? t.accent : wet ? t.warn : t.panel }}>
+                  <Text style={{ fontFamily: font.mono, fontSize: 10, color: wet ? t.warnText : t.dim, letterSpacing: 0.5 }}>{pad2(h.hour)}</Text>
+                  <Text style={{ fontFamily: font.mono600, fontSize: 14, color: wet ? t.warnText : t.fg }}>{h.temp != null ? `${Math.round(h.temp)}°` : '--'}</Text>
+                  <Text style={{ fontFamily: wet ? font.mono600 : font.mono, fontSize: 10, color: wet ? t.warn : t.dim }}>{h.rainProb != null ? `${Math.round(h.rainProb)}%` : '·'}</Text>
+                </View>
+              )
+            })}
+          </ScrollView>
+        ) : null}
+
+        <View>
         </View>
 
         {next ? (
@@ -206,6 +255,17 @@ export default function Hoy() {
           </View>
         ) : null}
 
+        {rainyStops.length > 0 ? (
+          <View accessibilityRole="alert" style={{ marginTop: 12, marginHorizontal: 20, paddingVertical: 12, paddingHorizontal: 14, backgroundColor: t.warnBg, borderLeftWidth: 3, borderLeftColor: t.warn, gap: 4 }}>
+            <Text style={{ fontFamily: font.mono600, fontSize: 11, color: t.warn, letterSpacing: 0.66 }}>{rain ?? 'LLUVIA'}</Text>
+            <Text style={{ fontFamily: font.sans, fontSize: 13, lineHeight: 18, color: t.warnText }}>
+              {rainyStops.length === 1
+                ? `${rainyStops[0].title} coincide con la lluvia.`
+                : `${rainyStops.length} paradas coinciden con la lluvia: ${rainyStops.slice(0, 3).map(s => s.title).join(', ')}${rainyStops.length > 3 ? '…' : ''}.`}
+            </Text>
+          </View>
+        ) : null}
+
         {places.length > 0 ? (
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 20, paddingTop: 26, paddingBottom: 8 }}>
             <Text style={{ fontFamily: font.mono600, fontSize: 11, color: t.dim, letterSpacing: 1.1 }}>RUTA DEL DÍA</Text>
@@ -217,10 +277,13 @@ export default function Hoy() {
           {places.map((s, i) => {
             const done = s.visited
             const isNext = s === next
-            const rain = !done && s.tag === 'LLUVIA'
+            const wet = !done && (s.tag === 'LLUVIA' || rainyStops.includes(s))
             const food = !done && s.kind === 'food'
-            const tag = done ? 'HECHO' : isNext ? 'SIGUIENTE' : s.tag ?? (s.walkMin != null ? `${s.walkMin} MIN` : s.durationMin != null ? `${s.durationMin} MIN` : '')
-            const tagColor = done ? t.ok : isNext ? t.accentText : rain ? t.warn : t.dim
+            const tag = done ? 'HECHO'
+              : isNext ? (wet ? 'SIGUIENTE · LLUVIA' : 'SIGUIENTE')
+                : wet ? 'LLUVIA'
+                  : s.tag ?? (s.walkMin != null ? `${s.walkMin} MIN` : s.durationMin != null ? `${s.durationMin} MIN` : '')
+            const tagColor = done ? t.ok : wet ? t.warn : isNext ? t.accentText : t.dim
             return (
               <Enter key={s.id} index={i + 1}>
                 <Pressable accessibilityRole="button" accessibilityLabel={`${s.time}. ${s.title}. ${tag}`} onPress={() => openLugar(s.id)} style={{ minHeight: 62, flexDirection: 'row', alignItems: 'stretch' }}>
@@ -234,7 +297,7 @@ export default function Hoy() {
                   </View>
                   <View style={{ flex: 1, justifyContent: 'center', paddingLeft: 10, paddingVertical: 10, gap: 3 }}>
                     <Text numberOfLines={1} style={{ fontFamily: font.cond600, fontSize: 17, textTransform: 'uppercase', color: done ? t.done : food ? t.accentText : t.fg, textDecorationLine: done ? 'line-through' : 'none' }}>{s.title}</Text>
-                    {tag ? <Text style={{ fontFamily: done || rain || isNext ? font.mono600 : font.mono, fontSize: 10, letterSpacing: 0.7, color: tagColor }}>{tag}</Text> : null}
+                    {tag ? <Text style={{ fontFamily: done || wet || isNext ? font.mono600 : font.mono, fontSize: 10, letterSpacing: 0.7, color: tagColor }}>{tag}</Text> : null}
                   </View>
                   {s.photoUrl ? (
                     <View style={{ justifyContent: 'center', paddingLeft: 10 }}>

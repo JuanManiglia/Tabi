@@ -43,9 +43,9 @@ export const config = {
   // Exclude Next internals and any static asset by extension, so files in
   // /public (e.g. tabi-icon.png) are served directly instead of being caught
   // by the auth redirect — which returned a 307 and showed a broken image.
-  // api/place-card queda fuera: la app nativa no manda cookies y la ruta valida
+  // api/place-card y api/place-guide-card quedan fuera: la app nativa no manda cookies y la ruta valida
   // por sí misma el token Bearer.
   matcher: [
-    '/((?!_next/static|_next/image|favicon.ico|manifest.json|sw.js|workbox-|.well-known|api/place-photo|api/place-card|.*\\.(?:png|jpg|jpeg|gif|svg|webp|ico)$).*)',
+    '/((?!_next/static|_next/image|favicon.ico|manifest.json|sw.js|workbox-|.well-known|api/place-photo|api/place-card|api/place-guide-card|.*\\.(?:png|jpg|jpeg|gif|svg|webp|ico)$).*)',
   ],
 }

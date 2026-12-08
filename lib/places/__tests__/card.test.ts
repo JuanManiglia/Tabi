@@ -18,6 +18,8 @@ const full = {
   googleMapsUri: 'https://maps.google.com/?cid=1',
   priceLevel: 'PRICE_LEVEL_MODERATE',
   types: ['temple', 'point_of_interest'],
+  location: { latitude: 35.7148, longitude: 139.7967 },
+  formattedAddress: '2 Chome-3-1 Asakusa, Taito City, Tokio',
 }
 
 const mk = (periods: CardPeriod[]): PlaceCard => ({ ...toPlaceCard('abc', {}, NOW_ISO), periods })
@@ -46,6 +48,9 @@ describe('toPlaceCard', () => {
       priceLevel: 'PRICE_LEVEL_MODERATE',
       types: ['temple', 'point_of_interest'],
       fetchedAt: NOW_ISO,
+      lat: 35.7148,
+      lng: 139.7967,
+      address: '2 Chome-3-1 Asakusa, Taito City, Tokio',
     })
   })
   it('tolera campos ausentes o de tipo inesperado', () => {
@@ -57,6 +62,9 @@ describe('toPlaceCard', () => {
       expect(c.weekdayText).toEqual([])
       expect(c.types).toEqual([])
       expect(c.name).toBeNull()
+      expect(c.lat).toBeNull()
+      expect(c.lng).toBeNull()
+      expect(c.address).toBeNull()
     }
   })
   it('descarta periodos inválidos y deja close en null si falta', () => {
@@ -71,7 +79,7 @@ describe('toPlaceCard', () => {
 
 describe('CARD_FIELD_MASK', () => {
   it('lista los campos necesarios separados por coma', () => {
-    expect(CARD_FIELD_MASK.split(',')).toEqual(expect.arrayContaining(['photos', 'rating', 'regularOpeningHours', 'editorialSummary']))
+    expect(CARD_FIELD_MASK.split(',')).toEqual(expect.arrayContaining(['photos', 'rating', 'regularOpeningHours', 'editorialSummary', 'location', 'formattedAddress']))
   })
 })
 
