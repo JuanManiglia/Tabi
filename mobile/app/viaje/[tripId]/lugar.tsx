@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Linking, Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native'
 import Animated from 'react-native-reanimated'
 import { Image } from 'expo-image'
@@ -19,17 +19,33 @@ const HERO_H = 320
 function Gallery({ photos, width, height, counterTop, children }: { photos: string[]; width: number; height: number; counterTop: number; children?: React.ReactNode }) {
   const t = useTheme()
   const [page, setPage] = useState(0)
+  const scroller = useRef<React.ComponentRef<typeof ScrollView>>(null)
+  // Carrusel sin fin: una copia de la última foto delante y de la primera detrás.
+  // Al parar sobre una copia se salta, sin animación, a la foto real.
+  const loop = photos.length > 1
+  const slides = loop ? [photos[photos.length - 1], ...photos, photos[0]] : photos
+  const jump = (index: number) => scroller.current?.scrollTo({ x: index * width, animated: false })
+  const onEnd = (x: number) => {
+    const i = Math.round(x / width)
+    if (!loop) return setPage(i)
+    if (i === 0) { jump(photos.length); setPage(photos.length - 1) }
+    else if (i === slides.length - 1) { jump(1); setPage(0) }
+    else setPage(i - 1)
+  }
   return (
     <View style={{ width, height }}>
       <ScrollView
+        ref={scroller}
         horizontal
         pagingEnabled
         showsHorizontalScrollIndicator={false}
-        onMomentumScrollEnd={e => setPage(Math.round(e.nativeEvent.contentOffset.x / width))}
+        contentOffset={loop ? { x: width, y: 0 } : undefined}
+        onLayout={() => { if (loop) jump(page + 1) }}
+        onMomentumScrollEnd={e => onEnd(e.nativeEvent.contentOffset.x)}
         accessibilityLabel={`Fotos del lugar, ${photos.length}`}
       >
-        {photos.map(src => (
-          <Image key={src} source={src} contentFit="cover" transition={200} style={{ width, height, backgroundColor: t.photo }} accessible={false} />
+        {slides.map((src, i) => (
+          <Image key={`${i}-${src}`} source={src} contentFit="cover" transition={200} style={{ width, height, backgroundColor: t.photo }} accessible={false} />
         ))}
       </ScrollView>
       {children}
@@ -146,7 +162,7 @@ export default function Lugar() {
         {hasPhoto ? (
           <View style={{ height: HERO_H + insets.top, backgroundColor: t.photo, overflow: 'hidden' }}>
             <Animated.View style={[{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }, imageStyle]}>
-              <Gallery key={place.id} photos={photos} width={win.width} height={HERO_H + insets.top} counterTop={topBarH + 4}>
+              <Gallery key={`${place.id}-${photos.length}`}photos={photos} width={win.width} height={HERO_H + insets.top} counterTop={topBarH + 4}>
                 <Scrim height={topBarH + 40} to="up" />
                 <Scrim height={170} />
               </Gallery>
@@ -289,7 +305,8 @@ export default function Lugar() {
             <Text style={{ fontFamily: font.mono600, fontSize: 13, color: t.fg, letterSpacing: 0.52 }}>← HOY</Text>
           </Pressable>
           <Text style={mono(12, { color: t.fg, letterSpacing: 0.72 })}>PARADA {pad2(pos + 1)} / {pad2(places.length)}</Text>
-        </View>      </Animated.ScrollView>
+        </View>
+      </Animated.ScrollView>
 
       <View style={{ paddingTop: 12, paddingHorizontal: 20, paddingBottom: 16 + insets.bottom, borderTopWidth: 1, borderTopColor: t.line, gap: 8 }}>
         <View style={{ flexDirection: 'row', gap: 8 }}>
