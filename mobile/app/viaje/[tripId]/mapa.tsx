@@ -11,6 +11,7 @@ import { DEMO_TRIP_ID } from '../../../data/demo'
 import { refresh, useTrip } from '../../../data/tripStore'
 import { subscribeTrip } from '../../../data/remote'
 import { useSession } from '../../../data/auth'
+import { getUi, setUi } from '../../../data/uiState'
 import { pad2, pickDayIndex, selectDays, stopsOfDay } from '../../../data/places'
 
 const GAP = 8
@@ -35,12 +36,13 @@ export default function Mapa() {
   const router = useRouter()
   const insets = useSafeAreaInsets()
   const win = useWindowDimensions()
-  const { tripId, dia } = useLocalSearchParams<{ tripId: string; dia?: string }>()
+  const { tripId } = useLocalSearchParams<{ tripId: string }>()
   const isDemo = tripId === DEMO_TRIP_ID
   const { session } = useSession()
   const { view } = useTrip(tripId)
-  const [dayOverride, setDayOverride] = useState<number | null>(null)
-  const [selectedId, setSelectedId] = useState<string | null>(null)
+  // Día y parada enfocada se recuerdan por viaje (ver data/uiState).
+  const [dayId, setDayId] = useState<string | null>(() => getUi(tripId).dayId)
+  const [selectedId, setSelectedId] = useState<string | null>(() => getUi(tripId).mapStopId)
   const [located, setLocated] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
   const map = useRef<MapView>(null)
@@ -53,8 +55,8 @@ export default function Mapa() {
   }, [tripId, isDemo])
 
   const days = selectDays(view)
-  const asked = dia ? days.findIndex(d => d.id === dia) : -1
-  const dayIdx = Math.min(Math.max(dayOverride ?? (asked >= 0 ? asked : pickDayIndex(days)), 0), Math.max(days.length - 1, 0))
+  const asked = dayId ? days.findIndex(d => d.id === dayId) : -1
+  const dayIdx = Math.min(Math.max(asked >= 0 ? asked : pickDayIndex(days), 0), Math.max(days.length - 1, 0))
   const day = days[dayIdx]
   const stops = stopsOfDay(view, day?.id ?? null)
   // Solo las paradas con coordenadas se pueden pintar; se conserva su número en el día.
@@ -77,10 +79,17 @@ export default function Mapa() {
     })
   }
 
-  // Al cambiar de día (o al llegar sus datos) se encuadran todas sus paradas.
+  // Encuadre: si se volvió con una parada enfocada, se retoma ahí (mapa y
+  // tarjeta); si no, se muestran todas las del día.
+  const frame = () => {
+    const i = selectedId ? geo.findIndex(x => x.s.id === selectedId) : -1
+    if (i < 0) return fit()
+    map.current?.animateToRegion({ latitude: geo[i].s.lat, longitude: geo[i].s.lng, latitudeDelta: 0.008, longitudeDelta: 0.008 }, 0)
+    cards.current?.scrollTo({ x: i * (cardW + GAP), animated: false })
+  }
   const geoKey = geo.map(x => x.s.id).join(',')
   useEffect(() => {
-    const id = setTimeout(fit, 250)
+    const id = setTimeout(frame, 250)
     return () => clearTimeout(id)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [day?.id, geoKey])
@@ -89,13 +98,16 @@ export default function Mapa() {
     const i = geo.findIndex(x => x.s.id === id)
     if (i < 0) return
     setSelectedId(id)
+    setUi(tripId, { mapStopId: id })
     map.current?.animateToRegion({ latitude: geo[i].s.lat, longitude: geo[i].s.lng, latitudeDelta: 0.008, longitudeDelta: 0.008 }, 350)
     if (scrollCard) cards.current?.scrollTo({ x: i * (cardW + GAP), animated: true })
   }
 
   const selectDay = (i: number) => {
-    setDayOverride(i)
+    const id = days[i]?.id ?? null
+    setDayId(id)
     setSelectedId(null)
+    setUi(tripId, { dayId: id, hoyY: 0, mapStopId: null })
     cards.current?.scrollTo({ x: 0, animated: false })
   }
 
@@ -140,7 +152,7 @@ export default function Mapa() {
           showsCompass={false}
           toolbarEnabled={false}
           mapPadding={{ top: topH, right: 0, bottom: bottomH, left: 0 }}
-          onMapReady={fit}
+          onMapReady={frame}
           initialRegion={first
             ? { latitude: first.lat, longitude: first.lng, latitudeDelta: 0.05, longitudeDelta: 0.05 }
             : { latitude: 36.2, longitude: 138.2, latitudeDelta: 12, longitudeDelta: 12 }}
@@ -250,8 +262,9 @@ export default function Mapa() {
       </View>
 
       <TabBar active="mapa" bottom={insets.bottom} onPress={{
-        hoy: () => router.replace({ pathname: '/viaje/[tripId]', params: day ? { tripId, dia: day.id } : { tripId } }),
+        hoy: () => router.replace({ pathname: '/viaje/[tripId]', params: { tripId } }),
         viaje: () => router.replace({ pathname: '/viaje/[tripId]/plan', params: { tripId } }),
+        entradas: () => router.replace({ pathname: '/viaje/[tripId]/entradas', params: { tripId } }),
       }} />
     </View>
   )

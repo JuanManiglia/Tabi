@@ -10,6 +10,7 @@ import { refresh, useTrip } from '../../../data/tripStore'
 import { getTripSummary, subscribeTrip } from '../../../data/remote'
 import type { TripSummary } from '../../../data/remote'
 import { useSession } from '../../../data/auth'
+import { setUi } from '../../../data/uiState'
 import { formatDayDate, formatRange, localDateString, pad2, selectAllStops, selectDays } from '../../../data/places'
 
 // Pestaña Viaje: el itinerario entero, un bloque por día.
@@ -37,7 +38,10 @@ export default function Plan() {
   const range = trip ? formatRange(trip.start_date, trip.end_date) : null
   const title = isDemo ? 'Japón · demo' : (trip?.title ?? 'Viaje')
 
-  const openDay = (dayId: string) => router.replace({ pathname: '/viaje/[tripId]', params: { tripId, dia: dayId } })
+  const openDay = (dayId: string) => {
+    setUi(tripId, { dayId, hoyY: 0, mapStopId: null })
+    router.replace({ pathname: '/viaje/[tripId]', params: { tripId } })
+  }
   const goBack = () => router.replace(session ? '/viajes' : '/login')
 
   const total = (label: string, value: string, first?: boolean) => (
@@ -131,6 +135,7 @@ export default function Plan() {
       <TabBar active="viaje" bottom={insets.bottom} onPress={{
         hoy: () => router.replace({ pathname: '/viaje/[tripId]', params: { tripId } }),
         mapa: () => router.replace({ pathname: '/viaje/[tripId]/mapa', params: { tripId } }),
+        entradas: () => router.replace({ pathname: '/viaje/[tripId]/entradas', params: { tripId } }),
       }} />
     </View>
   )

@@ -4,7 +4,7 @@ import Animated from 'react-native-reanimated'
 import { Image } from 'expo-image'
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { font, useTheme } from '../../../theme'
+import { alpha, font, useTheme } from '../../../theme'
 import { Chip, Enter, Scrim, Tap, useParallax } from '../../../ui'
 import { DEMO_TRIP_ID } from '../../../data/demo'
 import { mutate, useTrip } from '../../../data/tripStore'
@@ -307,14 +307,11 @@ export default function Lugar() {
           accessibilityRole="button"
           accessibilityLabel="Volver"
           onPress={() => (router.canGoBack() ? router.back() : router.replace({ pathname: '/viaje/[tripId]', params: { tripId } }))}
-          style={{ height: 46, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: t.bg, borderWidth: 1, borderColor: t.line }}
+          hitSlop={8}
+          style={{ width: 40, height: 40, alignItems: 'center', justifyContent: 'center', backgroundColor: alpha(t.bg, 0.72) }}
         >
-          <Text style={{ fontFamily: font.mono600, fontSize: 20, lineHeight: 22, color: t.accentText }}>←</Text>
-          <Text style={{ fontFamily: font.cond700, fontSize: 15, color: t.fg, textTransform: 'uppercase', letterSpacing: 0.9 }}>Volver</Text>
+          <Text style={{ fontFamily: font.mono600, fontSize: 20, lineHeight: 22, color: t.fg }}>←</Text>
         </Tap>
-        <View style={{ height: 30, paddingHorizontal: 10, justifyContent: 'center', backgroundColor: t.bg, borderWidth: 1, borderColor: t.line }}>
-          <Text style={mono(11, { color: t.fg, letterSpacing: 0.66 })}>PARADA {pad2(pos + 1)} / {pad2(places.length)}</Text>
-        </View>
       </View>
 
       <View style={{ paddingTop: 12, paddingHorizontal: 20, paddingBottom: 16 + insets.bottom, borderTopWidth: 1, borderTopColor: t.line, gap: 8 }}>

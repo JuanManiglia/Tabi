@@ -10,18 +10,22 @@ import { mutate, refresh, useTrip } from '../../../data/tripStore'
 import { subscribeTrip } from '../../../data/remote'
 import { useSession } from '../../../data/auth'
 import { prefetchCards } from '../../../data/cards'
+import { getUi, setUi } from '../../../data/uiState'
 import { formatDayDate, localDateString, mapsUrl, pad2, pickDayIndex, selectDays, stopsOfDay } from '../../../data/places'
 
 export default function Hoy() {
   const t = useTheme()
   const router = useRouter()
   const insets = useSafeAreaInsets()
-  // `dia`: id del día a mostrar al llegar desde la pestaña Viaje.
-  const { tripId, dia } = useLocalSearchParams<{ tripId: string; dia?: string }>()
+  const { tripId } = useLocalSearchParams<{ tripId: string }>()
   const isDemo = tripId === DEMO_TRIP_ID
   const { session } = useSession()
   const { view, pending, dead, online } = useTrip(tripId)
-  const [dayOverride, setDayOverride] = useState<number | null>(null)
+  // Día y posición de la lista se recuerdan por viaje (ver data/uiState).
+  const [dayId, setDayId] = useState<string | null>(() => getUi(tripId).dayId)
+  const [startY] = useState(() => getUi(tripId).hoyY)
+  const list = useRef<React.ComponentRef<typeof ScrollView>>(null)
+  const restored = useRef(false)
 
   // Viaje real: una descarga al abrir y escucha de cambios mientras la pantalla vive.
   useEffect(() => {
@@ -31,8 +35,14 @@ export default function Hoy() {
   }, [tripId, isDemo])
 
   const days = selectDays(view)
-  const asked = dia ? days.findIndex(d => d.id === dia) : -1
-  const dayIdx = Math.min(Math.max(dayOverride ?? (asked >= 0 ? asked : pickDayIndex(days)), 0), Math.max(days.length - 1, 0))
+  const asked = dayId ? days.findIndex(d => d.id === dayId) : -1
+  const dayIdx = Math.min(Math.max(asked >= 0 ? asked : pickDayIndex(days), 0), Math.max(days.length - 1, 0))
+  const selectDay = (i: number) => {
+    const id = days[i]?.id ?? null
+    setDayId(id)
+    setUi(tripId, { dayId: id, hoyY: 0, mapStopId: null })
+    list.current?.scrollTo({ y: 0, animated: false })
+  }
   const day = days[dayIdx]
   const places = stopsOfDay(view, day?.id ?? null)
   const next = places.find(pl => !pl.visited)
@@ -87,11 +97,23 @@ export default function Hoy() {
 
       {days.length > 1 ? (
         <View style={{ paddingTop: 4, paddingBottom: 12, borderBottomWidth: 1, borderBottomColor: t.line }}>
-          <DayStrip days={days} index={dayIdx} onSelect={setDayOverride} />
+          <DayStrip days={days} index={dayIdx} onSelect={selectDay} />
         </View>
       ) : null}
 
-      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1, paddingBottom: 20 }}>
+      <ScrollView
+        ref={list}
+        style={{ flex: 1 }}
+        contentContainerStyle={{ flexGrow: 1, paddingBottom: 20 }}
+        scrollEventThrottle={64}
+        onScroll={e => setUi(tripId, { hoyY: e.nativeEvent.contentOffset.y })}
+        onContentSizeChange={(_w, h) => {
+          // Al volver, la lista se recoloca donde estaba en cuanto tiene altura suficiente.
+          if (restored.current || startY <= 0 || h < startY) return
+          restored.current = true
+          list.current?.scrollTo({ y: startY, animated: false })
+        }}
+      >
         <View style={{ paddingTop: 18, paddingHorizontal: 20, gap: 8 }}>
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end', gap: 12 }}>
             <View style={{ gap: 6, flexShrink: 1 }}>
@@ -234,8 +256,13 @@ export default function Hoy() {
       </ScrollView>
 
       <TabBar active="hoy" bottom={insets.bottom} onPress={{
-        mapa: () => router.replace({ pathname: '/viaje/[tripId]/mapa', params: day ? { tripId, dia: day.id } : { tripId } }),
+        mapa: () => {
+          // El mapa abre en el día que se está viendo.
+          if (day) setUi(tripId, { dayId: day.id })
+          router.replace({ pathname: '/viaje/[tripId]/mapa', params: { tripId } })
+        },
         viaje: () => router.replace({ pathname: '/viaje/[tripId]/plan', params: { tripId } }),
+        entradas: () => router.replace({ pathname: '/viaje/[tripId]/entradas', params: { tripId } }),
       }} />
     </View>
   )
