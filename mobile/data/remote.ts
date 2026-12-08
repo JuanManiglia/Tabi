@@ -91,6 +91,11 @@ async function readCache(): Promise<TripSummary[]> {
   }
 }
 
+// Resumen de un viaje desde la lista guardada (título, fechas, portada), sin red.
+export async function getTripSummary(tripId: string): Promise<TripSummary | null> {
+  return (await readCache()).find(trip => trip.id === tripId) ?? null
+}
+
 export async function clearTripsCache(): Promise<void> {
   try { await AsyncStorage.removeItem(TRIPS_KEY) } catch { /* sin caché */ }
 }

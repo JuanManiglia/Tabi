@@ -4,7 +4,7 @@ import { Image } from 'expo-image'
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { font, useTheme } from '../../../theme'
-import { Chip, Enter, Scrim, Tap } from '../../../ui'
+import { Chip, Enter, Scrim, TabBar, Tap } from '../../../ui'
 import { DEMO_TRIP_ID, setDemoNet } from '../../../data/demo'
 import { mutate, refresh, useTrip } from '../../../data/tripStore'
 import { subscribeTrip } from '../../../data/remote'
@@ -12,14 +12,14 @@ import { useSession } from '../../../data/auth'
 import { prefetchCards } from '../../../data/cards'
 import { formatDayDate, localDateString, mapsUrl, pad2, pickDayIndex, selectDays, stopsOfDay } from '../../../data/places'
 
-const tabs = ['Hoy', 'Mapa', 'Viaje', 'Entradas']
 const DAY_CHIP = 54
 
 export default function Hoy() {
   const t = useTheme()
   const router = useRouter()
   const insets = useSafeAreaInsets()
-  const { tripId } = useLocalSearchParams<{ tripId: string }>()
+  // `dia`: id del día a mostrar al llegar desde la pestaña Viaje.
+  const { tripId, dia } = useLocalSearchParams<{ tripId: string; dia?: string }>()
   const isDemo = tripId === DEMO_TRIP_ID
   const { session } = useSession()
   const { view, pending, dead, online } = useTrip(tripId)
@@ -34,7 +34,8 @@ export default function Hoy() {
   }, [tripId, isDemo])
 
   const days = selectDays(view)
-  const dayIdx = Math.min(Math.max(dayOverride ?? pickDayIndex(days), 0), Math.max(days.length - 1, 0))
+  const asked = dia ? days.findIndex(d => d.id === dia) : -1
+  const dayIdx = Math.min(Math.max(dayOverride ?? (asked >= 0 ? asked : pickDayIndex(days)), 0), Math.max(days.length - 1, 0))
   const day = days[dayIdx]
   const places = stopsOfDay(view, day?.id ?? null)
   const next = places.find(pl => !pl.visited)
@@ -264,13 +265,7 @@ export default function Hoy() {
         ) : null}
       </ScrollView>
 
-      <View accessibilityRole="tablist" style={{ height: 64 + insets.bottom, paddingBottom: insets.bottom, borderTopWidth: 1, borderTopColor: t.line, flexDirection: 'row' }}>
-        {tabs.map((label, i) => (
-          <Pressable key={label} accessibilityRole="tab" accessibilityState={{ selected: i === 0 }} style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: i === 0 ? t.fg : undefined }}>
-            <Text style={{ fontFamily: font.cond700, fontSize: 14, textTransform: 'uppercase', letterSpacing: 0.84, color: i === 0 ? t.bg : t.fg }}>{label}</Text>
-          </Pressable>
-        ))}
-      </View>
+      <TabBar active="hoy" bottom={insets.bottom} onPress={{ viaje: () => router.replace({ pathname: '/viaje/[tripId]/plan', params: { tripId } }) }} />
     </View>
   )
 }

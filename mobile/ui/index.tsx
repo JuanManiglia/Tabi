@@ -103,6 +103,39 @@ export function Flap({ value, size = 44, label }: { value: string; size?: number
   )
 }
 
+export type TabKey = 'hoy' | 'mapa' | 'viaje' | 'entradas'
+const TABS: { key: TabKey; label: string }[] = [
+  { key: 'hoy', label: 'Hoy' }, { key: 'mapa', label: 'Mapa' }, { key: 'viaje', label: 'Viaje' }, { key: 'entradas', label: 'Entradas' },
+]
+
+// Barra inferior del viaje. Las pestañas sin `onPress` aún no existen y salen apagadas.
+export function TabBar({ active, bottom, onPress }: { active: TabKey; bottom: number; onPress: Partial<Record<TabKey, () => void>> }) {
+  const t = useTheme()
+  return (
+    <View accessibilityRole="tablist" style={{ height: 64 + bottom, paddingBottom: bottom, borderTopWidth: 1, borderTopColor: t.line, flexDirection: 'row', backgroundColor: t.bg }}>
+      {TABS.map(tab => {
+        const selected = tab.key === active
+        const go = onPress[tab.key]
+        const off = !selected && !go
+        return (
+          <Pressable
+            key={tab.key}
+            accessibilityRole="tab"
+            accessibilityState={{ selected, disabled: off }}
+            accessibilityLabel={off ? `${tab.label}, próximamente` : tab.label}
+            disabled={selected || off}
+            onPress={go}
+            style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 2, backgroundColor: selected ? t.fg : undefined }}
+          >
+            <Text style={{ fontFamily: font.cond700, fontSize: 14, textTransform: 'uppercase', letterSpacing: 0.84, color: selected ? t.bg : off ? t.done : t.fg }}>{tab.label}</Text>
+            {off ? <Text style={{ fontFamily: font.mono, fontSize: 8, letterSpacing: 0.8, color: t.done }}>PRONTO</Text> : null}
+          </Pressable>
+        )
+      })}
+    </View>
+  )
+}
+
 // Etiqueta rectangular en monoespaciada.
 export function Chip({ text, bg, fg }: { text: string; bg: string; fg: string }) {
   return (
