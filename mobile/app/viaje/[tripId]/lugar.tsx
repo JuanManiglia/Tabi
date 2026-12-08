@@ -162,7 +162,7 @@ export default function Lugar() {
         {hasPhoto ? (
           <View style={{ height: HERO_H + insets.top, backgroundColor: t.photo, overflow: 'hidden' }}>
             <Animated.View style={[{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }, imageStyle]}>
-              <Gallery key={`${place.id}-${photos.length}`}photos={photos} width={win.width} height={HERO_H + insets.top} counterTop={topBarH + 4}>
+              <Gallery key={`${place.id}-${photos.length}`}photos={photos} width={win.width} height={HERO_H + insets.top} counterTop={topBarH + 10}>
                 <Scrim height={topBarH + 40} to="up" />
                 <Scrim height={170} />
               </Gallery>
@@ -299,14 +299,23 @@ export default function Lugar() {
           </>
         ) : null}
 
-        {/* Barra superior dentro del scroll: se va con la foto */}
-        <View style={{ position: 'absolute', top: 0, left: 0, right: 0, paddingTop: insets.top + 8, paddingHorizontal: 20, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-          <Pressable accessibilityRole="button" onPress={() => router.back()} style={{ minHeight: 44, justifyContent: 'center' }}>
-            <Text style={{ fontFamily: font.mono600, fontSize: 13, color: t.fg, letterSpacing: 0.52 }}>← HOY</Text>
-          </Pressable>
-          <Text style={mono(12, { color: t.fg, letterSpacing: 0.72 })}>PARADA {pad2(pos + 1)} / {pad2(places.length)}</Text>
-        </View>
       </Animated.ScrollView>
+
+      {/* Volver: botón fijo y sólido, siempre visible aunque se haga scroll */}
+      <View pointerEvents="box-none" style={{ position: 'absolute', top: insets.top + 8, left: 14, right: 14, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+        <Tap
+          accessibilityRole="button"
+          accessibilityLabel="Volver"
+          onPress={() => (router.canGoBack() ? router.back() : router.replace({ pathname: '/viaje/[tripId]', params: { tripId } }))}
+          style={{ height: 46, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: t.bg, borderWidth: 1, borderColor: t.line }}
+        >
+          <Text style={{ fontFamily: font.mono600, fontSize: 20, lineHeight: 22, color: t.accentText }}>←</Text>
+          <Text style={{ fontFamily: font.cond700, fontSize: 15, color: t.fg, textTransform: 'uppercase', letterSpacing: 0.9 }}>Volver</Text>
+        </Tap>
+        <View style={{ height: 30, paddingHorizontal: 10, justifyContent: 'center', backgroundColor: t.bg, borderWidth: 1, borderColor: t.line }}>
+          <Text style={mono(11, { color: t.fg, letterSpacing: 0.66 })}>PARADA {pad2(pos + 1)} / {pad2(places.length)}</Text>
+        </View>
+      </View>
 
       <View style={{ paddingTop: 12, paddingHorizontal: 20, paddingBottom: 16 + insets.bottom, borderTopWidth: 1, borderTopColor: t.line, gap: 8 }}>
         <View style={{ flexDirection: 'row', gap: 8 }}>

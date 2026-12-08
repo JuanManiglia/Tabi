@@ -128,7 +128,10 @@ export default function Plan() {
         })}
       </ScrollView>
 
-      <TabBar active="viaje" bottom={insets.bottom} onPress={{ hoy: () => router.replace({ pathname: '/viaje/[tripId]', params: { tripId } }) }} />
+      <TabBar active="viaje" bottom={insets.bottom} onPress={{
+        hoy: () => router.replace({ pathname: '/viaje/[tripId]', params: { tripId } }),
+        mapa: () => router.replace({ pathname: '/viaje/[tripId]/mapa', params: { tripId } }),
+      }} />
     </View>
   )
 }

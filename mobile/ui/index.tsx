@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react'
-import { Pressable, Text, View } from 'react-native'
+import { useEffect, useRef, useState } from 'react'
+import { Pressable, ScrollView, Text, View } from 'react-native'
 import type { PressableProps, StyleProp, ViewStyle } from 'react-native'
 import Animated, {
   FadeInDown, useAnimatedScrollHandler, useAnimatedStyle, useReducedMotion, useSharedValue, withTiming,
 } from 'react-native-reanimated'
 import { alpha, font, useTheme } from '../theme'
+import { formatDayDate, localDateString } from '../data/places'
 
 const APressable = Animated.createAnimatedComponent(Pressable)
 
@@ -103,7 +104,47 @@ export function Flap({ value, size = 44, label }: { value: string; size?: number
   )
 }
 
-export type TabKey = 'hoy' | 'mapa' | 'viaje' | 'entradas'
+const DAY_CHIP = 54
+
+// Tira horizontal de días; se coloca sola en el elegido.
+export function DayStrip({ days, index, onSelect, inset = 20 }: { days: { id: string; number: number; date: string | null }[]; index: number; onSelect: (i: number) => void; inset?: number }) {
+  const t = useTheme()
+  const strip = useRef<React.ComponentRef<typeof ScrollView>>(null)
+  const today = localDateString()
+  useEffect(() => {
+    strip.current?.scrollTo({ x: Math.max(0, (index - 2) * DAY_CHIP), animated: false })
+  }, [index, days.length])
+  return (
+    <ScrollView
+      ref={strip}
+      horizontal
+      showsHorizontalScrollIndicator={false}
+      style={{ flexGrow: 0 }}
+      contentContainerStyle={{ paddingHorizontal: inset, gap: 6 }}
+    >
+      {days.map((d, i) => {
+        const selected = i === index
+        const isToday = d.date === today
+        const wd = formatDayDate(d.date)?.split(' ')[0] ?? ''
+        return (
+          <Pressable
+            key={d.id}
+            accessibilityRole="button"
+            accessibilityState={{ selected }}
+            accessibilityLabel={`Día ${d.number}${isToday ? ', hoy' : ''}`}
+            onPress={() => onSelect(i)}
+            style={{ width: DAY_CHIP - 6, height: 54, alignItems: 'center', justifyContent: 'center', gap: 2, backgroundColor: selected ? t.accent : t.panel }}
+          >
+            <Text style={{ fontFamily: font.mono600, fontSize: 18, lineHeight: 21, color: selected ? t.onAccent : t.fg }}>{String(d.number).padStart(2, '0')}</Text>
+            <Text style={{ fontFamily: font.mono, fontSize: 9, letterSpacing: 0.54, color: selected ? t.onAccent : isToday ? t.accentText : t.dim }}>{isToday ? 'HOY' : wd}</Text>
+          </Pressable>
+        )
+      })}
+    </ScrollView>
+  )
+}
+
+export type TabKey ='hoy' | 'mapa' | 'viaje' | 'entradas'
 const TABS: { key: TabKey; label: string }[] = [
   { key: 'hoy', label: 'Hoy' }, { key: 'mapa', label: 'Mapa' }, { key: 'viaje', label: 'Viaje' }, { key: 'entradas', label: 'Entradas' },
 ]

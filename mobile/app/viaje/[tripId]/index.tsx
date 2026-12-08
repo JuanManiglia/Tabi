@@ -4,15 +4,13 @@ import { Image } from 'expo-image'
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { font, useTheme } from '../../../theme'
-import { Chip, Enter, Scrim, TabBar, Tap } from '../../../ui'
+import { Chip, DayStrip, Enter, Scrim, TabBar, Tap } from '../../../ui'
 import { DEMO_TRIP_ID, setDemoNet } from '../../../data/demo'
 import { mutate, refresh, useTrip } from '../../../data/tripStore'
 import { subscribeTrip } from '../../../data/remote'
 import { useSession } from '../../../data/auth'
 import { prefetchCards } from '../../../data/cards'
 import { formatDayDate, localDateString, mapsUrl, pad2, pickDayIndex, selectDays, stopsOfDay } from '../../../data/places'
-
-const DAY_CHIP = 54
 
 export default function Hoy() {
   const t = useTheme()
@@ -24,7 +22,6 @@ export default function Hoy() {
   const { session } = useSession()
   const { view, pending, dead, online } = useTrip(tripId)
   const [dayOverride, setDayOverride] = useState<number | null>(null)
-  const strip = useRef<React.ComponentRef<typeof ScrollView>>(null)
 
   // Viaje real: una descarga al abrir y escucha de cambios mientras la pantalla vive.
   useEffect(() => {
@@ -41,18 +38,12 @@ export default function Hoy() {
   const next = places.find(pl => !pl.visited)
   const nextPos = next ? places.indexOf(next) + 1 : 0
   const doneCount = places.filter(pl => pl.visited).length
-  const today = localDateString()
 
   // Fichas de las paradas del día: se bajan al abrirlo para tenerlas sin cobertura.
   const cardIds = isDemo ? '' : places.map(pl => pl.googlePlaceId).filter(Boolean).join(',')
   useEffect(() => {
     if (cardIds) void prefetchCards(cardIds.split(','))
   }, [cardIds])
-
-  // La tira de días se coloca sola en el día elegido.
-  useEffect(() => {
-    strip.current?.scrollTo({ x: Math.max(0, (dayIdx - 2) * DAY_CHIP), animated: false })
-  }, [dayIdx, days.length])
 
   const dateLabel = formatDayDate(day?.date ?? null)
   const dayLine = day ? `DÍA ${pad2(day.number)} / ${pad2(day.total)}${dateLabel ? ` · ${dateLabel}` : ''}` : 'SIN DÍAS'
@@ -95,32 +86,9 @@ export default function Hoy() {
       </View>
 
       {days.length > 1 ? (
-        <ScrollView
-          ref={strip}
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          style={{ flexGrow: 0, borderBottomWidth: 1, borderBottomColor: t.line }}
-          contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 4, paddingBottom: 12, gap: 6 }}
-        >
-          {days.map((d, i) => {
-            const selected = i === dayIdx
-            const isToday = d.date === today
-            const wd = formatDayDate(d.date)?.split(' ')[0] ?? ''
-            return (
-              <Pressable
-                key={d.id}
-                accessibilityRole="button"
-                accessibilityState={{ selected }}
-                accessibilityLabel={`Día ${d.number}${isToday ? ', hoy' : ''}`}
-                onPress={() => setDayOverride(i)}
-                style={{ width: DAY_CHIP - 6, height: 54, alignItems: 'center', justifyContent: 'center', gap: 2, backgroundColor: selected ? t.accent : t.panel }}
-              >
-                <Text style={{ fontFamily: font.mono600, fontSize: 18, lineHeight: 21, color: selected ? t.onAccent : t.fg }}>{pad2(d.number)}</Text>
-                <Text style={{ fontFamily: font.mono, fontSize: 9, letterSpacing: 0.54, color: selected ? t.onAccent : isToday ? t.accentText : t.dim }}>{isToday ? 'HOY' : wd}</Text>
-              </Pressable>
-            )
-          })}
-        </ScrollView>
+        <View style={{ paddingTop: 4, paddingBottom: 12, borderBottomWidth: 1, borderBottomColor: t.line }}>
+          <DayStrip days={days} index={dayIdx} onSelect={setDayOverride} />
+        </View>
       ) : null}
 
       <ScrollView style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1, paddingBottom: 20 }}>
@@ -265,7 +233,10 @@ export default function Hoy() {
         ) : null}
       </ScrollView>
 
-      <TabBar active="hoy" bottom={insets.bottom} onPress={{ viaje: () => router.replace({ pathname: '/viaje/[tripId]/plan', params: { tripId } }) }} />
+      <TabBar active="hoy" bottom={insets.bottom} onPress={{
+        mapa: () => router.replace({ pathname: '/viaje/[tripId]/mapa', params: day ? { tripId, dia: day.id } : { tripId } }),
+        viaje: () => router.replace({ pathname: '/viaje/[tripId]/plan', params: { tripId } }),
+      }} />
     </View>
   )
 }
