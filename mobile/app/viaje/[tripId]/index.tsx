@@ -17,6 +17,9 @@ import { useSession } from '../../../data/auth'
 import { prefetchCards } from '../../../data/cards'
 import { prefetchGuides, useSettings } from '../../../data/guides'
 import { proposeReplan } from '@/lib/weather/replan'
+import { fixedStopIds } from '@/lib/itinerary/fixed'
+import { retimeSwap } from '@/lib/itinerary/retime'
+import { allFiles, useTripDocs } from '../../../data/docs'
 import { getUi, setUi } from '../../../data/uiState'
 import { prefetchWeather, useDayWeather, weatherKey } from '../../../data/weather'
 import { centroid, isRainyAt, rainLabel, weatherText } from '@/lib/weather/hourly'
@@ -117,7 +120,14 @@ export default function Hoy() {
     const order = [...places]
     order[i] = places[j]
     order[j] = places[i]
-    order.forEach((s, k) => { if (s.sortOrder !== k) patchStop(s.id, { sort_order: k }) })
+    // Las dos que se cruzan recalculan su hora; el resto solo se renumera.
+    const upper = places[Math.min(i, j)]
+    const lower = places[Math.max(i, j)]
+    const times = retimeSwap(upper, lower)
+    order.forEach((s, k) => {
+      const retimed = times ? (s.id === upper.id ? times.upper : s.id === lower.id ? times.lower : null) : null
+      if (retimed || s.sortOrder !== k) patchStop(s.id, { ...(retimed ?? {}), sort_order: k })
+    })
   }
   const moveToDay = (id: string, dayId: string) => {
     const target = stopsOfDay(view, dayId)
@@ -128,9 +138,15 @@ export default function Hoy() {
   // Lluvia: propuesta de cruzar paradas al aire libre con otras bajo techo. El
   // interior/exterior sale de la guía de cada lugar; sin guía, no se sabe.
   const settings = useSettings(places.map(pl => pl.googlePlaceId ?? '').filter(Boolean))
+  // Las paradas con entrada o reserva con hora no se mueven solas.
+  const { docs } = useTripDocs(tripId, !isDemo)
+  const fixedIds = fixedStopIds(
+    places, day?.date ?? null, docs?.bookings ?? [],
+    new Set(allFiles(docs).filter(f => f.parentType === 'place' && f.parentId).map(f => f.parentId as string)),
+  )
   const replan = weather && rainyStops.length > 0
     ? proposeReplan(places.map(pl => ({
-      id: pl.id, title: pl.title, time: pl.time, visited: pl.visited, sortOrder: pl.sortOrder,
+      id: pl.id, title: pl.title, time: pl.time, visited: pl.visited, sortOrder: pl.sortOrder, fixed: fixedIds.has(pl.id),
       setting: pl.googlePlaceId ? settings[pl.googlePlaceId] ?? null : null,
     })), weather)
     : null
@@ -351,6 +367,11 @@ export default function Hoy() {
                 {replan.stillWet.length > 0 ? (
                   <Text style={{ fontFamily: font.sans, fontSize: 12, lineHeight: 17, color: t.warnText }}>
                     {replan.stillWet.length === 1 ? 'Una parada sigue bajo la lluvia: no hay hueco bajo techo para cambiarla.' : `${replan.stillWet.length} paradas siguen bajo la lluvia: no hay huecos bajo techo para cambiarlas.`}
+                  </Text>
+                ) : null}
+                {replan.fixedWet.length > 0 ? (
+                  <Text style={{ fontFamily: font.sans, fontSize: 12, lineHeight: 17, color: t.warnText }}>
+                    {replan.fixedWet.length === 1 ? 'Una parada con entrada o reserva queda bajo la lluvia: no se mueve.' : `${replan.fixedWet.length} paradas con entrada o reserva quedan bajo la lluvia: no se mueven.`}
                   </Text>
                 ) : null}
                 <View style={{ flexDirection: 'row', gap: 8, marginTop: 2 }}>

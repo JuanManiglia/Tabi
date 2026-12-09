@@ -125,4 +125,22 @@ describe('proposeReplan', () => {
     proposeReplan(stops, RAINY)
     expect(stops).toEqual(copia)
   })
+
+  it('una parada fija no se mueve ni cede su hueco, y se avisa si queda bajo la lluvia', () => {
+    const stops: ReplanStop[] = [
+      { ...stop('a', '10:00', 'interior', 0), fixed: true },
+      stop('b', '11:00', 'interior', 1),
+      { ...stop('c', '15:30', 'exterior', 2), fixed: true },
+      stop('d', '16:30', 'exterior', 3),
+    ]
+    const r = proposeReplan(stops, RAINY)!
+    expect(r.swaps).toEqual([{ wetId: 'd', dryId: 'b' }])
+    expect(r.changes.map(c => c.id).sort()).toEqual(['b', 'd'])
+    expect(r.fixedWet).toEqual(['c'])
+  })
+
+  it('si lo único mojado es fijo, no hay propuesta', () => {
+    const stops: ReplanStop[] = [stop('a', '10:00', 'interior', 0), { ...stop('b', '16:00', 'exterior', 1), fixed: true }]
+    expect(proposeReplan(stops, RAINY)).toBeNull()
+  })
 })

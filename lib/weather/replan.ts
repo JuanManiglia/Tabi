@@ -10,6 +10,7 @@ export type ReplanStop = {
   visited: boolean
   setting: 'interior' | 'exterior' | 'mixto' | null // null = no se sabe
   sortOrder: number
+  fixed?: boolean // con entrada u hora reservada: no se mueve ni cede su hueco
 }
 
 export type ReplanChange = { id: string; title: string; fromTime: string; toTime: string; sortOrder: number }
@@ -18,6 +19,7 @@ export type Replan = {
   swaps: { wetId: string; dryId: string }[] // cada par intercambia hora y orden
   changes: ReplanChange[] // una entrada por parada movida, con su hora y orden NUEVOS
   stillWet: string[] // ids de paradas al aire libre que siguen bajo la lluvia sin pareja posible
+  fixedWet: string[] // ids de paradas al aire libre bajo la lluvia que no se tocan por tener hora comprometida
 }
 
 // Minutos desde medianoche, o null si la hora no es válida ('--:--', '25:00'…)
@@ -51,8 +53,13 @@ export function proposeReplan(stops: ReplanStop[], day: DayWeather): Replan | nu
   const wet: Timed[] = []
   const interior: Timed[] = []
   const mixto: Timed[] = []
+  const fixedWet: string[] = []
   for (const t of timed) {
     const rainy = isRainyAt(day, t.stop.time)
+    if (t.stop.fixed) {
+      if (rainy && t.stop.setting !== 'interior') fixedWet.push(t.stop.id)
+      continue
+    }
     if (rainy) {
       if (t.stop.setting !== 'interior') wet.push(t)
     } else if (t.stop.setting === 'interior') {
@@ -105,5 +112,5 @@ export function proposeReplan(stops: ReplanStop[], day: DayWeather): Replan | nu
   }
 
   if (swaps.length === 0) return null
-  return { swaps, changes, stillWet }
+  return { swaps, changes, stillWet, fixedWet }
 }
