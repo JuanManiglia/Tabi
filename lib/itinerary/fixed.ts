@@ -19,8 +19,19 @@ function sameName(a: string, b: string): boolean {
   return x.includes(y) || y.includes(x)
 }
 
-// Una parada es fija si tiene un archivo adjunto (su entrada) o si una reserva
-// con hora de ese mismo día coincide con ella por nombre o por hora exacta.
+// Reservas con hora de ese día que corresponden a la parada: por nombre o por
+// hora exacta.
+export function matchBookings<B extends FixedBooking>(stop: FixedStop, date: string | null, bookings: B[]): B[] {
+  if (!date) return []
+  return bookings.filter(b => {
+    if (b.date !== date || !TIMED_KINDS.has(b.kind)) return false
+    const byTime = b.time !== null && stop.time !== '--:--' && b.time.slice(0, 5) === stop.time
+    return byTime || sameName(stop.title, b.title)
+  })
+}
+
+// Una parada es fija si tiene un archivo adjunto (su entrada) o si le
+// corresponde alguna reserva con hora de ese mismo día.
 export function fixedStopIds(
   stops: FixedStop[],
   date: string | null,
@@ -28,13 +39,8 @@ export function fixedStopIds(
   stopIdsWithFiles: ReadonlySet<string>,
 ): Set<string> {
   const fixed = new Set<string>()
-  const today = date ? bookings.filter(b => b.date === date && TIMED_KINDS.has(b.kind)) : []
   for (const stop of stops) {
-    if (stopIdsWithFiles.has(stop.id)) { fixed.add(stop.id); continue }
-    for (const b of today) {
-      const byTime = b.time !== null && stop.time !== '--:--' && b.time.slice(0, 5) === stop.time
-      if (byTime || sameName(stop.title, b.title)) { fixed.add(stop.id); break }
-    }
+    if (stopIdsWithFiles.has(stop.id) || matchBookings(stop, date, bookings).length > 0) fixed.add(stop.id)
   }
   return fixed
 }

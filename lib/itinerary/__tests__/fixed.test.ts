@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { fixedStopIds, type FixedBooking, type FixedStop } from '../fixed'
+import { fixedStopIds, matchBookings, type FixedBooking, type FixedStop } from '../fixed'
 
 const DATE = '2028-04-03'
 const stops: FixedStop[] = [
@@ -45,5 +45,11 @@ describe('fixedStopIds', () => {
   it('sin fecha del día solo cuentan los archivos', () => {
     const r = fixedStopIds(stops, null, [booking('ticket', 'teamLab Planets', '14:00')], new Set(['a']))
     expect(r).toEqual(new Set(['a']))
+  })
+
+  it('matchBookings devuelve las reservas de la parada, no las de otras', () => {
+    const all = [booking('ticket', 'teamLab Planets', '14:00'), booking('restaurant', 'Kikunoi', '20:00')]
+    expect(matchBookings(stops[1], DATE, all)).toEqual([all[0]])
+    expect(matchBookings(stops[2], DATE, all)).toEqual([])
   })
 })

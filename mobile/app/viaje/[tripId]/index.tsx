@@ -406,7 +406,7 @@ export default function Hoy() {
             const tag = done ? 'HECHO'
               : isNext ? (wet ? 'SIGUIENTE · LLUVIA' : 'SIGUIENTE')
                 : wet ? 'LLUVIA'
-                  : s.tag ?? (s.walkMin != null ? `${s.walkMin} MIN` : s.durationMin != null ? `${s.durationMin} MIN` : '')
+                  : s.tag ?? (fixedIds.has(s.id) ? 'CON RESERVA' : s.walkMin != null ? `${s.walkMin} MIN` : s.durationMin != null ? `${s.durationMin} MIN` : '')
             const tagColor = done ? t.ok : wet ? t.warn : isNext ? t.accentText : t.dim
             return (
               <Enter key={s.id} index={i + 1}>

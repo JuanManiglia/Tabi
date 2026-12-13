@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { Linking, Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native'
+import { Linking, PanResponder, Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native'
+import MapView, { Marker } from 'react-native-maps'
 import Animated from 'react-native-reanimated'
 import { Image } from 'expo-image'
 import { useLocalSearchParams, useRouter } from 'expo-router'
@@ -12,7 +13,13 @@ import { useSession } from '../../../data/auth'
 import { CATEGORY_LABEL, mapsUrl, pad2, pickDayIndex, selectAllStops, selectDays, stopsOfDay } from '../../../data/places'
 import { photoSrc, prefetchCards, useCard } from '../../../data/cards'
 import { prefetchGuides, useGuide } from '../../../data/guides'
+import { allFiles, useFileStates, useTripDocs } from '../../../data/docs'
+import type { DocFile } from '../../../data/docs'
+import { setUi } from '../../../data/uiState'
+import { DARK_MAP } from '../../../ui/mapStyle'
+import { useFileOpener } from '../../../ui/useFileOpener'
 import { openStatus } from '@/lib/places/card'
+import { matchBookings } from '@/lib/itinerary/fixed'
 
 const HERO_H = 320
 
@@ -96,6 +103,31 @@ export default function Lugar() {
     void prefetchGuides([cardId], { urgent: true }).finally(() => { if (alive) setGuideBusy(false) })
     return () => { alive = false }
   }, [cardId])
+  // Entradas y reservas de esta parada (se guardan en el móvil con el viaje).
+  const { docs } = useTripDocs(tripId, !isDemo)
+  const stateOf = useFileStates()
+  const opener = useFileOpener(tripId)
+  // Deslizar a los lados pasa a la parada anterior o siguiente. Los destinos se
+  // leen de una referencia porque el gesto se crea una sola vez.
+  const swipeTo = useRef<{ prev: string | null; next: string | null }>({ prev: null, next: null })
+  const goToRef = useRef<(pid: string) => void>(() => {})
+  const order = place ? (found ? dayStops : stopsOfDay(view, place.dayId)) : []
+  const at = place ? order.indexOf(place) : -1
+  const prevId = order[at - 1]?.id ?? null
+  const nextId = order[at + 1]?.id ?? null
+  useEffect(() => {
+    swipeTo.current = { prev: prevId, next: nextId }
+    goToRef.current = pid => router.replace({ pathname: '/viaje/[tripId]/lugar', params: { tripId, id: pid } })
+  }, [prevId, nextId, router, tripId])
+  const swipe = useRef(PanResponder.create({
+    onMoveShouldSetPanResponder: (_e, g) => Math.abs(g.dx) > 28 && Math.abs(g.dx) > Math.abs(g.dy) * 2.5,
+    onPanResponderTerminationRequest: () => false,
+    onPanResponderRelease: (_e, g) => {
+      if (Math.abs(g.dx) < 70) return
+      const target = g.dx < 0 ? swipeTo.current.next : swipeTo.current.prev
+      if (target) goToRef.current(target)
+    },
+  })).current
   if (!place) return <View style={{ flex: 1, backgroundColor: t.bg }} />
   const places = found ? dayStops : stopsOfDay(view, place.dayId)
   const pos = places.indexOf(place)
@@ -113,6 +145,18 @@ export default function Lugar() {
     })
   const goTo = (pid: string) => router.replace({ pathname: '/viaje/[tripId]/lugar', params: { tripId, id: pid } })
   const comoLlegar = () => { if (navUrl) void Linking.openURL(navUrl) }
+
+  const dayDate = days.find(d => d.id === place.dayId)?.date ?? null
+  const stopBookings = matchBookings(place, dayDate, docs?.bookings ?? [])
+  const bookingFileIds = new Set(stopBookings.flatMap(b => b.files.map(f => f.id)))
+  const stopFiles = allFiles(docs).filter(f => f.parentType === 'place' && f.parentId === place.id && !bookingFileIds.has(f.id))
+  const hasTickets = stopBookings.length > 0 || stopFiles.length > 0
+  const hasGeo = place.lat != null && place.lng != null
+  const around = [prev, nextPlace].filter((s): s is NonNullable<typeof s> => s != null && s.lat != null && s.lng != null)
+  const openMap = () => {
+    setUi(tripId, { dayId: place.dayId, mapStopId: place.id })
+    router.push({ pathname: '/viaje/[tripId]/mapa', params: { tripId } })
+  }
 
   const mono = (size: number, extra: object = {}) => ({ fontFamily: font.mono, fontSize: size, ...extra })
   const h2 = { fontFamily: font.cond700, fontSize: 18, color: t.accentText, textTransform: 'uppercase' as const, letterSpacing: 1.08 }
@@ -153,6 +197,24 @@ export default function Lugar() {
     </View>
   )
 
+  const fileRow = (f: DocFile) => {
+    const st = stateOf(f.id)
+    const label = st === 'saved' ? 'GUARDADO' : st === 'loading' ? 'BAJANDO…' : st === 'error' ? 'REINTENTAR' : 'SIN BAJAR'
+    return (
+      <Tap
+        key={f.id}
+        accessibilityRole="button"
+        accessibilityLabel={`Abrir ${f.name}. ${label}`}
+        onPress={() => { void opener.open(f) }}
+        style={{ minHeight: 50, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 12, backgroundColor: t.bg, borderWidth: 1, borderColor: t.line }}
+      >
+        <Text numberOfLines={1} style={{ flex: 1, fontFamily: font.sans, fontSize: 14, color: t.fg }}>{f.name}</Text>
+        <Text style={{ fontFamily: font.mono600, fontSize: 10, color: st === 'saved' ? t.ok : st === 'error' ? t.warn : t.dim, letterSpacing: 0.6 }}>{label}</Text>
+        <Text style={{ fontFamily: font.mono600, fontSize: 12, color: t.accentText, letterSpacing: 0.48 }}>ABRIR</Text>
+      </Tap>
+    )
+  }
+
   const categoryLabel = isDemo ? 'TEMPLO · HIGASHIYAMA' : (place.category ? (CATEGORY_LABEL[place.category] ?? 'OTRO') : null)
   const cardPhotos = card ? card.photos.map(n => photoSrc(n, 1000)) : []
   const photos = cardPhotos.length > 0 ? cardPhotos : place.photoUrl ? [place.photoUrl] : []
@@ -182,6 +244,8 @@ export default function Lugar() {
           <View style={{ height: topBarH + 12 }} />
         )}
 
+        {/* Todo lo que hay bajo las fotos responde al gesto de pasar de parada */}
+        <View {...swipe.panHandlers}>
         <Enter key={place.id} style={{ marginTop: hasPhoto ? -74 : 0, paddingHorizontal: 20, gap: 10 }}>
           <View style={{ flexDirection: 'row', gap: 6 }}>
             {categoryLabel ? <Chip text={categoryLabel} bg={t.fg} fg={t.bg} /> : null}
@@ -206,6 +270,31 @@ export default function Lugar() {
           {place.durationMin != null ? cell('DURACIÓN', durationLabel(place.durationMin)) : null}
           {ratingValue ? cell('VALORACIÓN', ratingValue) : cell('PARADA', `${pad2(pos + 1)} / ${pad2(places.length)}`)}
         </Enter>
+
+        {hasTickets ? (
+          <Enter index={2} style={{ marginTop: 12, marginHorizontal: 20, backgroundColor: t.panel, borderLeftWidth: 3, borderLeftColor: t.accent, padding: 14, gap: 10 }}>
+            <Text style={mono(10, { color: t.accentText, letterSpacing: 1 })}>TU ENTRADA O RESERVA</Text>
+            {stopBookings.map(b => (
+              <View key={b.id} style={{ gap: 8 }}>
+                <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 10 }}>
+                  <Text numberOfLines={2} style={{ flex: 1, fontFamily: font.cond600, fontSize: 17, color: t.fg, textTransform: 'uppercase' }}>{b.title}</Text>
+                  {b.time ? <Text style={{ fontFamily: font.mono600, fontSize: 14, color: t.fg }}>{b.time}</Text> : null}
+                </View>
+                {b.code ? (
+                  <View style={{ flexDirection: 'row', gap: 10 }}>
+                    <Text style={mono(10, { color: t.dim, letterSpacing: 1, paddingTop: 3 })}>LOCALIZADOR</Text>
+                    <Text selectable style={{ flex: 1, fontFamily: font.mono600, fontSize: 15, color: t.fg }}>{b.code}</Text>
+                  </View>
+                ) : null}
+                {b.notes ? <Text style={{ fontFamily: font.sans, fontSize: 14, lineHeight: 21, color: t.body }}>{b.notes}</Text> : null}
+                {b.files.map(fileRow)}
+                {b.files.length === 0 ? <Text style={mono(11, { color: t.warn, letterSpacing: 0.44 })}>SIN ARCHIVO ADJUNTO</Text> : null}
+              </View>
+            ))}
+            {stopFiles.map(fileRow)}
+            {opener.notice ? <Text style={mono(11, { color: t.warn, letterSpacing: 0.44 })}>{opener.notice}</Text> : null}
+          </Enter>
+        ) : null}
 
         {card && (card.summary || card.weekdayText.length > 0 || card.website || card.phone) ? (
           <Enter index={2} style={{ marginTop: 12, marginHorizontal: 20, gap: 8 }}>
@@ -388,6 +477,43 @@ export default function Lugar() {
           </View>
         ) : null}
 
+        {!isDemo && hasGeo ? (
+          <Enter index={3} style={{ marginTop: 24, marginHorizontal: 20 }}>
+            <Tap accessibilityRole="button" accessibilityLabel="Abrir el mapa del día en esta parada" onPress={openMap} style={{ height: 160, backgroundColor: t.map, overflow: 'hidden' }}>
+              {/* Mapa estático de orientación: no responde a gestos, el toque abre la pestaña Mapa */}
+              <View pointerEvents="none" style={{ flex: 1 }}>
+                <MapView
+                  key={place.id}
+                  style={{ flex: 1 }}
+                  liteMode
+                  customMapStyle={t.isDark ? DARK_MAP : []}
+                  userInterfaceStyle={t.isDark ? 'dark' : 'light'}
+                  toolbarEnabled={false}
+                  scrollEnabled={false}
+                  zoomEnabled={false}
+                  rotateEnabled={false}
+                  pitchEnabled={false}
+                  initialRegion={{ latitude: place.lat!, longitude: place.lng!, latitudeDelta: 0.012, longitudeDelta: 0.012 }}
+                >
+                  {around.map(s => (
+                    <Marker key={s.id} coordinate={{ latitude: s.lat!, longitude: s.lng! }} anchor={{ x: 0.5, y: 0.5 }}>
+                      <View style={{ width: 14, height: 14, backgroundColor: '#0F1012', borderWidth: 2, borderColor: '#F2F0EA' }} />
+                    </Marker>
+                  ))}
+                  <Marker coordinate={{ latitude: place.lat!, longitude: place.lng! }} anchor={{ x: 0.5, y: 0.5 }}>
+                    <View style={{ width: 30, height: 30, backgroundColor: t.accent, borderWidth: 2, borderColor: '#0F1012', alignItems: 'center', justifyContent: 'center' }}>
+                      <Text allowFontScaling={false} style={{ fontSize: 12, fontWeight: '700', color: '#0F1012', includeFontPadding: false }}>{pos + 1}</Text>
+                    </View>
+                  </Marker>
+                </MapView>
+              </View>
+              <View pointerEvents="none" style={{ position: 'absolute', right: 0, bottom: 0, backgroundColor: t.bg, paddingHorizontal: 10, height: 28, justifyContent: 'center' }}>
+                <Text style={{ fontFamily: font.mono600, fontSize: 11, color: t.fg, letterSpacing: 0.66 }}>VER EN EL MAPA →</Text>
+              </View>
+            </Tap>
+          </Enter>
+        ) : null}
+
         {!isDemo && (place.address || place.notes) ? (
           <Enter index={3} style={{ marginTop: 8, marginHorizontal: 20, gap: 8 }}>
             {place.address ? block('DIRECCIÓN', place.address) : null}
@@ -422,7 +548,9 @@ export default function Lugar() {
           </>
         ) : null}
 
+        </View>
       </Animated.ScrollView>
+      {opener.viewerEl}
 
       {/* Volver: botón fijo y sólido, siempre visible aunque se haga scroll */}
       <View pointerEvents="box-none" style={{ position: 'absolute', top: insets.top + 8, left: 14, right: 14, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
