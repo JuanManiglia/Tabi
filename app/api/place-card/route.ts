@@ -8,7 +8,7 @@
 import { createClient } from '@supabase/supabase-js'
 import { NextResponse } from 'next/server'
 import { allowUsage } from '@/lib/places/usage'
-import { isCardFresh, wantsSiblingHours, type PlaceCard } from '@/lib/places/card'
+import { hasCoords, isCardFresh, wantsSiblingHours, withSiblingHours, type PlaceCard } from '@/lib/places/card'
 import { addSiblingHours, fetchCard, mapLimit } from '@/lib/places/fetchCard'
 
 export const runtime = 'nodejs'
@@ -73,9 +73,14 @@ export async function GET(req: Request) {
   // Fichas sin horario de sitios que suelen tenerlo (templos, museos…): se busca
   // una ficha vecina de Google con el mismo nombre y se toma prestado el suyo.
   const lacking = Array.from(cards.values()).filter(wantsSiblingHours).slice(0, MAX_SIBLING_LOOKUPS)
-  if (lacking.length > 0 && await allowUsage(sb, 'card', lacking.length)) {
-    const patched = await mapLimit(lacking, CONCURRENCY, async card => {
-      const next = await addSiblingHours(card)
+  // Las guardadas sin coordenadas cuestan una consulta más: primero se refrescan.
+  const cost = lacking.length + lacking.filter(c => !hasCoords(c)).length
+  if (lacking.length > 0 && await allowUsage(sb, 'card', cost)) {
+    const patched = await mapLimit(lacking, CONCURRENCY, async old => {
+      const card = hasCoords(old) ? old : await fetchCard(old.placeId)
+      if (!card) return null
+      // Google tampoco da coordenadas, o la ficha nueva ya trae horario: no hay nada que buscar.
+      const next = !wantsSiblingHours(card) ? card : hasCoords(card) ? await addSiblingHours(card) : withSiblingHours(card, null)
       if (next) {
         try {
           await sb.from('place_cards').upsert({ google_place_id: next.placeId, card: next, fetched_at: next.fetchedAt })

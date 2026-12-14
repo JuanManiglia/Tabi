@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { CARD_FIELD_MASK, CARD_TTL_DAYS, isCardFresh, openStatus, pickSibling, visitFit, wantsSiblingHours, windowFit, withSiblingHours, photoUrl, toPlaceCard, type CardPeriod, type PlaceCard } from '../card'
+import { CARD_FIELD_MASK, CARD_TTL_DAYS, isCardFresh, openStatus, pickSibling, visitFit, hasCoords, wantsSiblingHours, windowFit, withSiblingHours, photoUrl, toPlaceCard, type CardPeriod, type PlaceCard } from '../card'
 
 const NOW_ISO = '2026-12-08T10:00:00.000Z'
 
@@ -188,7 +188,10 @@ describe('horario prestado de una ficha hermana', () => {
     expect(wantsSiblingHours(base)).toBe(true)
     expect(wantsSiblingHours({ ...base, types: ['train_station'] })).toBe(false)
     expect(wantsSiblingHours({ ...base, hoursLooked: true })).toBe(false)
-    expect(wantsSiblingHours({ ...base, lat: null })).toBe(false)
+    // Ficha guardada antes de tener coordenadas: también pide (el servidor la refresca).
+    expect(wantsSiblingHours({ ...base, lat: undefined, lng: undefined })).toBe(true)
+    expect(hasCoords(base)).toBe(true)
+    expect(hasCoords({ ...base, lat: null })).toBe(false)
     expect(wantsSiblingHours(toPlaceCard('x', { displayName: { text: 'Kinkaku-ji' }, types: ['buddhist_temple'], location: { latitude: 35, longitude: 135 }, regularOpeningHours: hours }, NOW_ISO))).toBe(false)
   })
 

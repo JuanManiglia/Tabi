@@ -210,10 +210,15 @@ const SIBLING_TYPES = new Set([
 const UNSEARCHABLE_TYPES = new Set(['place_of_worship', 'point_of_interest', 'establishment', 'historical_place'])
 export const SIBLING_RADIUS_M = 250
 
+// No exige coordenadas: las fichas guardadas antes de tenerlas también cuentan,
+// y el servidor las vuelve a pedir a Google antes de buscar (ver hasCoords).
 export function wantsSiblingHours(card: PlaceCard): boolean {
   return card.periods.length === 0 && card.hoursLooked !== true && !!card.name
-    && typeof card.lat === 'number' && typeof card.lng === 'number'
     && card.types.some(t => SIBLING_TYPES.has(t))
+}
+
+export function hasCoords(card: PlaceCard): boolean {
+  return typeof card.lat === 'number' && typeof card.lng === 'number'
 }
 
 // Tipo por el que filtrar la búsqueda de vecinas, o null si ninguno sirve.
