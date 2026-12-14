@@ -1,5 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage'
-import { useCallback, useSyncExternalStore } from 'react'
+import { useCallback, useRef, useSyncExternalStore } from 'react'
 import { isCardFresh, photoUrl, type PlaceCard } from '@/lib/places/card'
 import { supabase } from './supabase'
 
@@ -100,5 +100,25 @@ export async function prefetchCards(placeIds: string[]): Promise<void> {
 
 export function useCard(placeId: string | null): PlaceCard | null {
   const getSnapshot = useCallback(() => (placeId ? memory.get(placeId) ?? null : null), [placeId])
+  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot)
+}
+
+// Fichas de varios lugares a la vez (las que ya estén descargadas).
+export function useCards(placeIds: (string | null)[]): Record<string, PlaceCard> {
+  const sig = placeIds.filter(Boolean).join(',')
+  const cache = useRef<{ sig: string; value: Record<string, PlaceCard> }>({ sig: '', value: {} })
+  const getSnapshot = useCallback(() => {
+    const prev = cache.current
+    const ids = sig ? sig.split(',') : []
+    const same = prev.sig === sig && ids.every(id => prev.value[id] === memory.get(id))
+    if (same) return prev.value
+    const value: Record<string, PlaceCard> = {}
+    for (const id of ids) {
+      const c = memory.get(id)
+      if (c) value[id] = c
+    }
+    cache.current = { sig, value }
+    return value
+  }, [sig])
   return useSyncExternalStore(subscribe, getSnapshot, getSnapshot)
 }

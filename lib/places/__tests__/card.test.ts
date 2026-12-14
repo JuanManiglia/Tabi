@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { CARD_FIELD_MASK, CARD_TTL_DAYS, isCardFresh, openStatus, photoUrl, toPlaceCard, type CardPeriod, type PlaceCard } from '../card'
+import { CARD_FIELD_MASK, CARD_TTL_DAYS, isCardFresh, openStatus, visitFit, windowFit, photoUrl, toPlaceCard, type CardPeriod, type PlaceCard } from '../card'
 
 const NOW_ISO = '2026-12-08T10:00:00.000Z'
 
@@ -128,5 +128,53 @@ describe('openStatus', () => {
   })
   it('sin horario', () => {
     expect(openStatus(mk([]), at(0, 12))).toEqual({ state: 'unknown', label: '' })
+  })
+})
+
+describe('visitFit', () => {
+  const pt = (day: number, hour: number, minute = 0) => ({ day, hour, minute })
+  // Templo: lunes a sábado de 9:00 a 17:00; el domingo no abre.
+  const temple = { periods: [1, 2, 3, 4, 5, 6].map(d => ({ open: pt(d, 9), close: pt(d, 17) })) }
+  // Restaurante: comida 11:30–15:00 y cena 18:00–01:00 (cruza medianoche), cada día.
+  const diner = { periods: [0, 1, 2, 3, 4, 5, 6].flatMap(d => [
+    { open: pt(d, 11, 30), close: pt(d, 15) },
+    { open: pt(d, 18), close: pt((d + 1) % 7, 1) },
+  ]) }
+
+  it('encaja dentro del horario', () => {
+    expect(visitFit(temple, 2, 10 * 60, 60)).toBeNull()
+  })
+  it('avisa si aún no ha abierto', () => {
+    expect(visitFit(temple, 2, 8 * 60, 60)).toEqual({ kind: 'early', opens: '09:00' })
+  })
+  it('avisa si ya ha cerrado', () => {
+    expect(visitFit(temple, 2, 17 * 60 + 30, 60)).toEqual({ kind: 'late', closed: '17:00' })
+  })
+  it('avisa si cierra durante la visita', () => {
+    expect(visitFit(temple, 2, 16 * 60 + 30, 60)).toEqual({ kind: 'short', closes: '17:00', leftMin: 30 })
+  })
+  it('avisa si ese día no abre', () => {
+    expect(visitFit(temple, 0, 10 * 60, 60)).toEqual({ kind: 'closedDay' })
+  })
+  it('entre comida y cena señala la siguiente apertura', () => {
+    expect(visitFit(diner, 3, 16 * 60, 60)).toEqual({ kind: 'early', opens: '18:00' })
+  })
+  it('entiende el turno que cruza medianoche', () => {
+    expect(visitFit(diner, 6, 23 * 60, 60)).toBeNull()
+    expect(visitFit(diner, 0, 30, 20)).toBeNull() // domingo 00:30, turno del sábado
+    expect(visitFit(diner, 6, 23 * 60, 180)).toEqual({ kind: 'short', closes: '01:00', leftMin: 120 })
+  })
+  it('sin horario o abierto siempre no dice nada', () => {
+    expect(visitFit({ periods: [] }, 2, 600, 60)).toBeNull()
+    expect(visitFit({ periods: [{ open: pt(0, 0), close: null }] }, 2, 600, 60)).toBeNull()
+  })
+})
+
+describe('windowFit', () => {
+  it('compara la llegada con una franja diaria', () => {
+    expect(windowFit(360, 1020, 600, 60)).toBeNull()
+    expect(windowFit(360, 1020, 300, 60)).toEqual({ kind: 'early', opens: '06:00' })
+    expect(windowFit(360, 1020, 1020, 60)).toEqual({ kind: 'late', closed: '17:00' })
+    expect(windowFit(360, 1020, 990, 60)).toEqual({ kind: 'short', closes: '17:00', leftMin: 30 })
   })
 })

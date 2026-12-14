@@ -17,8 +17,11 @@ import { diffNotices } from '@/lib/live/notices'
 import type { LiveStop } from '@/lib/live/notices'
 import { subscribeTrip } from '../../../data/remote'
 import { useSession } from '../../../data/auth'
-import { prefetchCards } from '../../../data/cards'
-import { prefetchGuides, useSettings } from '../../../data/guides'
+import { prefetchCards, useCards } from '../../../data/cards'
+import { visitFit, windowFit } from '@/lib/places/card'
+import type { VisitFit } from '@/lib/places/card'
+import { prefetchGuides, useSettings, useVisitHours } from '../../../data/guides'
+import type { Stop } from '../../../data/places'
 import { proposeReplan } from '@/lib/weather/replan'
 import { fixedStopIds } from '@/lib/itinerary/fixed'
 import { retimeSwap } from '@/lib/itinerary/retime'
@@ -87,6 +90,29 @@ export default function Hoy() {
     // Primero las fichas (la guía se apoya en ellas), luego las guías.
     void prefetchCards(ids).then(() => prefetchGuides(ids))
   }, [cardIds])
+
+  // Horario oficial de cada parada para el día de la semana que toca.
+  const cards = useCards(isDemo ? [] : places.map(pl => pl.googlePlaceId))
+  const guideHours = useVisitHours(isDemo ? [] : places.map(pl => pl.googlePlaceId))
+  const weekday = day?.date ? new Date(`${day.date}T12:00:00`).getDay() : null
+  const minOf = (hm: string) => Number(hm.slice(0, 2)) * 60 + Number(hm.slice(3, 5))
+  // Horario que cuenta para una parada, por orden: el puesto a mano, la franja real
+  // de visita según la guía (pabellón principal, última entrada) y el de Google.
+  const hoursOf = (s: Stop, arriveMin: number, stayMin: number): { fit: VisitFit | null; what: string | null } => {
+    if (s.category === 'hotel' || s.category === 'transport') return { fit: null, what: null }
+    if (s.openMin != null && s.closeMin != null) return { fit: windowFit(s.openMin, s.closeMin, arriveMin, stayMin), what: null }
+    const gh = s.googlePlaceId ? guideHours[s.googlePlaceId] : undefined
+    if (gh) return { fit: windowFit(minOf(gh.opens), minOf(gh.closes), arriveMin, stayMin), what: gh.what.toUpperCase() }
+    const card = s.googlePlaceId ? cards[s.googlePlaceId] : undefined
+    return { fit: card && weekday != null ? visitFit(card, weekday, arriveMin, stayMin) : null, what: null }
+  }
+  const officialText = (s: Stop): string | null => {
+    const gh = s.googlePlaceId ? guideHours[s.googlePlaceId] : undefined
+    if (gh) return `Según la guía, ${gh.what}: de ${gh.opens} a ${gh.closes}.`
+    const card = s.googlePlaceId ? cards[s.googlePlaceId] : undefined
+    const line = card && weekday != null ? card.weekdayText[(weekday + 6) % 7] : undefined
+    return line ? `Según Google: ${line}.` : null
+  }
 
   // Clima del día en el punto medio de sus paradas; se guarda para verlo sin cobertura.
   const point = isDemo ? null : centroid(places)
@@ -533,10 +559,18 @@ export default function Hoy() {
             const food = !done && s.kind === 'food'
             const doneBy = done && s.visitedBy !== meId ? memberName(live.members, s.visitedBy) : null
             const row = plan.rows[s.id]
+            // Minutos de retraso sobre una hora fija, y encaje con el horario oficial del lugar.
+            const lateMin = row?.lateAt && row.time ? minOf(row.lateAt) - minOf(row.time) : null
+            const { fit, what } = !done && row?.time ? hoursOf(s, minOf(row.time), row.stayMin) : { fit: null, what: null }
+            const subject = what ? `${what} · ` : ''
             const trouble = done || !row ? null
-              : row.lateAt ? `NO LLEGAS · LLEGARÍAS ~${row.lateAt}`
+              : lateMin != null ? (lateMin <= 15 ? `VAS JUSTO · ~${lateMin} MIN TARDE` : `NO LLEGAS · ~${lateMin} MIN TARDE`)
                 : row.clash ? `COINCIDE CON ${row.clash}`
-                  : row.overflow ? 'MUY TARDE PARA HOY' : null
+                  : fit ? (fit.kind === 'closedDay' ? 'CERRADO ESE DÍA'
+                    : fit.kind === 'early' ? `${subject}AÚN CERRADO · ABRE ${fit.opens}`
+                      : fit.kind === 'late' ? `${subject}YA CERRADO · CERRÓ ${fit.closed}`
+                        : `${subject}CIERRA ${fit.closes} · TE QUEDAN ${fit.leftMin} MIN`)
+                    : row.overflow ? 'MUY TARDE PARA HOY' : null
             const detail = [fixedIds.has(s.id) ? 'CON RESERVA' : s.pinned ? 'HORA FIJA' : null, row ? stayLabel(row.stayMin) : null].filter(Boolean).join(' · ')
             const tag = done ? (doneBy ? `HECHO · ${doneBy.toUpperCase()}` : 'HECHO')
               : trouble ?? (isNext ? (wet ? 'SIGUIENTE · LLUVIA' : `SIGUIENTE · ${detail}`)
@@ -664,6 +698,7 @@ export default function Hoy() {
           days={days}
           estimate={plan.rows[editStop.id]?.estimated ? plan.rows[editStop.id]?.time ?? null : null}
           autoStayMin={autoStayMin(editStop.title, editStop.category)}
+          official={officialText(editStop)}
           onClose={() => setEditId(null)}
           onPatch={patch => patchStop(editStop.id, patch)}
           onMoveDay={dayId => moveToDay(editStop.id, dayId)}

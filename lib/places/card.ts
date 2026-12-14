@@ -144,3 +144,51 @@ export function openStatus(card: PlaceCard, now: Date): { state: 'open' | 'close
   const when = dayOffset === 0 ? '' : dayOffset === 1 ? 'MAÑANA ' : `${DAYS[nextOpen.day]} `
   return { state: 'closed', label: `CERRADO · ABRE ${when}${hhmm(nextOpen)}` }
 }
+
+// Encaje de una visita planificada con el horario oficial: se llega el día de la
+// semana `weekday` (0 = domingo) en el minuto `arriveMin` y se está `stayMin`.
+// null = encaja, abre siempre o no hay horario publicado.
+export type VisitFit =
+  | { kind: 'closedDay' } // ese día no abre
+  | { kind: 'early'; opens: string } // aún no ha abierto
+  | { kind: 'late'; closed: string } // ya ha cerrado
+  | { kind: 'short'; closes: string; leftMin: number } // cierra antes de terminar la visita
+
+export function visitFit(card: Pick<PlaceCard, 'periods'>, weekday: number, arriveMin: number, stayMin: number): VisitFit | null {
+  const periods = card.periods.filter(p => p.close)
+  if (periods.length === 0) return null // sin horario, o abierto 24 h (periodo sin cierre)
+
+  const at = weekday * 1440 + arriveMin
+  const dayStart = weekday * 1440
+  const dayEnd = dayStart + 1440
+  let opensLater: { min: number; label: string } | null = null
+  let closedEarlier: { min: number; label: string } | null = null
+  for (const p of periods) {
+    const o = minOfWeek(p.open)
+    let c = minOfWeek(p.close!)
+    if (c <= o) c += WEEK_MIN // cruza medianoche
+    for (const shift of [0, -WEEK_MIN]) {
+      const from = o + shift
+      const to = c + shift
+      if (at >= from && at < to) {
+        const leftMin = to - at
+        return leftMin < stayMin ? { kind: 'short', closes: hhmm(p.close!), leftMin } : null
+      }
+      if (from > at && from < dayEnd && (!opensLater || from < opensLater.min)) opensLater = { min: from, label: hhmm(p.open) }
+      if (to <= at && to > dayStart && (!closedEarlier || to > closedEarlier.min)) closedEarlier = { min: to, label: hhmm(p.close!) }
+    }
+  }
+  if (opensLater) return { kind: 'early', opens: opensLater.label }
+  if (closedEarlier) return { kind: 'late', closed: closedEarlier.label }
+  return { kind: 'closedDay' }
+}
+
+// Lo mismo para una franja diaria sencilla (la de la guía o la puesta a mano),
+// en minutos desde medianoche.
+export function windowFit(openMin: number, closeMin: number, arriveMin: number, stayMin: number): VisitFit | null {
+  if (arriveMin < openMin) return { kind: 'early', opens: hhmm({ hour: Math.floor(openMin / 60), minute: openMin % 60 }) }
+  const closes = hhmm({ hour: Math.floor(closeMin / 60), minute: closeMin % 60 })
+  if (arriveMin >= closeMin) return { kind: 'late', closed: closes }
+  const leftMin = closeMin - arriveMin
+  return leftMin < stayMin ? { kind: 'short', closes, leftMin } : null
+}

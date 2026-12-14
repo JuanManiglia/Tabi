@@ -53,6 +53,17 @@ describe('toPlaceGuide', () => {
     expect(g.duration).toBeNull()
     expect(g.setting).toBeNull()
   })
+  it('acepta la franja de visita solo si es válida', () => {
+    const hours = (visitHours: unknown) => toPlaceGuide('abc', { ...ok, visitHours }, SOURCES, 'm', NOW_ISO, LINKS).visitHours
+    expect(hours({ opens: '6:00', closes: '17:00', what: ' pabellón principal ' })).toEqual({ opens: '06:00', closes: '17:00', what: 'pabellón principal' })
+    expect(hours(null)).toBeNull()
+    expect(hours(undefined)).toBeNull()
+    expect(hours({ opens: '17:00', closes: '06:00', what: 'x' })).toBeNull() // al revés
+    expect(hours({ opens: '25:00', closes: '26:00', what: 'x' })).toBeNull()
+    expect(hours({ opens: 'mañana', closes: '17:00', what: 'x' })).toBeNull()
+    expect(hours({ opens: '09:00', closes: '17:00', what: '' })).toBeNull()
+  })
+
   it('devuelve la forma unknown si status no es ok o falta la intro', () => {
     for (const input of [{ ...ok, status: 'unknown' }, { ...ok, intro: '' }, { ...ok, intro: null }, null, undefined, 'x', 42, {}]) {
       const g = toPlaceGuide('abc', input, SOURCES, 'm', NOW_ISO, LINKS)
@@ -67,6 +78,7 @@ describe('toPlaceGuide', () => {
         duration: null,
         bestTime: null,
         setting: null,
+        visitHours: null,
         sources: [],
         links: [],
         version: GUIDE_VERSION,

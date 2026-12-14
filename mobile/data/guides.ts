@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage'
-import { useCallback, useSyncExternalStore } from 'react'
-import { isGuideFresh, type PlaceGuide } from '@/lib/places/guide'
+import { useCallback, useMemo, useSyncExternalStore } from 'react'
+import { isGuideFresh, type PlaceGuide, type VisitHours } from '@/lib/places/guide'
 import { supabase } from './supabase'
 
 // Guías de lugar: caché en memoria (suscribible) respaldada por AsyncStorage,
@@ -128,4 +128,16 @@ export function useSettings(placeIds: string[]): Record<string, PlaceGuide['sett
     out[pair.slice(0, at)] = value === 'interior' || value === 'exterior' || value === 'mixto' ? value : null
   }
   return out
+}
+
+// Franja real de visita según la guía, de varios lugares a la vez.
+// La instantánea es una cadena estable mientras no cambie ningún valor.
+export function useVisitHours(placeIds: (string | null)[]): Record<string, VisitHours> {
+  const key = placeIds.filter(Boolean).join(',')
+  const getSnapshot = useCallback(
+    () => JSON.stringify(key.split(',').filter(Boolean).map(id => [id, memory.get(id)?.visitHours ?? null]).filter(pair => pair[1] != null)),
+    [key],
+  )
+  const snap = useSyncExternalStore(subscribe, getSnapshot, getSnapshot)
+  return useMemo(() => Object.fromEntries(JSON.parse(snap) as [string, VisitHours][]), [snap])
 }

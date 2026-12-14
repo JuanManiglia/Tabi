@@ -7,15 +7,17 @@ import { TimeGrid, stayLabel } from './TimeGrid'
 import { formatDayDate, pad2 } from '../data/places'
 import type { Day, Stop } from '../data/places'
 
-export type StopPatch = { start_time?: string | null; notes?: string | null; duration_min?: number | null; duration_source?: string | null }
+export type StopPatch = { start_time?: string | null; notes?: string | null; duration_min?: number | null; duration_source?: string | null; visit_open_min?: number | null; visit_close_min?: number | null }
 
 // Hoja de edición de una parada: hora, duración, notas, mover a otro día y borrar.
 // No guarda nada por sí misma: avisa al padre, que encola los cambios.
-export function StopEditor({ stop, days, estimate, autoStayMin, onClose, onPatch, onMoveDay, onDelete }: {
+export function StopEditor({ stop, days, estimate, autoStayMin, official, onClose, onPatch, onMoveDay, onDelete }: {
   stop: Stop
   // Hora calculada de la parada ('HH:MM') y duración según el tipo de lugar.
   estimate: string | null
   autoStayMin: number
+  // Horario que se usa si no se pone uno a mano (el de la guía o el de Google), ya en texto.
+  official: string | null
   days: Day[]
   onClose: () => void
   onPatch: (patch: StopPatch) => void
@@ -33,17 +35,29 @@ export function StopEditor({ stop, days, estimate, autoStayMin, onClose, onPatch
   const [timed, setTimed] = useState(hasTime)
   const [notes, setNotes] = useState(stop.notes ?? '')
   const [confirmDelete, setConfirmDelete] = useState(false)
+  // Horario de visita a mano: abre y cierra, en minutos desde medianoche.
+  const hadHours = stop.openMin != null && stop.closeMin != null
+  const [ownHours, setOwnHours] = useState(hadHours)
+  const [openMin, setOpenMin] = useState(stop.openMin ?? 9 * 60)
+  const [closeMin, setCloseMin] = useState(Math.min(stop.closeMin ?? 17 * 60, 1435))
+  const [edge, setEdge] = useState<'open' | 'close'>('close')
+  const hoursValid = openMin < closeMin
+  const hoursChanged = ownHours !== hadHours || (ownHours && (openMin !== stop.openMin || closeMin !== stop.closeMin))
 
   const time = `${pad2(h)}:${pad2(m)}`
   const timeChanged = timed !== hasTime || (timed && time !== stop.time)
   const notesChanged = notes.trim() !== (stop.notes ?? '').trim()
   const durChanged = dur !== stop.durationMin
-  const dirty = timeChanged || notesChanged || durChanged
+  const dirty = timeChanged || notesChanged || durChanged || (hoursChanged && (!ownHours || hoursValid))
 
   const save = () => {
     const patch: StopPatch = {}
     if (timeChanged) patch.start_time = timed ? `${time}:00` : null
     if (durChanged) { patch.duration_min = dur; patch.duration_source = dur == null ? null : 'manual' }
+    if (hoursChanged && (!ownHours || hoursValid)) {
+      patch.visit_open_min = ownHours ? openMin : null
+      patch.visit_close_min = ownHours ? closeMin : null
+    }
     if (notesChanged) patch.notes = notes.trim() === '' ? null : notes.trim()
     if (dirty) onPatch(patch)
     onClose()
@@ -98,6 +112,41 @@ export function StopEditor({ stop, days, estimate, autoStayMin, onClose, onPatch
                   )
                 })}
               </View>
+            </View>
+
+            <View style={{ gap: 10 }}>
+              {label('HORARIO DE VISITA')}
+              <View style={{ flexDirection: 'row', gap: 6 }}>
+                {([[false, 'OFICIAL'], [true, 'A MANO']] as const).map(([value, text]) => (
+                  <Pressable key={text} accessibilityRole="radio" accessibilityState={{ selected: ownHours === value }} onPress={() => setOwnHours(value)} style={{ flex: 1, height: 44, alignItems: 'center', justifyContent: 'center', backgroundColor: ownHours === value ? t.accent : t.panel }}>
+                    <Text style={{ fontFamily: font.mono600, fontSize: 12, color: ownHours === value ? t.onAccent : t.fg, letterSpacing: 0.72 }}>{text}</Text>
+                  </Pressable>
+                ))}
+              </View>
+              {ownHours ? (
+                <>
+                  <View style={{ flexDirection: 'row', gap: 6 }}>
+                    {([['open', 'ABRE', openMin], ['close', 'CIERRA', closeMin]] as const).map(([which, text, value]) => (
+                      <Pressable key={which} accessibilityRole="radio" accessibilityState={{ selected: edge === which }} accessibilityLabel={`${text} a las ${pad2(Math.floor(value / 60))}:${pad2(value % 60)}. Cambiar`} onPress={() => setEdge(which)} style={{ flex: 1, height: 56, paddingHorizontal: 12, justifyContent: 'center', gap: 2, borderWidth: 1.5, borderColor: edge === which ? t.accent : t.line }}>
+                        <Text style={{ fontFamily: font.mono, fontSize: 10, color: t.dim, letterSpacing: 0.8 }}>{text}</Text>
+                        <Text style={{ fontFamily: font.mono600, fontSize: 18, color: t.fg }}>{pad2(Math.floor(value / 60))}:{pad2(value % 60)}</Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                  <TimeGrid
+                    h={Math.floor((edge === 'open' ? openMin : closeMin) / 60)}
+                    m={(edge === 'open' ? openMin : closeMin) % 60}
+                    onChange={(nh, nm) => (edge === 'open' ? setOpenMin : setCloseMin)(nh * 60 + nm)}
+                  />
+                  <Text style={{ fontFamily: font.sans, fontSize: 13, lineHeight: 19, color: hoursValid ? t.body : t.warn }}>
+                    {hoursValid ? 'Para lo que de verdad quieres ver: el pabellón principal, la última entrada, el último pedido. Manda sobre el horario oficial.' : 'La hora de cierre tiene que ser posterior a la de apertura.'}
+                  </Text>
+                </>
+              ) : (
+                <Text style={{ fontFamily: font.sans, fontSize: 13, lineHeight: 19, color: t.body }}>
+                  {official ?? 'No hay horario publicado para este lugar.'} Si no coincide con lo que quieres ver, ponlo a mano.
+                </Text>
+              )}
             </View>
 
             <View style={{ gap: 10 }}>

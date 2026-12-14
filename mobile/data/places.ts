@@ -24,6 +24,9 @@ export type Stop = {
   photoUrl: string | null
   endTime: string | null
   durationMin: number | null
+  // Horario de visita puesto a mano (minutos desde medianoche); manda sobre el oficial.
+  openMin: number | null
+  closeMin: number | null
   sortOrder: number
 }
 
@@ -73,6 +76,8 @@ export function toStop(r: Row): Stop {
     photoUrl: photo && photo.startsWith('http') ? photo : null,
     endTime: str(r.end_time)?.slice(0, 5) ?? null,
     durationMin: num(r.duration_min),
+    openMin: num(r.visit_open_min),
+    closeMin: num(r.visit_close_min),
     sortOrder: num(r.sort_order) ?? 0,
   }
 }
