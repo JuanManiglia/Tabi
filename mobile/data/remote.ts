@@ -62,22 +62,63 @@ async function pull(tripId: string): Promise<Snapshot | null> {
 let openTripId: string | null = null
 
 // Escucha cambios de `places` del viaje (mismo filtro que la web) y refresca con debounce.
+// Un solo canal por viaje, compartido: varias pantallas del mismo viaje pueden
+// estar montadas a la vez (Hoy bajo la ficha, el mapa encima) y Supabase no deja
+// añadir escuchas a un canal ya suscrito.
+const watchers = new Map<string, { count: number; stop: () => void }>()
+
+// Escuchas extra de `trip_live` (las registra live.ts). Viven aquí y no al revés
+// para que remote.ts no importe live.ts.
+const liveListeners = new Set<(tripId: string) => void>()
+export function onTripLiveChange(fn: (tripId: string) => void): () => void {
+  liveListeners.add(fn)
+  return () => { liveListeners.delete(fn) }
+}
+
 export function subscribeTrip(tripId: string): () => void {
   if (!supabase) return () => {}
   const client = supabase
   openTripId = tripId
-  let timer: ReturnType<typeof setTimeout> | null = null
-  const channel = client
-    .channel(`trip-places-${tripId}`)
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'places', filter: `trip_id=eq.${tripId}` }, () => {
-      if (timer) clearTimeout(timer)
-      timer = setTimeout(() => { void refresh(tripId) }, 300)
-    })
-    .subscribe()
+  let entry = watchers.get(tripId)
+  if (!entry) {
+    let timer: ReturnType<typeof setTimeout> | null = null
+    const channel = client
+      .channel(`trip-places-${tripId}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'places', filter: `trip_id=eq.${tripId}` }, () => {
+        if (timer) clearTimeout(timer)
+        timer = setTimeout(() => { void refresh(tripId) }, 300)
+      })
+      .subscribe()
+    // Quién guía al grupo: canal aparte. Si la tabla aún no está publicada en
+    // Realtime, el servidor rechaza el canal entero, y eso no debe llevarse por
+    // delante los cambios de `places`.
+    const liveChannel = client
+      .channel(`trip-live-${tripId}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'trip_live', filter: `trip_id=eq.${tripId}` }, () => {
+        liveListeners.forEach(fn => fn(tripId))
+      })
+      .subscribe()
+    entry = {
+      count: 0,
+      stop: () => {
+        if (timer) clearTimeout(timer)
+        void client.removeChannel(channel)
+        void client.removeChannel(liveChannel)
+      },
+    }
+    watchers.set(tripId, entry)
+  }
+  entry.count++
+  const mine = entry
+  let released = false
   return () => {
-    if (timer) clearTimeout(timer)
+    if (released) return
+    released = true
+    mine.count--
+    if (mine.count > 0) return
+    if (watchers.get(tripId) === mine) watchers.delete(tripId)
     if (openTripId === tripId) openTripId = null
-    void client.removeChannel(channel)
+    mine.stop()
   }
 }
 

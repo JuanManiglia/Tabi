@@ -11,6 +11,7 @@ export type Stop = {
   tag: string | null
   kind: 'place' | 'food'
   visited: boolean
+  visitedBy: string | null
   category: string | null
   address: string | null
   notes: string | null
@@ -55,6 +56,7 @@ export function toStop(r: Row): Stop {
     tag: str(r.tag),
     kind: r.category === 'food' || r.kind === 'food' ? 'food' : 'place',
     visited: r.visited_at != null,
+    visitedBy: r.visited_at != null ? str(r.visited_by) : null,
     category: str(r.category),
     address: str(r.address),
     notes: str(r.notes),

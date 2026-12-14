@@ -85,7 +85,10 @@ export default function Lugar() {
   const all = selectAllStops(view)
   const days = selectDays(view)
   const fallbackDay = days[pickDayIndex(days)]
-  const found = all.find(pl => pl.id === id)
+  // La parada mostrada es estado de la pantalla: pasar a la anterior o a la
+  // siguiente no navega, así "atrás" vuelve siempre a donde se abrió la ficha.
+  const [stopId, setStopId] = useState(id)
+  const found = all.find(pl => pl.id === stopId)
   const dayStops = stopsOfDay(view, found ? found.dayId : (fallbackDay?.id ?? null))
   const place = found ?? dayStops.find(pl => !pl.visited) ?? dayStops[0]
   const cardId = !isDemo ? (place?.googlePlaceId ?? null) : null
@@ -110,15 +113,21 @@ export default function Lugar() {
   // Deslizar a los lados pasa a la parada anterior o siguiente. Los destinos se
   // leen de una referencia porque el gesto se crea una sola vez.
   const swipeTo = useRef<{ prev: string | null; next: string | null }>({ prev: null, next: null })
-  const goToRef = useRef<(pid: string) => void>(() => {})
+  const scrollRef = useRef<Animated.ScrollView>(null)
+  const goTo = (pid: string) => {
+    setStopId(pid)
+    setHoursOpen(false)
+    scrollRef.current?.scrollTo({ y: 0, animated: false })
+  }
+  const goToRef = useRef(goTo)
   const order = place ? (found ? dayStops : stopsOfDay(view, place.dayId)) : []
-  const at = place ? order.indexOf(place) : -1
+  const at = place ? order.findIndex(pl => pl.id === place.id) : -1
   const prevId = order[at - 1]?.id ?? null
   const nextId = order[at + 1]?.id ?? null
   useEffect(() => {
     swipeTo.current = { prev: prevId, next: nextId }
-    goToRef.current = pid => router.replace({ pathname: '/viaje/[tripId]/lugar', params: { tripId, id: pid } })
-  }, [prevId, nextId, router, tripId])
+    goToRef.current = goTo
+  })
   const swipe = useRef(PanResponder.create({
     onMoveShouldSetPanResponder: (_e, g) => Math.abs(g.dx) > 28 && Math.abs(g.dx) > Math.abs(g.dy) * 2.5,
     onPanResponderTerminationRequest: () => false,
@@ -130,7 +139,7 @@ export default function Lugar() {
   })).current
   if (!place) return <View style={{ flex: 1, backgroundColor: t.bg }} />
   const places = found ? dayStops : stopsOfDay(view, place.dayId)
-  const pos = places.indexOf(place)
+  const pos = places.findIndex(pl => pl.id === place.id)
   const prev = places[pos - 1]
   const nextPlace = places[pos + 1]
   const visited = place.visited
@@ -143,7 +152,6 @@ export default function Lugar() {
         ? { visited_at: null, visited_by: null }
         : { visited_at: new Date().toISOString(), visited_by: isDemo ? 'demo' : (session?.user.id ?? null) },
     })
-  const goTo = (pid: string) => router.replace({ pathname: '/viaje/[tripId]/lugar', params: { tripId, id: pid } })
   const comoLlegar = () => { if (navUrl) void Linking.openURL(navUrl) }
 
   const dayDate = days.find(d => d.id === place.dayId)?.date ?? null
@@ -230,7 +238,7 @@ export default function Lugar() {
 
   return (
     <View style={{ flex: 1, backgroundColor: t.bg }}>
-      <Animated.ScrollView onScroll={onScroll} scrollEventThrottle={16} style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1, paddingBottom: 20 }}>
+      <Animated.ScrollView ref={scrollRef} onScroll={onScroll} scrollEventThrottle={16} style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1, paddingBottom: 20 }}>
         {hasPhoto ? (
           <View style={{ height: HERO_H + insets.top, backgroundColor: t.photo, overflow: 'hidden' }}>
             <Animated.View style={[{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }, imageStyle]}>

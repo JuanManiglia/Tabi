@@ -11,7 +11,10 @@ import { PHOTO_BASE } from '../../../data/search'
 import { newId, newStopRow } from '@/lib/places/search'
 import type { PlaceHit } from '@/lib/places/search'
 import { DEMO_TRIP_ID, setDemoNet } from '../../../data/demo'
-import { mutate, refresh, useTrip } from '../../../data/tripStore'
+import { lastLocalEdit, mutate, refresh, useTrip } from '../../../data/tripStore'
+import { memberName, setFollowing, startGuide, stopGuide, useTripLive } from '../../../data/live'
+import { diffNotices } from '@/lib/live/notices'
+import type { LiveStop } from '@/lib/live/notices'
 import { subscribeTrip } from '../../../data/remote'
 import { useSession } from '../../../data/auth'
 import { prefetchCards } from '../../../data/cards'
@@ -23,7 +26,7 @@ import { allFiles, useTripDocs } from '../../../data/docs'
 import { getUi, setUi } from '../../../data/uiState'
 import { prefetchWeather, useDayWeather, weatherKey } from '../../../data/weather'
 import { centroid, isRainyAt, rainLabel, weatherText } from '@/lib/weather/hourly'
-import { formatDayDate, localDateString, mapsUrl, pad2, pickDayIndex, selectDays, stopsOfDay } from '../../../data/places'
+import { formatDayDate, localDateString, mapsUrl, pad2, pickDayIndex, selectAllStops, selectDays, stopsOfDay } from '../../../data/places'
 
 export default function Hoy() {
   const t = useTheme()
@@ -168,6 +171,62 @@ export default function Hoy() {
     mutate(tripId, { table: 'places', rowId: row.id, kind: 'insert', row })
   }
 
+  // Grupo en vivo: quién guía y avisos de lo que hacen los demás. Solo tiene
+  // sentido con más de una persona en el viaje.
+  const live = useTripLive(tripId, !isDemo)
+  const meId = session?.user.id ?? null
+  const inGroup = !isDemo && live.members.length > 1
+  const iGuide = live.guideId != null && live.guideId === meId
+  const guideName = memberName(live.members, live.guideId)
+  const [guideBusy, setGuideBusy] = useState(false)
+  const [guideError, setGuideError] = useState<string | null>(null)
+  const toggleGuide = async () => {
+    if (guideBusy) return
+    setGuideBusy(true)
+    setGuideError(null)
+    const res = iGuide ? await stopGuide(tripId) : await startGuide(tripId)
+    setGuideBusy(false)
+    if (!res.ok) {
+      setGuideError(res.reason === 'offline' ? 'SIN CONEXIÓN · PRUEBA CUANDO VUELVA LA RED'
+        : res.reason === 'forbidden' ? 'SOLO QUIEN PUEDE EDITAR EL VIAJE PUEDE GUIAR'
+          : 'NO SE PUDO CAMBIAR EL GUÍA')
+    }
+  }
+  // Avisos: se compara cada foto de las paradas con la anterior. Los cambios
+  // hechos en este móvil no avisan; tampoco si el usuario va a su aire.
+  const [notice, setNotice] = useState<string | null>(null)
+  const prevStops = useRef<LiveStop[] | null>(null)
+  const liveSig = isDemo ? '' : JSON.stringify(selectAllStops(view).map((pl): LiveStop => ({
+    id: pl.id, title: pl.title, visited: pl.visited, visitedBy: pl.visitedBy, time: pl.time, sortOrder: pl.sortOrder,
+  })))
+  const noticeCtx = useRef({ meId, following: live.following, members: live.members, guideId: live.guideId })
+  useEffect(() => {
+    noticeCtx.current = { meId, following: live.following, members: live.members, guideId: live.guideId }
+  })
+  useEffect(() => {
+    if (!liveSig) return
+    const now = JSON.parse(liveSig) as LiveStop[]
+    const before = prevStops.current
+    prevStops.current = now
+    const ctx = noticeCtx.current
+    if (!before || before.length === 0 || !ctx.following || ctx.members.length < 2) return
+    const mine = Date.now() - lastLocalEdit(tripId) < 4000
+    const found = diffNotices(before, now, { meId: ctx.meId }).filter(n => n.kind === 'visited' || !mine)
+    const seen = found.find(n => n.kind === 'visited')
+    if (seen && seen.kind === 'visited') {
+      const who = memberName(ctx.members, seen.by)
+      const role = seen.by != null && seen.by === ctx.guideId ? 'GUÍA · ' : ''
+      setNotice(`${role}${(who ?? 'ALGUIEN').toUpperCase()} MARCÓ ${seen.title.toUpperCase()}${seen.nextTitle ? ` · SIGUIENTE: ${seen.nextTitle.toUpperCase()}` : ''}`)
+    } else if (found.length > 0) {
+      setNotice('EL PLAN DEL VIAJE CAMBIÓ')
+    }
+  }, [liveSig, tripId])
+  useEffect(() => {
+    if (!notice) return
+    const timer = setTimeout(() => setNotice(null), 8000)
+    return () => clearTimeout(timer)
+  }, [notice])
+
   const navUrl = next && !isDemo ? mapsUrl(next) : null
   const comoLlegar = () => { if (navUrl) void Linking.openURL(navUrl) }
   const navDisabled = !isDemo && navUrl == null
@@ -267,8 +326,41 @@ export default function Hoy() {
           </ScrollView>
         ) : null}
 
-        <View>
-        </View>
+        {/* Grupo en vivo: quién guía, y seguirle o guiar */}
+        {inGroup ? (
+          <View style={{ marginTop: 14, marginHorizontal: 20, borderLeftWidth: 3, borderLeftColor: live.guideId ? t.accent : t.line, backgroundColor: t.panel, paddingVertical: 10, paddingHorizontal: 12, gap: 6 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+              <View style={{ flexShrink: 1, gap: 3 }}>
+                <Text style={{ fontFamily: font.mono, fontSize: 10, color: t.dim, letterSpacing: 0.6 }}>GRUPO · {live.members.length} PERSONAS</Text>
+                <Text numberOfLines={1} style={{ fontFamily: font.mono600, fontSize: 13, color: t.fg, letterSpacing: 0.52 }}>
+                  {iGuide ? 'ESTÁS GUIANDO' : live.guideId ? `GUÍA: ${(guideName ?? 'ALGUIEN DEL GRUPO').toUpperCase()}` : 'NADIE GUÍA AHORA'}
+                </Text>
+              </View>
+              {live.guideId && !iGuide ? (
+                <Pressable
+                  accessibilityRole="switch"
+                  accessibilityState={{ checked: live.following }}
+                  accessibilityLabel="Seguir al guía"
+                  onPress={() => setFollowing(tripId, !live.following)}
+                  style={{ minHeight: 44, paddingHorizontal: 12, justifyContent: 'center', backgroundColor: live.following ? t.accent : t.bg, borderWidth: 1, borderColor: live.following ? t.accent : t.line }}
+                >
+                  <Text style={{ fontFamily: font.mono600, fontSize: 11, color: live.following ? t.onAccent : t.fg, letterSpacing: 0.88 }}>{live.following ? 'SIGUIENDO' : 'SEGUIR AL GUÍA'}</Text>
+                </Pressable>
+              ) : (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ disabled: guideBusy, busy: guideBusy }}
+                  disabled={guideBusy}
+                  onPress={() => { void toggleGuide() }}
+                  style={{ minHeight: 44, paddingHorizontal: 12, justifyContent: 'center', backgroundColor: t.bg, borderWidth: 1, borderColor: t.line, opacity: guideBusy ? 0.5 : 1 }}
+                >
+                  <Text style={{ fontFamily: font.mono600, fontSize: 11, color: t.fg, letterSpacing: 0.88 }}>{iGuide ? 'DEJAR DE GUIAR' : 'GUIAR AL GRUPO'}</Text>
+                </Pressable>
+              )}
+            </View>
+            {guideError ? <Text accessibilityLiveRegion="polite" style={{ fontFamily: font.mono600, fontSize: 11, color: t.warn, letterSpacing: 0.66 }}>{guideError}</Text> : null}
+          </View>
+        ) : null}
 
         {next ? (
           <Enter key={next.id} style={{ marginTop: 18, marginHorizontal: 20, backgroundColor: t.panel, overflow: 'hidden' }}>
@@ -403,7 +495,8 @@ export default function Hoy() {
             const isNext = s === next
             const wet = !done && (s.tag === 'LLUVIA' || rainyStops.includes(s))
             const food = !done && s.kind === 'food'
-            const tag = done ? 'HECHO'
+            const doneBy = done && s.visitedBy !== meId ? memberName(live.members, s.visitedBy) : null
+            const tag = done ? (doneBy ? `HECHO · ${doneBy.toUpperCase()}` : 'HECHO')
               : isNext ? (wet ? 'SIGUIENTE · LLUVIA' : 'SIGUIENTE')
                 : wet ? 'LLUVIA'
                   : s.tag ?? (fixedIds.has(s.id) ? 'CON RESERVA' : s.walkMin != null ? `${s.walkMin} MIN` : s.durationMin != null ? `${s.durationMin} MIN` : '')
@@ -462,6 +555,12 @@ export default function Hoy() {
           </Pressable>
         ) : null}
       </ScrollView>
+
+      {notice ? (
+        <Pressable accessibilityRole="alert" accessibilityLiveRegion="assertive" accessibilityHint="Toca para cerrar el aviso" onPress={() => setNotice(null)} style={{ minHeight: 48, paddingVertical: 10, paddingHorizontal: 20, justifyContent: 'center', backgroundColor: t.accent }}>
+          <Text style={{ fontFamily: font.mono600, fontSize: 12, lineHeight: 17, color: t.onAccent, letterSpacing: 0.6 }}>{notice}</Text>
+        </Pressable>
+      ) : null}
 
       <TabBar active="hoy" bottom={insets.bottom} onPress={{
         mapa: () => {

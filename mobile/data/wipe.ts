@@ -1,5 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import { clearDocs } from './docs'
+import { clearLive } from './live'
 import { clearTripsCache } from './remote'
 import { clearRealTrips } from './tripStore'
 import { clearUi } from './uiState'
@@ -8,7 +9,7 @@ import { clearUi } from './uiState'
 // archivos. Las fichas, guías y el tiempo son públicos y se conservan.
 export async function wipeLocalData(): Promise<void> {
   await clearRealTrips()
-  await Promise.all([clearTripsCache(), clearDocs()])
+  await Promise.all([clearTripsCache(), clearDocs(), clearLive()])
   clearUi()
 }
 

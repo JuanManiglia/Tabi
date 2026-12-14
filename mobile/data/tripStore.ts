@@ -47,8 +47,13 @@ export function setOnline(value: boolean) {
 }
 export const setDemoOnline = (value: boolean) => demoStore.setOnline(value)
 
+// Última edición hecha en este móvil: sirve para no avisar de cambios propios.
+const lastEdit = new Map<string, number>()
+export const lastLocalEdit = (tripId: string) => lastEdit.get(tripId) ?? 0
+
 export function mutate(tripId: string, op: NewOp) {
   track(tripId)
+  lastEdit.set(tripId, Date.now())
   storeFor(tripId).mutate(tripId, op)
 }
 export function flush(tripId: string) {
