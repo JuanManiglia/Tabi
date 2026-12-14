@@ -18,6 +18,7 @@ import { allFiles, useFileStates, useTripDocs } from '../../../data/docs'
 import type { DocFile } from '../../../data/docs'
 import { setUi } from '../../../data/uiState'
 import { DARK_MAP } from '../../../ui/mapStyle'
+import { useDayPlan } from '../../../data/dayPlan'
 import { useFileOpener } from '../../../ui/useFileOpener'
 import { openStatus } from '@/lib/places/card'
 import { matchBookings } from '@/lib/itinerary/fixed'
@@ -109,6 +110,8 @@ export default function Lugar() {
   }, [cardId])
   // Entradas y reservas de esta parada (se guardan en el móvil con el viaje).
   const { docs } = useTripDocs(tripId, !isDemo)
+  // Misma hora que en Hoy: la fija o la calculada.
+  const dayPlan = useDayPlan(days.find(d => d.id === (found ? found.dayId : fallbackDay?.id)), dayStops, docs?.bookings ?? [], !isDemo)
   const stateOf = useFileStates()
   const opener = useFileOpener(tripId)
   // Deslizar a los lados pasa a la parada anterior o siguiente. Los destinos se
@@ -236,7 +239,11 @@ export default function Lugar() {
   const ratingValue = card?.rating != null
     ? `${card.rating.toFixed(1)} ★${card.ratingCount != null ? ` · ${card.ratingCount >= 1000 ? `${Math.round(card.ratingCount / 100) / 10}K` : card.ratingCount}` : ''}`
     : null
-  const timeValue = place.endTime && place.time !== '--:--' ? `${place.time} → ${place.endTime}` : place.time
+  // Hora fija tal cual; la calculada lleva "~" para que se vea que es estimada.
+  const planRow = dayPlan.rows[place.id]
+  const timeValue = place.pinned
+    ? (place.endTime ? `${place.time} → ${place.endTime}` : place.time)
+    : planRow?.time ? `~${planRow.time}` : place.time
   const topBarH = insets.top + 58
 
   return (

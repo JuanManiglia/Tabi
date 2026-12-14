@@ -14,6 +14,8 @@ import { subscribeTrip } from '../../../data/remote'
 import { useSession } from '../../../data/auth'
 import { getUi, setUi } from '../../../data/uiState'
 import { pad2, pickDayIndex, selectDays, stopsOfDay } from '../../../data/places'
+import { useDayPlan } from '../../../data/dayPlan'
+import { useTripDocs } from '../../../data/docs'
 
 const GAP = 8
 
@@ -44,7 +46,9 @@ export default function Mapa() {
   const asked = dayId ? days.findIndex(d => d.id === dayId) : -1
   const dayIdx = Math.min(Math.max(asked >= 0 ? asked : pickDayIndex(days), 0), Math.max(days.length - 1, 0))
   const day = days[dayIdx]
-  const stops = stopsOfDay(view, day?.id ?? null)
+  const { docs } = useTripDocs(tripId, !isDemo)
+  // Misma hora que en Hoy: la fija o la calculada.
+  const stops = useDayPlan(day, stopsOfDay(view, day?.id ?? null), docs?.bookings ?? [], !isDemo).places
   // Solo las paradas con coordenadas se pueden pintar; se conserva su número en el día.
   const geo = stops
     .map((s, i) => ({ s, n: i + 1 }))

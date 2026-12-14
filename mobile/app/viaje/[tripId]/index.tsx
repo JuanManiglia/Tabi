@@ -22,10 +22,8 @@ import { prefetchGuides, useSettings } from '../../../data/guides'
 import { proposeReplan } from '@/lib/weather/replan'
 import { fixedStopIds } from '@/lib/itinerary/fixed'
 import { retimeSwap } from '@/lib/itinerary/retime'
-import { autoStayMin, legMode, planDay, segmentKey } from '@/lib/itinerary/dayPlan'
-import type { PlanTransport } from '@/lib/itinerary/dayPlan'
-import { legKey, useLegTimes } from '../../../data/routes'
-import type { LegRequest } from '../../../data/routes'
+import { autoStayMin } from '@/lib/itinerary/dayPlan'
+import { useDayPlan } from '../../../data/dayPlan'
 import { TimeGrid, stayLabel } from '../../../ui/TimeGrid'
 import { allFiles, useTripDocs } from '../../../data/docs'
 import { getUi, setUi } from '../../../data/uiState'
@@ -74,42 +72,9 @@ export default function Hoy() {
   const rawPlaces = stopsOfDay(view, day?.id ?? null)
   const { docs } = useTripDocs(tripId, !isDemo)
 
-  // Horario del día: desde la hora de salida se encadena cada parada (visita más
-  // traslado). Las horas fijas mandan; el resto se recoloca solo al cambiar algo.
-  const startMin = day?.startMin ?? 9 * 60
-  const clockNow = new Date()
-  const nowMin = clockNow.getHours() * 60 + clockNow.getMinutes()
-  const liveDay = !isDemo && day?.date === localDateString() && nowMin >= startMin && rawPlaces.some(pl => pl.visited)
-  const legs: (LegRequest & { segment: string })[] = []
-  if (!isDemo) {
-    for (let i = 0; i < rawPlaces.length - 1; i++) {
-      const a = rawPlaces[i]
-      const b = rawPlaces[i + 1]
-      const mode = legMode(a, b)
-      if (!mode || a.lat == null || a.lng == null || b.lat == null || b.lng == null) continue
-      const from = { lat: a.lat, lng: a.lng, placeId: a.googlePlaceId }
-      const to = { lat: b.lat, lng: b.lng, placeId: b.googlePlaceId }
-      legs.push({ key: legKey(from, to, mode), from, to, mode, segment: segmentKey(a.id, b.id) })
-    }
-  }
-  const legTimes = useLegTimes(legs, !isDemo)
-  const realTimes: Record<string, number> = {}
-  for (const leg of legs) if (legTimes[leg.key] != null) realTimes[leg.segment] = legTimes[leg.key]
-  const transports: PlanTransport[] = []
-  for (const b of docs?.bookings ?? []) {
-    if (!['flight', 'train', 'shinkansen', 'bus', 'ferry'].includes(b.kind) || !b.time || b.date !== day?.date) continue
-    const dep = Number(b.time.slice(0, 2)) * 60 + Number(b.time.slice(3, 5))
-    if (!Number.isFinite(dep)) continue
-    const arr = b.endTime && (b.endDate == null || b.endDate === b.date) ? Number(b.endTime.slice(0, 2)) * 60 + Number(b.endTime.slice(3, 5)) : null
-    const name = { flight: 'VUELO', train: 'TREN', shinkansen: 'SHINKANSEN', bus: 'AUTOBÚS', ferry: 'FERRI' }[b.kind as 'flight' | 'train' | 'shinkansen' | 'bus' | 'ferry']
-    transports.push({ label: `${name} ${b.time.slice(0, 5)}`, departMin: dep, arriveMin: arr != null && Number.isFinite(arr) ? arr : null, marginMin: b.kind === 'flight' ? 120 : 20 })
-  }
-  const plan = planDay(rawPlaces.map(pl => ({
-    id: pl.id, title: pl.title, startTime: pl.pinned ? pl.time : null, durationMin: pl.durationMin, category: pl.category,
-    lat: pl.lat, lng: pl.lng, nextMode: pl.nextMode, visited: pl.visited,
-  })), { startMin, realTimes, transports, ...(liveDay ? { nowMin } : {}) })
-  // De aquí en adelante cada parada lleva la hora que se enseña: la fija o la calculada.
-  const places = rawPlaces.map(pl => (pl.pinned ? pl : { ...pl, time: plan.rows[pl.id]?.time ?? '--:--' }))
+  // Horario del día (data/dayPlan): la hora de cada parada, fija o calculada.
+  const plan = useDayPlan(day, rawPlaces, docs?.bookings ?? [], !isDemo)
+  const { startMin, places } = plan
   const next = places.find(pl => !pl.visited)
   const nextPos = next ? places.indexOf(next) + 1 : 0
   const doneCount = places.filter(pl => pl.visited).length
