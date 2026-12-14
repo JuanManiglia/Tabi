@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "1032101539009",
+    "project_id": "tabi-617a8",
+    "storage_bucket": "tabi-617a8.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1032101539009:android:81fdfc1708de8826ec7840",
+        "android_client_info": {
+          "package_name": "app.tabi.travel.next"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCa3CH-mXmmpB3MIA82QqdM89VZekBEmbM"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

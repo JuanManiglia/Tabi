@@ -1,6 +1,7 @@
 import { useEffect, useSyncExternalStore } from 'react'
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import { onTripLiveChange } from './remote'
+import { PHOTO_BASE } from './search'
 import { supabase } from './supabase'
 import { isOnline } from './tripStore'
 
@@ -217,6 +218,53 @@ export function setFollowing(tripId: string, on: boolean) {
   touchedFollowing.add(tripId)
   put(tripId, { following: on })
   void persist(tripId)
+  void syncMute(tripId, on)
+}
+
+// Dejar de seguir al guía también corta sus avisos push (trip_live_mutes, 049).
+// Sin bloquear y sin quejarse: si la tabla aún no existe o no hay red, queda solo
+// la preferencia local.
+async function syncMute(tripId: string, following: boolean) {
+  if (!supabase) return
+  try {
+    const me = await currentUserId()
+    if (!me) return
+    if (following) await supabase.from('trip_live_mutes').delete().eq('trip_id', tripId).eq('user_id', me)
+    else await supabase.from('trip_live_mutes').upsert({ trip_id: tripId, user_id: me }, { onConflict: 'trip_id,user_id', ignoreDuplicates: true })
+  } catch { /* tabla ausente o sin red */ }
+}
+
+// Aviso push al grupo (/api/live-notify). Dispara y olvida: no hace nada sin
+// sesión, sin red o si quien guía no soy yo. Los cambios de plan se agrupan: como
+// mucho uno cada 20 s por viaje, enviado al final de la ventana.
+const PLAN_WINDOW_MS = 20_000
+const planTimers = new Map<string, ReturnType<typeof setTimeout>>()
+
+async function sendNotify(tripId: string, kind: 'visited' | 'plan', stopId?: string) {
+  try {
+    if (!supabase || !isOnline()) return
+    const me = await currentUserId()
+    if (!me || get(tripId).guideId !== me) return
+    const token = (await supabase.auth.getSession()).data.session?.access_token
+    if (!token) return
+    await fetch(`${PHOTO_BASE}/api/live-notify`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify(stopId ? { tripId, kind, stopId } : { tripId, kind }),
+    })
+  } catch { /* sin red: el aviso se pierde, el plan ya está guardado */ }
+}
+
+export function notifyGroup(tripId: string, kind: 'visited' | 'plan', stopId?: string): void {
+  if (kind === 'visited') {
+    void sendNotify(tripId, kind, stopId)
+    return
+  }
+  if (planTimers.has(tripId)) return
+  planTimers.set(tripId, setTimeout(() => {
+    planTimers.delete(tripId)
+    void sendNotify(tripId, 'plan')
+  }, PLAN_WINDOW_MS))
 }
 
 // Cierre de sesión: fuera la copia guardada y el estado.
@@ -225,6 +273,8 @@ export async function clearLive(): Promise<void> {
     const keys = (await AsyncStorage.getAllKeys()).filter(k => k.startsWith(PREFIX))
     if (keys.length) await AsyncStorage.multiRemove(keys)
   } catch { /* sin copia guardada */ }
+  planTimers.forEach(t => clearTimeout(t))
+  planTimers.clear()
   states.clear()
   touchedFollowing.clear()
   listeners.forEach(l => l())

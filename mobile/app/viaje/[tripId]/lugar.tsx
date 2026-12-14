@@ -7,6 +7,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { alpha, font, useTheme } from '../../../theme'
 import { Chip, Enter, Scrim, Tap, useParallax } from '../../../ui'
+import { notifyGroup } from '../../../data/live'
 import { DEMO_TRIP_ID } from '../../../data/demo'
 import { mutate, useTrip } from '../../../data/tripStore'
 import { useSession } from '../../../data/auth'
@@ -145,13 +146,15 @@ export default function Lugar() {
   const visited = place.visited
   const navUrl = isDemo ? null : mapsUrl(place)
   const navDisabled = !isDemo && navUrl == null
-  const toggleVisited = () =>
+  const toggleVisited = () => {
+    if (!visited && !isDemo) notifyGroup(tripId, 'visited', place.id)
     mutate(tripId, {
       table: 'places', rowId: place.id, kind: 'update',
       patch: visited
         ? { visited_at: null, visited_by: null }
         : { visited_at: new Date().toISOString(), visited_by: isDemo ? 'demo' : (session?.user.id ?? null) },
     })
+  }
   const comoLlegar = () => { if (navUrl) void Linking.openURL(navUrl) }
 
   const dayDate = days.find(d => d.id === place.dayId)?.date ?? null

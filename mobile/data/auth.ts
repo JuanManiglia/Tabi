@@ -5,6 +5,7 @@ import Constants from 'expo-constants'
 import * as Linking from 'expo-linking'
 import * as WebBrowser from 'expo-web-browser'
 import type { Session } from '@supabase/supabase-js'
+import { registerPush, unregisterPush } from './push'
 import { supabase } from './supabase'
 import { flushRealTrips, pendingRealOps } from './tripStore'
 import { claimDevice, releaseDevice } from './wipe'
@@ -31,7 +32,10 @@ function adopt(session: Session | null) {
   if (!session) { set({ session: null, loading: false }); return }
   if (state.session?.user.id === session.user.id) { set({ session, loading: false }); return }
   void claimDevice(session.user.id).then(() => {
-    if (seq === adoptSeq) set({ session, loading: false })
+    if (seq === adoptSeq) {
+      set({ session, loading: false })
+      void registerPush()
+    }
   })
 }
 
@@ -128,6 +132,8 @@ export async function unsentBeforeSignOut(): Promise<number> {
 }
 
 export async function signOut(): Promise<void> {
+  // El token se da de baja con la sesión aún viva; con tope para no colgar la salida.
+  await Promise.race([unregisterPush(), new Promise<void>(r => setTimeout(r, 3000))])
   // Primero se envía lo pendiente y se borra (hace falta la sesión para enviar).
   await releaseDevice()
   if (supabase) await supabase.auth.signOut()

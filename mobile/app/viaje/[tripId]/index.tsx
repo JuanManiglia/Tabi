@@ -12,7 +12,7 @@ import { newId, newStopRow } from '@/lib/places/search'
 import type { PlaceHit } from '@/lib/places/search'
 import { DEMO_TRIP_ID, setDemoNet } from '../../../data/demo'
 import { lastLocalEdit, mutate, refresh, useTrip } from '../../../data/tripStore'
-import { memberName, setFollowing, startGuide, stopGuide, useTripLive } from '../../../data/live'
+import { memberName, notifyGroup, setFollowing, startGuide, stopGuide, useTripLive } from '../../../data/live'
 import { diffNotices } from '@/lib/live/notices'
 import type { LiveStop } from '@/lib/live/notices'
 import { subscribeTrip } from '../../../data/remote'
@@ -104,18 +104,23 @@ export default function Hoy() {
 
   const openLugar = (id: string) => router.push({ pathname: '/viaje/[tripId]/lugar', params: { tripId, id } })
   const goBack = () => router.replace(session ? '/viajes' : '/login')
-  const markVisited = (id: string) =>
+  // Los avisos al grupo solo salen si este móvil es el guía (lo comprueba notifyGroup).
+  const markVisited = (id: string) => {
     mutate(tripId, {
       table: 'places', rowId: id, kind: 'update',
       patch: { visited_at: new Date().toISOString(), visited_by: isDemo ? 'demo' : (session?.user.id ?? null) },
     })
+    if (!isDemo) notifyGroup(tripId, 'visited', id)
+  }
   // Edición del día: los cambios pasan por la misma cola que "visitado", así que
   // funcionan sin cobertura y se envían al volver la red.
   const [editing, setEditing] = useState(false)
   const [editId, setEditId] = useState<string | null>(null)
   const editStop = editId ? places.find(pl => pl.id === editId) ?? null : null
-  const patchStop = (id: string, patch: Record<string, unknown>) =>
+  const patchStop = (id: string, patch: Record<string, unknown>) => {
     mutate(tripId, { table: 'places', rowId: id, kind: 'update', patch })
+    if (!isDemo) notifyGroup(tripId, 'plan')
+  }
   const moveStop = (i: number, dir: -1 | 1) => {
     const j = i + dir
     if (j < 0 || j >= places.length) return
@@ -137,7 +142,10 @@ export default function Hoy() {
     const last = target.reduce((max, s) => Math.max(max, s.sortOrder), -1)
     patchStop(id, { trip_day_id: dayId, sort_order: last + 1 })
   }
-  const deleteStop = (id: string) => mutate(tripId, { table: 'places', rowId: id, kind: 'delete' })
+  const deleteStop = (id: string) => {
+    mutate(tripId, { table: 'places', rowId: id, kind: 'delete' })
+    if (!isDemo) notifyGroup(tripId, 'plan')
+  }
   // Lluvia: propuesta de cruzar paradas al aire libre con otras bajo techo. El
   // interior/exterior sale de la guía de cada lugar; sin guía, no se sabe.
   const settings = useSettings(places.map(pl => pl.googlePlaceId ?? '').filter(Boolean))
@@ -169,6 +177,7 @@ export default function Hoy() {
     // Quién la añadió, como hace la web (la demo no tiene usuario).
     const row = !isDemo && session?.user.id ? { ...base, added_by: session.user.id } : base
     mutate(tripId, { table: 'places', rowId: row.id, kind: 'insert', row })
+    if (!isDemo) notifyGroup(tripId, 'plan')
   }
 
   // Grupo en vivo: quién guía y avisos de lo que hacen los demás. Solo tiene

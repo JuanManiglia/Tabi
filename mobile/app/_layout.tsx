@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import { Stack } from 'expo-router'
+import { Stack, useRouter } from 'expo-router'
 import { StatusBar } from 'expo-status-bar'
 import * as SplashScreen from 'expo-splash-screen'
 import { SafeAreaProvider } from 'react-native-safe-area-context'
@@ -9,6 +9,7 @@ import { IBMPlexSans_400Regular } from '@expo-google-fonts/ibm-plex-sans'
 import { useTheme } from '../theme'
 import { installDemo } from '../data/demo'
 import { installRemote } from '../data/remote'
+import { onPushOpen } from '../data/push'
 
 SplashScreen.preventAutoHideAsync()
 installDemo()
@@ -25,6 +26,17 @@ export default function RootLayout() {
   useEffect(() => {
     if (loaded || error) SplashScreen.hideAsync()
   }, [loaded, error])
+
+  // Tocar un aviso del grupo abre ese viaje (y la parada, si el aviso la trae).
+  const router = useRouter()
+  const ready = loaded || error != null
+  useEffect(() => {
+    if (!ready) return
+    return onPushOpen(({ tripId, stopId }) => {
+      router.push({ pathname: '/viaje/[tripId]', params: { tripId } })
+      if (stopId) router.push({ pathname: '/viaje/[tripId]/lugar', params: { tripId, id: stopId } })
+    })
+  }, [ready, router])
 
   if (!loaded && !error) return null
 

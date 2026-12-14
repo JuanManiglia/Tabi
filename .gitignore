@@ -96,3 +96,7 @@ local.properties
 /mobile/dist/
 /mobile/android/
 /mobile/ios/
+
+# Claves de cuenta de servicio de Firebase/Google: secretas, nunca al repositorio
+*firebase-adminsdk*.json
+*service-account*.json
