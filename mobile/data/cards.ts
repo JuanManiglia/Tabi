@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import { useCallback, useRef, useSyncExternalStore } from 'react'
-import { isCardFresh, photoUrl, type PlaceCard } from '@/lib/places/card'
+import { isCardFresh, photoUrl, wantsSiblingHours, type PlaceCard } from '@/lib/places/card'
 import { supabase } from './supabase'
 
 // Fichas de lugar: caché en memoria (suscribible) respaldada por AsyncStorage,
@@ -13,6 +13,8 @@ const BATCH = 20
 const memory = new Map<string, PlaceCard>()
 const hydrated = new Set<string>() // ids ya buscados en disco (haya ficha o no)
 const inflight = new Map<string, Promise<void>>()
+// Fichas por las que ya se preguntó en esta sesión por un horario prestado.
+const siblingAsked = new Set<string>()
 const listeners = new Set<() => void>()
 
 function emit() {
@@ -73,8 +75,10 @@ export async function prefetchCards(placeIds: string[]): Promise<void> {
   const now = new Date()
   const need = ids.filter(id => {
     const c = memory.get(id)
-    return !c || !isCardFresh(c, now)
+    // También las que aún no han probado a tomar el horario de una ficha hermana.
+    return !c || !isCardFresh(c, now) || (wantsSiblingHours(c) && !siblingAsked.has(id))
   })
+  for (const id of need) siblingAsked.add(id)
   const waiting = need.filter(id => inflight.has(id)).map(id => inflight.get(id)!)
   const fresh = need.filter(id => !inflight.has(id))
 

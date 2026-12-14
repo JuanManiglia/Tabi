@@ -8,13 +8,15 @@
 import { createClient } from '@supabase/supabase-js'
 import { NextResponse } from 'next/server'
 import { allowUsage } from '@/lib/places/usage'
-import { isCardFresh, type PlaceCard } from '@/lib/places/card'
-import { fetchCard, mapLimit } from '@/lib/places/fetchCard'
+import { isCardFresh, wantsSiblingHours, type PlaceCard } from '@/lib/places/card'
+import { addSiblingHours, fetchCard, mapLimit } from '@/lib/places/fetchCard'
 
 export const runtime = 'nodejs'
 
 const MAX_IDS = 20
 const CONCURRENCY = 5
+// Búsquedas de ficha hermana (horario prestado) por petición; el resto queda para la siguiente.
+const MAX_SIBLING_LOOKUPS = 6
 const ID_RE = /^[A-Za-z0-9_-]{10,200}$/
 
 const json = (body: unknown, status = 200) =>
@@ -67,6 +69,22 @@ export async function GET(req: Request) {
     return [id, card ?? stale.get(id) ?? null] as const
   })
   for (const [id, card] of fetched) if (card) cards.set(id, card)
+
+  // Fichas sin horario de sitios que suelen tenerlo (templos, museos…): se busca
+  // una ficha vecina de Google con el mismo nombre y se toma prestado el suyo.
+  const lacking = Array.from(cards.values()).filter(wantsSiblingHours).slice(0, MAX_SIBLING_LOOKUPS)
+  if (lacking.length > 0 && await allowUsage(sb, 'card', lacking.length)) {
+    const patched = await mapLimit(lacking, CONCURRENCY, async card => {
+      const next = await addSiblingHours(card)
+      if (next) {
+        try {
+          await sb.from('place_cards').upsert({ google_place_id: next.placeId, card: next, fetched_at: next.fetchedAt })
+        } catch { /* caché compartida best-effort */ }
+      }
+      return next
+    })
+    for (const card of patched) if (card) cards.set(card.placeId, card)
+  }
 
   return json({ cards: ids.map(id => cards.get(id)).filter((c): c is PlaceCard => !!c) })
 }

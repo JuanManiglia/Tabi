@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { CARD_FIELD_MASK, CARD_TTL_DAYS, isCardFresh, openStatus, visitFit, windowFit, photoUrl, toPlaceCard, type CardPeriod, type PlaceCard } from '../card'
+import { CARD_FIELD_MASK, CARD_TTL_DAYS, isCardFresh, openStatus, pickSibling, visitFit, wantsSiblingHours, windowFit, withSiblingHours, photoUrl, toPlaceCard, type CardPeriod, type PlaceCard } from '../card'
 
 const NOW_ISO = '2026-12-08T10:00:00.000Z'
 
@@ -176,5 +176,47 @@ describe('windowFit', () => {
     expect(windowFit(360, 1020, 300, 60)).toEqual({ kind: 'early', opens: '06:00' })
     expect(windowFit(360, 1020, 1020, 60)).toEqual({ kind: 'late', closed: '17:00' })
     expect(windowFit(360, 1020, 990, 60)).toEqual({ kind: 'short', closes: '17:00', leftMin: 30 })
+  })
+})
+
+describe('horario prestado de una ficha hermana', () => {
+  const base = { ...toPlaceCard('main', { displayName: { text: 'Sensō-ji' }, types: ['buddhist_temple', 'tourist_attraction'], location: { latitude: 35.7148, longitude: 139.7967 } }, NOW_ISO) }
+  const hours = { periods: [1, 2].map(day => ({ open: { day, hour: 6, minute: 0 }, close: { day, hour: 17, minute: 0 } })), weekdayDescriptions: ['lunes: 6:00–17:00'] }
+  const place = (id: string, name: string, lat: number, regularOpeningHours?: unknown) => ({ id, displayName: { text: name }, location: { latitude: lat, longitude: 139.7967 }, regularOpeningHours })
+
+  it('solo se busca en sitios que suelen tener horario y aún no lo tienen', () => {
+    expect(wantsSiblingHours(base)).toBe(true)
+    expect(wantsSiblingHours({ ...base, types: ['train_station'] })).toBe(false)
+    expect(wantsSiblingHours({ ...base, hoursLooked: true })).toBe(false)
+    expect(wantsSiblingHours({ ...base, lat: null })).toBe(false)
+    expect(wantsSiblingHours(toPlaceCard('x', { displayName: { text: 'Kinkaku-ji' }, types: ['buddhist_temple'], location: { latitude: 35, longitude: 135 }, regularOpeningHours: hours }, NOW_ISO))).toBe(false)
+  })
+
+  it('elige la ficha del mismo nombre con horario, no una sala ni una puerta', () => {
+    const picked = pickSibling(base, [
+      place('main', 'Sensō-ji', 35.7148),
+      place('gate', 'Puerta Hozomon', 35.7146, hours),
+      place('hall', 'Templo Sensoji Yogodo', 35.7149, hours),
+      place('burner', 'Senso-ji', 35.7147, { periods: [{ open: { day: 0, hour: 0, minute: 0 } }] }), // 24 h
+      place('hondo', 'Senso-ji', 35.7150, hours),
+    ])
+    expect(picked?.placeId).toBe('hondo')
+    expect(picked?.name).toBe('Senso-ji')
+  })
+
+  it('descarta las que quedan lejos y tolera respuestas vacías', () => {
+    expect(pickSibling(base, [place('far', 'Senso-ji', 35.7248, hours)])).toBeNull()
+    expect(pickSibling(base, undefined)).toBeNull()
+    expect(pickSibling(base, [null, 'x', {}])).toBeNull()
+  })
+
+  it('apunta el resultado en la ficha', () => {
+    const sib = pickSibling(base, [place('hondo', 'Senso-ji', 35.7150, hours)])
+    const withHours = withSiblingHours(base, sib)
+    expect(withHours.periods).toHaveLength(2)
+    expect(withHours.weekdayText).toEqual(['lunes: 6:00–17:00'])
+    expect(withHours.hoursFrom).toEqual({ placeId: 'hondo', name: 'Senso-ji' })
+    expect(wantsSiblingHours(withHours)).toBe(false)
+    expect(withSiblingHours(base, null)).toMatchObject({ periods: [], hoursFrom: null, hoursLooked: true })
   })
 })

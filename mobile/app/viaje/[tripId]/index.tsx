@@ -111,7 +111,8 @@ export default function Hoy() {
     if (gh) return `Según la guía, ${gh.what}: de ${gh.opens} a ${gh.closes}.`
     const card = s.googlePlaceId ? cards[s.googlePlaceId] : undefined
     const line = card && weekday != null ? card.weekdayText[(weekday + 6) % 7] : undefined
-    return line ? `Según Google: ${line}.` : null
+    if (!line) return null
+    return card?.hoursFrom ? `Según Google (ficha ${card.hoursFrom.name}): ${line}.` : `Según Google: ${line}.`
   }
 
   // Clima del día en el punto medio de sus paradas; se guarda para verlo sin cobertura.

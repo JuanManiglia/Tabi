@@ -25,6 +25,9 @@ export type PlaceCard = {
   lat?: number | null       // location.latitude
   lng?: number | null       // location.longitude
   address?: string | null   // formattedAddress
+  // Horario prestado de otra ficha de Google del mismo sitio (ver pickSibling).
+  hoursFrom?: { placeId: string; name: string } | null
+  hoursLooked?: boolean     // ya se buscó una ficha hermana con horario (la haya o no)
 }
 
 export const CARD_FIELD_MASK = [
@@ -191,4 +194,71 @@ export function windowFit(openMin: number, closeMin: number, arriveMin: number, 
   if (arriveMin >= closeMin) return { kind: 'late', closed: closes }
   const leftMin = closeMin - arriveMin
   return leftMin < stayMin ? { kind: 'short', closes, leftMin } : null
+}
+
+// ── Horario prestado de una ficha hermana ─────────────────────────────────────
+// Google tiene a veces varias fichas del mismo sitio: la conocida (miles de
+// reseñas, sin horario) y otra del edificio principal con su horario. Si la ficha
+// de la parada no publica horario, se busca una vecina con el mismo nombre.
+
+const SIBLING_TYPES = new Set([
+  'buddhist_temple', 'shinto_shrine', 'hindu_temple', 'church', 'mosque', 'synagogue', 'place_of_worship',
+  'museum', 'art_gallery', 'tourist_attraction', 'historical_landmark', 'historical_place', 'cultural_landmark',
+  'monument', 'castle', 'garden', 'botanical_garden', 'zoo', 'aquarium', 'observation_deck',
+])
+// Tipos que la búsqueda por cercanía de Google no acepta como filtro.
+const UNSEARCHABLE_TYPES = new Set(['place_of_worship', 'point_of_interest', 'establishment', 'historical_place'])
+export const SIBLING_RADIUS_M = 250
+
+export function wantsSiblingHours(card: PlaceCard): boolean {
+  return card.periods.length === 0 && card.hoursLooked !== true && !!card.name
+    && typeof card.lat === 'number' && typeof card.lng === 'number'
+    && card.types.some(t => SIBLING_TYPES.has(t))
+}
+
+// Tipo por el que filtrar la búsqueda de vecinas, o null si ninguno sirve.
+export function siblingSearchType(card: PlaceCard): string | null {
+  return card.types.find(t => SIBLING_TYPES.has(t) && !UNSEARCHABLE_TYPES.has(t)) ?? null
+}
+
+// 'Sensō-ji' y 'Senso-ji' son el mismo nombre: sin acentos, guiones ni espacios.
+const compactName = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '')
+
+function metersBetween(a: { lat: number; lng: number }, b: { lat: number; lng: number }): number {
+  const dLat = (a.lat - b.lat) * 111_320
+  const dLng = (a.lng - b.lng) * 111_320 * Math.cos((a.lat * Math.PI) / 180)
+  return Math.hypot(dLat, dLng)
+}
+
+export type SiblingHours = { placeId: string; name: string; periods: CardPeriod[]; weekdayText: string[] }
+
+// Entre los lugares devueltos por Google, el que es el mismo sitio y sí publica un
+// horario con cierre. Solo vale el mismo nombre exacto (ya compactado): una sala o
+// una puerta del recinto no cuentan. Entre varios, el más cercano.
+export function pickSibling(card: PlaceCard, googlePlaces: unknown): SiblingHours | null {
+  const target = card.name ? compactName(card.name) : ''
+  if (target.length < 4 || typeof card.lat !== 'number' || typeof card.lng !== 'number') return null
+  let best: (SiblingHours & { dist: number }) | null = null
+  for (const g of Array.isArray(googlePlaces) ? googlePlaces : []) {
+    if (!isObj(g)) continue
+    const id = str(g.id)
+    if (!id || id === card.placeId) continue
+    const c = toPlaceCard(id, g, card.fetchedAt)
+    if (!c.name || compactName(c.name) !== target) continue
+    if (typeof c.lat !== 'number' || typeof c.lng !== 'number') continue
+    const dist = metersBetween({ lat: card.lat, lng: card.lng }, { lat: c.lat, lng: c.lng })
+    if (dist > SIBLING_RADIUS_M) continue
+    const periods = c.periods.filter(p => p.close)
+    if (periods.length === 0) continue // sin horario o "abierto 24 h": no aporta nada
+    if (!best || dist < best.dist) best = { placeId: id, name: c.name, periods: c.periods, weekdayText: c.weekdayText, dist }
+  }
+  if (!best) return null
+  const { dist: _dist, ...sibling } = best
+  return sibling
+}
+
+// La ficha con el resultado de la búsqueda apuntado, haya hermana o no.
+export function withSiblingHours(card: PlaceCard, sibling: SiblingHours | null): PlaceCard {
+  if (!sibling) return { ...card, hoursFrom: null, hoursLooked: true }
+  return { ...card, periods: sibling.periods, weekdayText: sibling.weekdayText, hoursFrom: { placeId: sibling.placeId, name: sibling.name }, hoursLooked: true }
 }
