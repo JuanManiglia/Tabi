@@ -7,6 +7,9 @@ export type Stop = {
   title: string
   titleJa: string | null
   time: string
+  // La hora la puso alguien a mano (fija); si no, se calcula con el resto del día.
+  pinned: boolean
+  nextMode: string | null
   walkMin: number | null
   tag: string | null
   kind: 'place' | 'food'
@@ -29,6 +32,8 @@ export type Day = {
   number: number
   total: number
   date: string | null
+  // Hora de salida propia de este día (minutos desde medianoche); null = la del viaje.
+  startMin: number | null
   title: string | null
   city: string | null
   cityJa: string | null
@@ -52,6 +57,8 @@ export function toStop(r: Row): Stop {
     title: str(r.title) ?? '',
     titleJa: str(r.title_ja),
     time: start ? start.slice(0, 5) : '--:--',
+    pinned: start != null,
+    nextMode: str(r.next_mode),
     walkMin: num(r.walk_min),
     tag: str(r.tag),
     kind: r.category === 'food' || r.kind === 'food' ? 'food' : 'place',
@@ -77,6 +84,7 @@ export function selectDays(view: Snapshot): Day[] {
     number: num(r.day_number) ?? 0,
     total: num(r.total_days) ?? rows.length,
     date: str(r.date)?.slice(0, 10) ?? null,
+    startMin: num(r.day_start_min),
     title: str(r.title),
     city: str(r.city),
     cityJa: str(r.city_ja),
@@ -137,6 +145,17 @@ export function formatRange(start: string | null, end: string | null): string | 
 export const CATEGORY_LABEL: Record<string, string> = {
   attraction: 'LUGAR', nature: 'NATURALEZA', food: 'COMIDA', hotel: 'HOTEL', transport: 'TRANSPORTE',
   event: 'EVENTO', shopping: 'COMPRAS', nightlife: 'NOCHE', sport: 'DEPORTE', wellness: 'BIENESTAR', custom: 'OTRO',
+}
+
+// Trayecto entre dos paradas en Google Maps: para los tramos en transporte, que
+// Google no calcula por API en Japón pero sí en su app.
+export function legUrl(from: Stop, to: Stop, mode: string | null): string | null {
+  if (from.lat == null || from.lng == null || to.lat == null || to.lng == null) return null
+  const travel = mode === 'WALKING' ? 'walking' : mode === 'DRIVING' ? 'driving' : mode === 'BICYCLING' ? 'bicycling' : 'transit'
+  let url = `https://www.google.com/maps/dir/?api=1&origin=${from.lat},${from.lng}&destination=${to.lat},${to.lng}&travelmode=${travel}`
+  if (from.googlePlaceId) url += `&origin_place_id=${encodeURIComponent(from.googlePlaceId)}`
+  if (to.googlePlaceId) url += `&destination_place_id=${encodeURIComponent(to.googlePlaceId)}`
+  return url
 }
 
 export function mapsUrl(s: Stop): string | null {

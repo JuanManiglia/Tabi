@@ -2,7 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 
 // Tope diario por usuario de lo que cuesta dinero en las rutas de la app nativa
 // (migración 047). Holgado para un viaje normal; corta el abuso, no el uso.
-export const DAILY_LIMIT = { card: 200, guide: 200, search: 80, notify: 300 } as const
+export const DAILY_LIMIT = { card: 200, guide: 200, search: 80, notify: 300, route: 150 } as const
 export type UsageKind = keyof typeof DAILY_LIMIT
 
 // ¿Puede este usuario gastar `n` unidades más hoy? Anota el consumo si se permite.

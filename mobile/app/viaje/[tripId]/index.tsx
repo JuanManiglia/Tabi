@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { AppState, Linking, Pressable, ScrollView, Text, View } from 'react-native'
+import { AppState, Linking, Modal, Pressable, ScrollView, Text, View } from 'react-native'
 import { Image } from 'expo-image'
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -22,11 +22,16 @@ import { prefetchGuides, useSettings } from '../../../data/guides'
 import { proposeReplan } from '@/lib/weather/replan'
 import { fixedStopIds } from '@/lib/itinerary/fixed'
 import { retimeSwap } from '@/lib/itinerary/retime'
+import { autoStayMin, legMode, planDay, segmentKey } from '@/lib/itinerary/dayPlan'
+import type { PlanTransport } from '@/lib/itinerary/dayPlan'
+import { legKey, useLegTimes } from '../../../data/routes'
+import type { LegRequest } from '../../../data/routes'
+import { TimeGrid, stayLabel } from '../../../ui/TimeGrid'
 import { allFiles, useTripDocs } from '../../../data/docs'
 import { getUi, setUi } from '../../../data/uiState'
 import { prefetchWeather, useDayWeather, weatherKey } from '../../../data/weather'
 import { centroid, isRainyAt, rainLabel, weatherText } from '@/lib/weather/hourly'
-import { formatDayDate, localDateString, mapsUrl, pad2, pickDayIndex, selectAllStops, selectDays, stopsOfDay } from '../../../data/places'
+import { formatDayDate, localDateString, legUrl, mapsUrl, pad2, pickDayIndex, selectAllStops, selectDays, stopsOfDay } from '../../../data/places'
 
 export default function Hoy() {
   const t = useTheme()
@@ -66,7 +71,45 @@ export default function Hoy() {
     list.current?.scrollTo({ y: 0, animated: false })
   }
   const day = days[dayIdx]
-  const places = stopsOfDay(view, day?.id ?? null)
+  const rawPlaces = stopsOfDay(view, day?.id ?? null)
+  const { docs } = useTripDocs(tripId, !isDemo)
+
+  // Horario del día: desde la hora de salida se encadena cada parada (visita más
+  // traslado). Las horas fijas mandan; el resto se recoloca solo al cambiar algo.
+  const startMin = day?.startMin ?? 9 * 60
+  const clockNow = new Date()
+  const nowMin = clockNow.getHours() * 60 + clockNow.getMinutes()
+  const liveDay = !isDemo && day?.date === localDateString() && nowMin >= startMin && rawPlaces.some(pl => pl.visited)
+  const legs: (LegRequest & { segment: string })[] = []
+  if (!isDemo) {
+    for (let i = 0; i < rawPlaces.length - 1; i++) {
+      const a = rawPlaces[i]
+      const b = rawPlaces[i + 1]
+      const mode = legMode(a, b)
+      if (!mode || a.lat == null || a.lng == null || b.lat == null || b.lng == null) continue
+      const from = { lat: a.lat, lng: a.lng, placeId: a.googlePlaceId }
+      const to = { lat: b.lat, lng: b.lng, placeId: b.googlePlaceId }
+      legs.push({ key: legKey(from, to, mode), from, to, mode, segment: segmentKey(a.id, b.id) })
+    }
+  }
+  const legTimes = useLegTimes(legs, !isDemo)
+  const realTimes: Record<string, number> = {}
+  for (const leg of legs) if (legTimes[leg.key] != null) realTimes[leg.segment] = legTimes[leg.key]
+  const transports: PlanTransport[] = []
+  for (const b of docs?.bookings ?? []) {
+    if (!['flight', 'train', 'shinkansen', 'bus', 'ferry'].includes(b.kind) || !b.time || b.date !== day?.date) continue
+    const dep = Number(b.time.slice(0, 2)) * 60 + Number(b.time.slice(3, 5))
+    if (!Number.isFinite(dep)) continue
+    const arr = b.endTime && (b.endDate == null || b.endDate === b.date) ? Number(b.endTime.slice(0, 2)) * 60 + Number(b.endTime.slice(3, 5)) : null
+    const name = { flight: 'VUELO', train: 'TREN', shinkansen: 'SHINKANSEN', bus: 'AUTOBÚS', ferry: 'FERRI' }[b.kind as 'flight' | 'train' | 'shinkansen' | 'bus' | 'ferry']
+    transports.push({ label: `${name} ${b.time.slice(0, 5)}`, departMin: dep, arriveMin: arr != null && Number.isFinite(arr) ? arr : null, marginMin: b.kind === 'flight' ? 120 : 20 })
+  }
+  const plan = planDay(rawPlaces.map(pl => ({
+    id: pl.id, title: pl.title, startTime: pl.pinned ? pl.time : null, durationMin: pl.durationMin, category: pl.category,
+    lat: pl.lat, lng: pl.lng, nextMode: pl.nextMode, visited: pl.visited,
+  })), { startMin, realTimes, transports, ...(liveDay ? { nowMin } : {}) })
+  // De aquí en adelante cada parada lleva la hora que se enseña: la fija o la calculada.
+  const places = rawPlaces.map(pl => (pl.pinned ? pl : { ...pl, time: plan.rows[pl.id]?.time ?? '--:--' }))
   const next = places.find(pl => !pl.visited)
   const nextPos = next ? places.indexOf(next) + 1 : 0
   const doneCount = places.filter(pl => pl.visited).length
@@ -121,6 +164,22 @@ export default function Hoy() {
     mutate(tripId, { table: 'places', rowId: id, kind: 'update', patch })
     if (!isDemo) notifyGroup(tripId, 'plan')
   }
+  const [startOpen, setStartOpen] = useState(false)
+  const [startH, setStartH] = useState(9)
+  const [startM, setStartM] = useState(0)
+  const openStart = () => {
+    setStartH(Math.floor(startMin / 60))
+    setStartM(startMin % 60)
+    setStartOpen(true)
+  }
+  const saveStart = () => {
+    const value = startH * 60 + startM
+    if (day && value !== startMin) {
+      mutate(tripId, { table: 'trip_days', rowId: day.id, kind: 'update', patch: { day_start_min: value } })
+      if (!isDemo) notifyGroup(tripId, 'plan')
+    }
+    setStartOpen(false)
+  }
   const moveStop = (i: number, dir: -1 | 1) => {
     const j = i + dir
     if (j < 0 || j >= places.length) return
@@ -131,7 +190,8 @@ export default function Hoy() {
     // Las dos que se cruzan recalculan su hora; el resto solo se renumera.
     const upper = places[Math.min(i, j)]
     const lower = places[Math.max(i, j)]
-    const times = retimeSwap(upper, lower)
+    // Solo se cruzan las horas si las dos son fijas; las calculadas se recolocan solas.
+    const times = upper.pinned && lower.pinned ? retimeSwap(upper, lower) : null
     order.forEach((s, k) => {
       const retimed = times ? (s.id === upper.id ? times.upper : s.id === lower.id ? times.lower : null) : null
       if (retimed || s.sortOrder !== k) patchStop(s.id, { ...(retimed ?? {}), sort_order: k })
@@ -150,9 +210,8 @@ export default function Hoy() {
   // interior/exterior sale de la guía de cada lugar; sin guía, no se sabe.
   const settings = useSettings(places.map(pl => pl.googlePlaceId ?? '').filter(Boolean))
   // Las paradas con entrada o reserva con hora no se mueven solas.
-  const { docs } = useTripDocs(tripId, !isDemo)
   const fixedIds = fixedStopIds(
-    places, day?.date ?? null, docs?.bookings ?? [],
+    rawPlaces, day?.date ?? null, docs?.bookings ?? [],
     new Set(allFiles(docs).filter(f => f.parentType === 'place' && f.parentId).map(f => f.parentId as string)),
   )
   const replan = weather && rainyStops.length > 0
@@ -490,7 +549,10 @@ export default function Hoy() {
 
         {places.length > 0 ? (
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 20, paddingTop: 26, paddingBottom: 8 }}>
-            <Text style={{ fontFamily: font.mono600, fontSize: 11, color: t.dim, letterSpacing: 1.1 }}>RUTA DEL DÍA</Text>
+            <Pressable accessibilityRole="button" accessibilityLabel={`Hora de salida del día: ${pad2(Math.floor(startMin / 60))}:${pad2(startMin % 60)}. Cambiar`} onPress={openStart} hitSlop={8} style={{ height: 32, paddingHorizontal: 10, justifyContent: 'center', borderWidth: 1, borderColor: t.accent }}>
+              <Text style={{ fontFamily: font.mono600, fontSize: 11, color: t.accentText, letterSpacing: 0.88 }}>SALIDA {pad2(Math.floor(startMin / 60))}:{pad2(startMin % 60)}</Text>
+            </Pressable>
+            {plan.endMin != null ? <Text style={{ fontFamily: font.mono, fontSize: 11, color: t.dim, letterSpacing: 0.66 }}>FIN ~{pad2(Math.floor(Math.min(plan.endMin, 1439) / 60))}:{pad2(Math.min(plan.endMin, 1439) % 60)}</Text> : null}
             <View style={{ flex: 1, height: 1, backgroundColor: t.line }} />
             <Pressable accessibilityRole="button" accessibilityState={{ selected: editing }} onPress={() => setEditing(v => !v)} hitSlop={10} style={{ height: 32, paddingHorizontal: 12, justifyContent: 'center', backgroundColor: editing ? t.accent : t.panel }}>
               <Text style={{ fontFamily: font.mono600, fontSize: 11, color: editing ? t.onAccent : t.fg, letterSpacing: 0.88 }}>{editing ? 'LISTO' : 'EDITAR'}</Text>
@@ -505,17 +567,29 @@ export default function Hoy() {
             const wet = !done && (s.tag === 'LLUVIA' || rainyStops.includes(s))
             const food = !done && s.kind === 'food'
             const doneBy = done && s.visitedBy !== meId ? memberName(live.members, s.visitedBy) : null
+            const row = plan.rows[s.id]
+            const trouble = done || !row ? null
+              : row.lateAt ? `NO LLEGAS · LLEGARÍAS ~${row.lateAt}`
+                : row.clash ? `COINCIDE CON ${row.clash}`
+                  : row.overflow ? 'MUY TARDE PARA HOY' : null
+            const detail = [fixedIds.has(s.id) ? 'CON RESERVA' : s.pinned ? 'HORA FIJA' : null, row ? stayLabel(row.stayMin) : null].filter(Boolean).join(' · ')
             const tag = done ? (doneBy ? `HECHO · ${doneBy.toUpperCase()}` : 'HECHO')
-              : isNext ? (wet ? 'SIGUIENTE · LLUVIA' : 'SIGUIENTE')
+              : trouble ?? (isNext ? (wet ? 'SIGUIENTE · LLUVIA' : `SIGUIENTE · ${detail}`)
                 : wet ? 'LLUVIA'
-                  : s.tag ?? (fixedIds.has(s.id) ? 'CON RESERVA' : s.walkMin != null ? `${s.walkMin} MIN` : s.durationMin != null ? `${s.durationMin} MIN` : '')
-            const tagColor = done ? t.ok : wet ? t.warn : isNext ? t.accentText : t.dim
+                  : s.tag ?? detail)
+            const tagColor = done ? t.ok : trouble || wet ? t.warn : isNext ? t.accentText : t.dim
+            const travel = row && row.travelMin != null && i < places.length - 1
+              ? `${row.travelReal ? '' : '≈ '}${row.travelMin} MIN ${row.mode === 'WALKING' ? 'A PIE' : row.mode === 'DRIVING' ? 'EN COCHE' : row.mode === 'BICYCLING' ? 'EN BICI' : row.mode === 'TRANSIT' ? 'EN BUS' : row.mode ? 'EN TREN' : 'DE TRASLADO'}`
+              : null
+            // Tramo sin tiempo real (transporte en Japón): el horario exacto está en Google Maps.
+            const after = places[i + 1]
+            const legLink = travel && row && !row.travelReal && after && !isDemo ? legUrl(s, after, row.mode) : null
             return (
               <Enter key={s.id} index={i + 1}>
                 <Pressable accessibilityRole="button" accessibilityLabel={editing ? `Editar ${s.title}` : `${s.time}. ${s.title}. ${tag}`} onPress={() => (editing ? setEditId(s.id) : openLugar(s.id))} style={{ minHeight: 62, flexDirection: 'row', alignItems: 'stretch' }}>
-                  <View style={{ width: 52, justifyContent: 'center' }}>
-                    <Text style={{ fontFamily: isNext ? font.mono600 : font.mono, fontSize: 15, color: done ? t.done : t.fg }}>{s.time}</Text>
-                  </View>
+                  <Pressable accessibilityRole="button" accessibilityLabel={`Hora de ${s.title}: ${s.time}, ${s.pinned ? 'fija' : 'calculada'}. Cambiar hora o duración`} onPress={() => setEditId(s.id)} style={{ width: 52, justifyContent: 'center' }}>
+                    <Text style={{ fontFamily: s.pinned || isNext ? font.mono600 : font.mono, fontSize: 15, color: done ? t.done : s.pinned ? t.fg : t.body }}>{s.time}</Text>
+                  </Pressable>
                   {/* Raíl: línea continua con un nodo cuadrado por parada */}
                   <View style={{ width: 22, alignItems: 'center', justifyContent: 'center' }}>
                     <View style={{ position: 'absolute', top: i === 0 ? '50%' : 0, bottom: i === places.length - 1 ? '50%' : 0, width: 1.5, backgroundColor: t.line }} />
@@ -545,6 +619,16 @@ export default function Hoy() {
                     </View>
                   ) : null}
                 </Pressable>
+                {travel && !done ? (
+                  legLink ? (
+                    <Pressable accessibilityRole="link" accessibilityLabel={`Traslado a la siguiente parada: ${travel}. Ver el trayecto en Google Maps`} onPress={() => { void Linking.openURL(legLink) }} hitSlop={{ top: 8, bottom: 8 }} style={{ marginLeft: 84, paddingBottom: 6, flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                      <Text style={{ fontFamily: font.mono, fontSize: 10, color: t.dim, letterSpacing: 0.7 }}>↓ {travel}</Text>
+                      <Text style={{ fontFamily: font.mono600, fontSize: 10, color: t.accentText, letterSpacing: 0.7 }}>VER EN MAPS ↗</Text>
+                    </Pressable>
+                  ) : (
+                    <Text accessibilityLabel={`Traslado a la siguiente parada: ${travel}`} style={{ marginLeft: 84, paddingBottom: 6, fontFamily: font.mono, fontSize: 10, color: t.dim, letterSpacing: 0.7 }}>↓ {travel}</Text>
+                  )
+                ) : null}
               </Enter>
             )
           })}
@@ -591,11 +675,30 @@ export default function Hoy() {
         />
       ) : null}
 
+      {/* Hora de salida del día: de ella cuelgan todas las horas calculadas */}
+      <Modal visible={startOpen} transparent animationType="slide" onRequestClose={() => setStartOpen(false)} statusBarTranslucent>
+        <View style={{ flex: 1, justifyContent: 'flex-end' }}>
+          <Pressable accessibilityLabel="Cerrar" onPress={() => setStartOpen(false)} style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.6)' }} />
+          <View style={{ backgroundColor: t.bg, borderTopWidth: 3, borderTopColor: t.accent, padding: 20, paddingBottom: 20 + insets.bottom, gap: 16 }}>
+            <View style={{ gap: 4 }}>
+              <Text style={{ fontFamily: font.mono600, fontSize: 11, color: t.dim, letterSpacing: 1.1 }}>SALIDA DEL DÍA</Text>
+              <Text style={{ fontFamily: font.sans, fontSize: 13, lineHeight: 19, color: t.body }}>A qué hora sales del hotel. Las paradas sin hora fija se recolocan solas a partir de aquí.</Text>
+            </View>
+            <TimeGrid h={startH} m={startM} onChange={(h, m) => { setStartH(h); setStartM(m) }} />
+            <Tap accessibilityRole="button" onPress={saveStart} style={{ height: 54, backgroundColor: t.accent, alignItems: 'center', justifyContent: 'center' }}>
+              <Text style={{ fontFamily: font.cond700, fontSize: 17, color: t.onAccent, textTransform: 'uppercase', letterSpacing: 0.68 }}>Guardar salida</Text>
+            </Tap>
+          </View>
+        </View>
+      </Modal>
+
       {editStop ? (
         <StopEditor
           key={editStop.id}
           stop={editStop}
           days={days}
+          estimate={plan.rows[editStop.id]?.estimated ? plan.rows[editStop.id]?.time ?? null : null}
+          autoStayMin={autoStayMin(editStop.title, editStop.category)}
           onClose={() => setEditId(null)}
           onPatch={patch => patchStop(editStop.id, patch)}
           onMoveDay={dayId => moveToDay(editStop.id, dayId)}

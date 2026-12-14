@@ -3,15 +3,19 @@ import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, Text, Tex
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { font, useTheme } from '../theme'
 import { Tap } from './index'
+import { TimeGrid, stayLabel } from './TimeGrid'
 import { formatDayDate, pad2 } from '../data/places'
 import type { Day, Stop } from '../data/places'
 
-export type StopPatch = { start_time?: string | null; notes?: string | null }
+export type StopPatch = { start_time?: string | null; notes?: string | null; duration_min?: number | null; duration_source?: string | null }
 
-// Hoja de edición de una parada: hora, notas, mover a otro día y borrar.
+// Hoja de edición de una parada: hora, duración, notas, mover a otro día y borrar.
 // No guarda nada por sí misma: avisa al padre, que encola los cambios.
-export function StopEditor({ stop, days, onClose, onPatch, onMoveDay, onDelete }: {
+export function StopEditor({ stop, days, estimate, autoStayMin, onClose, onPatch, onMoveDay, onDelete }: {
   stop: Stop
+  // Hora calculada de la parada ('HH:MM') y duración según el tipo de lugar.
+  estimate: string | null
+  autoStayMin: number
   days: Day[]
   onClose: () => void
   onPatch: (patch: StopPatch) => void
@@ -20,9 +24,12 @@ export function StopEditor({ stop, days, onClose, onPatch, onMoveDay, onDelete }
 }) {
   const t = useTheme()
   const insets = useSafeAreaInsets()
-  const hasTime = stop.time !== '--:--'
-  const [h, setH] = useState(hasTime ? Number(stop.time.slice(0, 2)) : 9)
-  const [m, setM] = useState(hasTime ? Number(stop.time.slice(3, 5)) : 0)
+  const hasTime = stop.pinned
+  // Al fijar una hora se parte de la calculada, que suele estar cerca de la buena.
+  const base = hasTime ? stop.time : estimate ?? '09:00'
+  const [h, setH] = useState(Number(base.slice(0, 2)))
+  const [m, setM] = useState(Number(base.slice(3, 5)))
+  const [dur, setDur] = useState<number | null>(stop.durationMin)
   const [timed, setTimed] = useState(hasTime)
   const [notes, setNotes] = useState(stop.notes ?? '')
   const [confirmDelete, setConfirmDelete] = useState(false)
@@ -30,21 +37,18 @@ export function StopEditor({ stop, days, onClose, onPatch, onMoveDay, onDelete }
   const time = `${pad2(h)}:${pad2(m)}`
   const timeChanged = timed !== hasTime || (timed && time !== stop.time)
   const notesChanged = notes.trim() !== (stop.notes ?? '').trim()
-  const dirty = timeChanged || notesChanged
+  const durChanged = dur !== stop.durationMin
+  const dirty = timeChanged || notesChanged || durChanged
 
   const save = () => {
     const patch: StopPatch = {}
     if (timeChanged) patch.start_time = timed ? `${time}:00` : null
+    if (durChanged) { patch.duration_min = dur; patch.duration_source = dur == null ? null : 'manual' }
     if (notesChanged) patch.notes = notes.trim() === '' ? null : notes.trim()
     if (dirty) onPatch(patch)
     onClose()
   }
 
-  const step = (label: string, a11y: string, onPress: () => void) => (
-    <Pressable accessibilityRole="button" accessibilityLabel={a11y} onPress={onPress} disabled={!timed} style={{ width: 48, height: 48, alignItems: 'center', justifyContent: 'center', backgroundColor: t.panel, opacity: timed ? 1 : 0.4 }}>
-      <Text style={{ fontFamily: font.mono600, fontSize: 20, color: t.fg }}>{label}</Text>
-    </Pressable>
-  )
   const label = (text: string) => <Text style={{ fontFamily: font.mono600, fontSize: 11, color: t.dim, letterSpacing: 1.1 }}>{text}</Text>
   const others = days.filter(d => d.id !== stop.dayId)
 
@@ -65,22 +69,34 @@ export function StopEditor({ stop, days, onClose, onPatch, onMoveDay, onDelete }
             </View>
 
             <View style={{ gap: 10 }}>
-              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-                {label('HORA')}
-                <Pressable accessibilityRole="switch" accessibilityState={{ checked: timed }} onPress={() => setTimed(v => !v)} style={{ minHeight: 44, justifyContent: 'center' }}>
-                  <Text style={{ fontFamily: font.mono600, fontSize: 12, color: t.accentText, letterSpacing: 0.48 }}>{timed ? 'QUITAR HORA' : 'PONER HORA'}</Text>
-                </Pressable>
+              {label('HORA')}
+              <View style={{ flexDirection: 'row', gap: 6 }}>
+                {([[false, 'CALCULADA'], [true, 'FIJA']] as const).map(([value, text]) => (
+                  <Pressable key={text} accessibilityRole="radio" accessibilityState={{ selected: timed === value }} onPress={() => setTimed(value)} style={{ flex: 1, height: 44, alignItems: 'center', justifyContent: 'center', backgroundColor: timed === value ? t.accent : t.panel }}>
+                    <Text style={{ fontFamily: font.mono600, fontSize: 12, color: timed === value ? t.onAccent : t.fg, letterSpacing: 0.72 }}>{text}</Text>
+                  </Pressable>
+                ))}
               </View>
-              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
-                {step('−', 'Una hora menos', () => setH(v => (v + 23) % 24))}
-                {step('+', 'Una hora más', () => setH(v => (v + 1) % 24))}
-                <Text accessibilityLabel={timed ? `Hora ${time}` : 'Sin hora'} style={{ minWidth: 132, textAlign: 'center', fontFamily: font.mono600, fontSize: 44, lineHeight: 50, color: timed ? t.fg : t.done }}>{timed ? time : '--:--'}</Text>
-                {step('−', 'Cinco minutos menos', () => setM(v => (v + 55) % 60))}
-                {step('+', 'Cinco minutos más', () => setM(v => (v - (v % 5) + 5) % 60))}
-              </View>
-              <View style={{ flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: 4 }}>
-                <Text style={{ fontFamily: font.mono, fontSize: 10, color: t.dim, letterSpacing: 0.7 }}>HORAS</Text>
-                <Text style={{ fontFamily: font.mono, fontSize: 10, color: t.dim, letterSpacing: 0.7 }}>MINUTOS</Text>
+              {timed ? (
+                <TimeGrid h={h} m={m} onChange={(nh, nm) => { setH(nh); setM(nm) }} />
+              ) : (
+                <Text style={{ fontFamily: font.sans, fontSize: 13, lineHeight: 19, color: t.body }}>
+                  {estimate ? `Ahora cae hacia las ${estimate}. ` : ''}Se recoloca sola según la hora de salida del día, lo que duran las paradas anteriores y los traslados.
+                </Text>
+              )}
+            </View>
+
+            <View style={{ gap: 10 }}>
+              {label('CUÁNTO TIEMPO ESTARÁS')}
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                {[null, 15, 30, 45, 60, 90, 120, 180, 240].map(v => {
+                  const on = dur === v
+                  return (
+                    <Pressable key={v ?? 'auto'} accessibilityRole="radio" accessibilityState={{ selected: on }} onPress={() => setDur(v)} style={{ height: 44, paddingHorizontal: 12, justifyContent: 'center', backgroundColor: on ? t.accent : t.panel }}>
+                      <Text style={{ fontFamily: font.mono600, fontSize: 12, color: on ? t.onAccent : t.fg, letterSpacing: 0.6 }}>{v == null ? `AUTO · ${stayLabel(autoStayMin)}` : stayLabel(v)}</Text>
+                    </Pressable>
+                  )
+                })}
               </View>
             </View>
 
