@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { CARD_FIELD_MASK, CARD_TTL_DAYS, isCardFresh, openStatus, pickSibling, visitFit, hasCoords, wantsSiblingHours, windowFit, withSiblingHours, photoUrl, toPlaceCard, type CardPeriod, type PlaceCard } from '../card'
+import { CARD_FIELD_MASK, CARD_TTL_DAYS, dayBands, isCardFresh, openStatus, pickSibling, visitFit, hasCoords, wantsSiblingHours, windowFit, withSiblingHours, photoUrl, toPlaceCard, type CardPeriod, type PlaceCard } from '../card'
 
 const NOW_ISO = '2026-12-08T10:00:00.000Z'
 
@@ -221,5 +221,24 @@ describe('horario prestado de una ficha hermana', () => {
     expect(withHours.hoursFrom).toEqual({ placeId: 'hondo', name: 'Senso-ji' })
     expect(wantsSiblingHours(withHours)).toBe(false)
     expect(withSiblingHours(base, null)).toMatchObject({ periods: [], hoursFrom: null, hoursLooked: true })
+  })
+})
+
+describe('dayBands', () => {
+  const p = (day: number, oh: number, ch: number, closeDay = day): CardPeriod => ({ open: { day, hour: oh, minute: 0 }, close: { day: closeDay, hour: ch, minute: 0 } })
+  it('sin horario, 24 h y día cerrado', () => {
+    expect(dayBands({ periods: [] }, 1)).toBeNull()
+    expect(dayBands({ periods: [{ open: { day: 0, hour: 0, minute: 0 }, close: null }] }, 1)).toBe('always')
+    expect(dayBands({ periods: [p(2, 9, 17)] }, 1)).toEqual([])
+  })
+  it('franjas del día, ordenadas', () => {
+    expect(dayBands({ periods: [p(1, 17, 22), p(1, 11, 15)] }, 1)).toEqual([{ openMin: 660, closeMin: 900 }, { openMin: 1020, closeMin: 1320 }])
+  })
+  it('lo que cruza medianoche se reparte entre los dos días', () => {
+    const bar = { periods: [p(5, 18, 2, 6)] }
+    expect(dayBands(bar, 5)).toEqual([{ openMin: 1080, closeMin: 1440 }])
+    expect(dayBands(bar, 6)).toEqual([{ openMin: 0, closeMin: 120 }])
+    // Sábado noche a domingo: envuelve la semana.
+    expect(dayBands({ periods: [p(6, 22, 3, 0)] }, 0)).toEqual([{ openMin: 0, closeMin: 180 }])
   })
 })

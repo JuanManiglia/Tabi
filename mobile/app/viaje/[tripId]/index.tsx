@@ -18,7 +18,7 @@ import type { LiveStop } from '@/lib/live/notices'
 import { subscribeTrip } from '../../../data/remote'
 import { useSession } from '../../../data/auth'
 import { prefetchCards, useCards } from '../../../data/cards'
-import { visitFit, windowFit } from '@/lib/places/card'
+import { dayBands, visitFit, windowFit } from '@/lib/places/card'
 import type { VisitFit } from '@/lib/places/card'
 import { prefetchGuides, useSettings, useVisitHours } from '../../../data/guides'
 import type { Stop } from '../../../data/places'
@@ -106,13 +106,16 @@ export default function Hoy() {
     const card = s.googlePlaceId ? cards[s.googlePlaceId] : undefined
     return { fit: card && weekday != null ? visitFit(card, weekday, arriveMin, stayMin) : null, what: null }
   }
-  const officialText = (s: Stop): string | null => {
+  // El mismo horario, en franjas, para dibujarlo en el editor de la parada.
+  const officialHours = (s: Stop) => {
+    if (s.category === 'hotel' || s.category === 'transport') return null
     const gh = s.googlePlaceId ? guideHours[s.googlePlaceId] : undefined
-    if (gh) return `Según la guía, ${gh.what}: de ${gh.opens} a ${gh.closes}.`
+    if (gh) return { bands: [{ openMin: minOf(gh.opens), closeMin: minOf(gh.closes) }], always: false, source: `GUÍA · ${gh.what.toUpperCase()}` }
     const card = s.googlePlaceId ? cards[s.googlePlaceId] : undefined
-    const line = card && weekday != null ? card.weekdayText[(weekday + 6) % 7] : undefined
-    if (!line) return null
-    return card?.hoursFrom ? `Según Google (ficha ${card.hoursFrom.name}): ${line}.` : `Según Google: ${line}.`
+    const bands = card && weekday != null ? dayBands(card, weekday) : null
+    if (!card || bands == null) return null
+    const source = card.hoursFrom ? `GOOGLE · FICHA ${card.hoursFrom.name.toUpperCase()}` : 'GOOGLE'
+    return bands === 'always' ? { bands: [], always: true, source } : { bands, always: false, source }
   }
 
   // Clima del día en el punto medio de sus paradas; se guarda para verlo sin cobertura.
@@ -699,7 +702,7 @@ export default function Hoy() {
           days={days}
           estimate={plan.rows[editStop.id]?.estimated ? plan.rows[editStop.id]?.time ?? null : null}
           autoStayMin={autoStayMin(editStop.title, editStop.category)}
-          official={officialText(editStop)}
+          official={officialHours(editStop)}
           onClose={() => setEditId(null)}
           onPatch={patch => patchStop(editStop.id, patch)}
           onMoveDay={dayId => moveToDay(editStop.id, dayId)}

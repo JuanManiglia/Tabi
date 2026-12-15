@@ -4,6 +4,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { font, useTheme } from '../theme'
 import { Tap } from './index'
 import { TimeGrid, stayLabel } from './TimeGrid'
+import { HoursBar } from './HoursBar'
+import type { DayBand } from '@/lib/places/card'
 import { formatDayDate, pad2 } from '../data/places'
 import type { Day, Stop } from '../data/places'
 
@@ -16,8 +18,8 @@ export function StopEditor({ stop, days, estimate, autoStayMin, official, onClos
   // Hora calculada de la parada ('HH:MM') y duración según el tipo de lugar.
   estimate: string | null
   autoStayMin: number
-  // Horario que se usa si no se pone uno a mano (el de la guía o el de Google), ya en texto.
-  official: string | null
+  // Horario que se usa si no se pone uno a mano (el de la guía o el de Google) para ese día.
+  official: { bands: DayBand[]; always: boolean; source: string } | null
   days: Day[]
   onClose: () => void
   onPatch: (patch: StopPatch) => void
@@ -45,6 +47,9 @@ export function StopEditor({ stop, days, estimate, autoStayMin, official, onClos
   const hoursChanged = ownHours !== hadHours || (ownHours && (openMin !== stop.openMin || closeMin !== stop.closeMin))
 
   const time = `${pad2(h)}:${pad2(m)}`
+  // Rato previsto en el lugar, para dibujarlo sobre el horario; sigue lo que se va tocando.
+  const startMin = timed ? h * 60 + m : estimate ? Number(estimate.slice(0, 2)) * 60 + Number(estimate.slice(3, 5)) : null
+  const visit = startMin == null ? null : { startMin, endMin: startMin + (dur ?? autoStayMin) }
   const timeChanged = timed !== hasTime || (timed && time !== stop.time)
   const notesChanged = notes.trim() !== (stop.notes ?? '').trim()
   const durChanged = dur !== stop.durationMin
@@ -133,6 +138,7 @@ export function StopEditor({ stop, days, estimate, autoStayMin, official, onClos
                       </Pressable>
                     ))}
                   </View>
+                  {hoursValid ? <HoursBar bands={[{ openMin, closeMin }]} visit={visit} source={null} headline={false} /> : null}
                   <TimeGrid
                     h={Math.floor((edge === 'open' ? openMin : closeMin) / 60)}
                     m={(edge === 'open' ? openMin : closeMin) % 60}
@@ -142,10 +148,13 @@ export function StopEditor({ stop, days, estimate, autoStayMin, official, onClos
                     {hoursValid ? 'Para lo que de verdad quieres ver: el pabellón principal, la última entrada, el último pedido. Manda sobre el horario oficial.' : 'La hora de cierre tiene que ser posterior a la de apertura.'}
                   </Text>
                 </>
+              ) : official ? (
+                <>
+                  <HoursBar bands={official.bands} always={official.always} visit={visit} source={official.source} />
+                  <Text style={{ fontFamily: font.sans, fontSize: 13, lineHeight: 19, color: t.dim }}>Si no coincide con lo que quieres ver, ponlo a mano.</Text>
+                </>
               ) : (
-                <Text style={{ fontFamily: font.sans, fontSize: 13, lineHeight: 19, color: t.body }}>
-                  {official ?? 'No hay horario publicado para este lugar.'} Si no coincide con lo que quieres ver, ponlo a mano.
-                </Text>
+                <Text style={{ fontFamily: font.sans, fontSize: 13, lineHeight: 19, color: t.body }}>No hay horario publicado para este lugar. Si lo conoces, ponlo a mano.</Text>
               )}
             </View>
 

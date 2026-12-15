@@ -186,6 +186,30 @@ export function visitFit(card: Pick<PlaceCard, 'periods'>, weekday: number, arri
   return { kind: 'closedDay' }
 }
 
+// Franjas en que abre el día de la semana `weekday`, en minutos desde medianoche y
+// recortadas a ese día (lo que viene de la noche anterior cuenta desde las 00:00).
+// 'always' = abierto 24 h; null = no publica horario; [] = ese día no abre.
+export type DayBand = { openMin: number; closeMin: number }
+
+export function dayBands(card: Pick<PlaceCard, 'periods'>, weekday: number): DayBand[] | 'always' | null {
+  if (card.periods.length === 0) return null
+  const periods = card.periods.filter(p => p.close)
+  if (periods.length === 0) return 'always'
+  const dayStart = weekday * 1440
+  const bands: DayBand[] = []
+  for (const p of periods) {
+    const o = minOfWeek(p.open)
+    let c = minOfWeek(p.close!)
+    if (c <= o) c += WEEK_MIN
+    for (const shift of [0, -WEEK_MIN, WEEK_MIN]) {
+      const from = Math.max(o + shift, dayStart)
+      const to = Math.min(c + shift, dayStart + 1440)
+      if (to > from) bands.push({ openMin: from - dayStart, closeMin: to - dayStart })
+    }
+  }
+  return bands.sort((a, b) => a.openMin - b.openMin)
+}
+
 // Lo mismo para una franja diaria sencilla (la de la guía o la puesta a mano),
 // en minutos desde medianoche.
 export function windowFit(openMin: number, closeMin: number, arriveMin: number, stayMin: number): VisitFit | null {
