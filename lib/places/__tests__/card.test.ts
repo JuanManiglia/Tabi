@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { CARD_FIELD_MASK, CARD_TTL_DAYS, dayBands, fitsBands, isCardFresh, openStatus, pickSibling, visitFit, hasCoords, wantsSiblingHours, windowFit, withSiblingHours, photoUrl, toPlaceCard, type CardPeriod, type PlaceCard } from '../card'
+import { CARD_FIELD_MASK, CARD_TTL_DAYS, dayBands, fitsAtTime, fitsBands, isCardFresh, openStatus, pickSibling, visitFit, hasCoords, wantsSiblingHours, windowFit, withSiblingHours, photoUrl, toPlaceCard, type CardPeriod, type PlaceCard } from '../card'
 
 const NOW_ISO = '2026-12-08T10:00:00.000Z'
 
@@ -254,5 +254,18 @@ describe('fitsBands', () => {
     expect(fitsBands(bands, 500, 60)).toBe(false)
     expect(fitsBands(bands, 990, 60)).toBe(false)
     expect(fitsBands(bands, 960, 60)).toBe(true)
+  })
+})
+
+describe('fitsAtTime', () => {
+  const bands = [{ openMin: 600, closeMin: 1020 }] // 10:00–17:00
+  it('rechaza una hora real fuera del horario', () => {
+    expect(fitsAtTime(bands, '13:00', 60)).toBe(true)
+    expect(fitsAtTime(bands, '18:30', 60)).toBe(false)
+    expect(fitsAtTime(bands, '9:30', 30)).toBe(false)
+    expect(fitsAtTime([], '13:00', 60)).toBe(false)
+  })
+  it('una hora que no se entiende no bloquea', () => {
+    expect(fitsAtTime(bands, '--:--', 60)).toBe(true)
   })
 })

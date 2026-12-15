@@ -8,7 +8,7 @@ import { centroid, isRainyAt, rainLabel, rainWindows } from '@/lib/weather/hourl
 import type { DayWeather, RainWindow } from '@/lib/weather/hourly'
 import { proposeReplan } from '@/lib/weather/replan'
 import type { Replan } from '@/lib/weather/replan'
-import { dayBands, fitsBands } from '@/lib/places/card'
+import { dayBands, fitsAtTime } from '@/lib/places/card'
 import type { DayBand, PlaceCard } from '@/lib/places/card'
 import type { VisitHours } from '@/lib/places/guide'
 import { prefetchCards, useCards } from './cards'
@@ -145,7 +145,7 @@ export function useRainPlan(opts: {
   const guideHours = useVisitHours(dayIds)
   const weekday = weekdayOf(day?.date ?? null)
   const fits = (pl: Stop, wd: number | null, time: string) =>
-    !/^d{1,2}:d{2}$/.test(time) || fitsBands(bandsOf(pl, wd, cards, guideHours), minOf(time), stay[pl.id] ?? DEFAULT_STAY_MIN)
+    fitsAtTime(bandsOf(pl, wd, cards, guideHours), time, stay[pl.id] ?? DEFAULT_STAY_MIN)
   // El hotel cuenta en el recorrido como salida y vuelta: un orden que aleja la
   // primera o la última parada del hotel también alarga el día.
   const stayAt = dayBase(bookings.filter(b => b.kind === 'stay'), day?.date ?? null)

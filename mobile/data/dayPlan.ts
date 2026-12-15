@@ -94,7 +94,8 @@ export function useDayPlan(day: Day | undefined, stops: Stop[], bookings: Bookin
   const startRow = plan.rows[BASE_START]
   const endRow = plan.rows[BASE_END]
   const base = {
-    start: stayAt.start && startRow ? { ...stayAt.start, time: startRow.time, travelMin: startRow.travelMin, travelReal: startRow.travelReal, mode: startRow.mode } : null,
+    // Con el día en marcha la salida ya pasó y no se recalcula: fue a la hora de salida.
+    start: stayAt.start && startRow ? { ...stayAt.start, time: startRow.time ?? `${String(Math.floor(startMin / 60)).padStart(2, '0')}:${String(startMin % 60).padStart(2, '0')}`, travelMin: startRow.travelMin, travelReal: startRow.travelReal, mode: startRow.mode } : null,
     // La vuelta no tiene traslado siguiente: su hora es la de llegada al hotel.
     end: stayAt.end && endRow ? { ...stayAt.end, time: endRow.time, travelMin: null, travelReal: false, mode: null } : null,
   }

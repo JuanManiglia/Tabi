@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import { Directory, File, Paths } from 'expo-file-system'
 import { supabase } from './supabase'
@@ -157,12 +157,22 @@ function withStayGeo(docs: TripDocs): TripDocs {
   return changed ? { ...docs, bookings } : docs
 }
 
+const compactName = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '')
+
+// Para el resto del grupo y la web; si no hay permiso de edición, se queda en el móvil.
+async function shareStayGeo(id: string, geo: { lat: number; lng: number }): Promise<void> {
+  try { await supabase?.from('accommodations').update(geo).eq('id', id).is('lat', null) } catch { /* sin permiso o sin red */ }
+}
+
 async function locateOne(b: Booking): Promise<void> {
   try {
     const raw = await AsyncStorage.getItem(GEO_KEY(b.id))
     const saved = raw ? JSON.parse(raw) as { lat?: unknown; lng?: unknown } : null
     if (saved && typeof saved.lat === 'number' && typeof saved.lng === 'number') {
-      stayGeo.set(b.id, { lat: saved.lat, lng: saved.lng })
+      const geo = { lat: saved.lat, lng: saved.lng }
+      stayGeo.set(b.id, geo)
+      // Por si la primera vez no se pudo guardar en el servidor (sin red).
+      void shareStayGeo(b.id, geo)
       return
     }
   } catch { /* sin copia: se busca */ }
@@ -172,7 +182,15 @@ async function locateOne(b: Booking): Promise<void> {
     const res = await searchPlaces(q.slice(0, STAY_QUERY_MAX).trim())
     if (!res.ok) return undefined
     // Mejor un resultado que sea alojamiento; si no hay, el primero con coordenadas.
-    const located = res.hits.filter((h): h is typeof h & { lat: number; lng: number } => h.lat != null && h.lng != null)
+    // Solo vale un resultado que se llame igual: esto se guarda para todo el grupo
+    // y un hotel equivocado mandaría la ruta del día a otro sitio. Sin coincidencia
+    // clara, el alojamiento se queda sin situar.
+    const want = compactName(b.title)
+    const located = res.hits.filter((h): h is typeof h & { lat: number; lng: number } => {
+      if (h.lat == null || h.lng == null) return false
+      const got = compactName(h.name)
+      return want.length >= 4 && got.length >= 4 && (got.includes(want) || want.includes(got))
+    })
     return located.find(h => h.types.includes('lodging') || h.types.includes('hotel')) ?? located[0]
   }
   const full = [b.title, b.subtitle].filter(Boolean).join(' ')
@@ -181,8 +199,7 @@ async function locateOne(b: Booking): Promise<void> {
   const geo = { lat: hit.lat, lng: hit.lng }
   stayGeo.set(b.id, geo)
   try { await AsyncStorage.setItem(GEO_KEY(b.id), JSON.stringify(geo)) } catch { /* solo memoria */ }
-  // Para el resto del grupo y la web; si no hay permiso de edición, se queda en el móvil.
-  try { await supabase?.from('accommodations').update(geo).eq('id', b.id).is('lat', null) } catch { /* sin permiso o sin red */ }
+  await shareStayGeo(b.id, geo)
 }
 
 // Completa las coordenadas que falten. Devuelve los documentos con ellas puestas.
@@ -287,6 +304,9 @@ export function useTripDocs(tripId: string, enabled: boolean) {
   const [fromCache, setFromCache] = useState(false)
   const [loading, setLoading] = useState(enabled)
 
+  const shownTrip = useRef(tripId)
+  useEffect(() => { shownTrip.current = tripId }, [tripId])
+
   const reload = useCallback(async () => {
     if (!enabled) return
     setLoading(true)
@@ -310,7 +330,8 @@ export function useTripDocs(tripId: string, enabled: boolean) {
     if (fresh) {
       void saveAll(tripId, allFiles(fresh))
       void locateStays(tripId, fresh).then(async located => {
-        if (located === fresh) return
+        // La búsqueda puede acabar cuando la pantalla ya enseña otro viaje.
+        if (located === fresh || shownTrip.current !== tripId) return
         setDocs(located)
         try { await AsyncStorage.setItem(KEY(tripId), JSON.stringify(located)) } catch { /* solo memoria */ }
       })

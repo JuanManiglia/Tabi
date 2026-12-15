@@ -217,6 +217,14 @@ export function fitsBands(bands: DayBand[] | null, startMin: number, stayMin: nu
   return bands.some(b => startMin >= b.openMin && startMin + stayMin <= b.closeMin)
 }
 
+// Lo mismo con la hora escrita ('HH:MM'). Una hora que no se entiende ('--:--')
+// no bloquea nada.
+export function fitsAtTime(bands: DayBand[] | null, time: string, stayMin: number): boolean {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(time)
+  if (!m) return true
+  return fitsBands(bands, Number(m[1]) * 60 + Number(m[2]), stayMin)
+}
+
 // Lo mismo para una franja diaria sencilla (la de la guía o la puesta a mano),
 // en minutos desde medianoche.
 export function windowFit(openMin: number, closeMin: number, arriveMin: number, stayMin: number): VisitFit | null {
