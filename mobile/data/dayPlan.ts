@@ -24,7 +24,7 @@ export type DayPlan = {
 }
 
 export function useDayPlan(day: Day | undefined, stops: Stop[], bookings: Booking[], enabled: boolean): DayPlan {
-  const startMin = day?.startMin ?? DEFAULT_START_MIN
+  const startMin = day?.startMin ?? day?.tripStartMin ?? DEFAULT_START_MIN
   const now = new Date()
   const nowMin = now.getHours() * 60 + now.getMinutes()
   // En vivo: hoy, ya pasada la salida y con alguna parada hecha, se cuenta desde ahora.

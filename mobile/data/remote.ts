@@ -48,12 +48,17 @@ async function pull(tripId: string): Promise<Snapshot | null> {
   if (!supabase) return null
   try {
     // Siempre '*': una columna que falte en producción no debe romper la descarga.
-    const [days, places] = await Promise.all([
+    const [days, places, trip] = await Promise.all([
       supabase.from('trip_days').select('*').eq('trip_id', tripId).order('day_number'),
       supabase.from('places').select('*').eq('trip_id', tripId).order('sort_order'),
+      supabase.from('trips').select('day_start_min').eq('id', tripId).maybeSingle(),
     ])
     if (days.error || places.error) return null
-    return { trip_days: (days.data ?? []) as Row[], places: (places.data ?? []) as Row[] }
+    // La hora de salida del viaje viaja en cada día (no es columna de trip_days):
+    // así queda guardada sin red junto al resto. Si falla, se usa la de por defecto.
+    const tripStart = (trip.data as { day_start_min?: unknown } | null)?.day_start_min
+    const dayRows = ((days.data ?? []) as Row[]).map(d => (typeof tripStart === 'number' ? { ...d, trip_start_min: tripStart } : d))
+    return { trip_days: dayRows, places: (places.data ?? []) as Row[] }
   } catch {
     return null
   }

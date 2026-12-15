@@ -37,6 +37,8 @@ export type Day = {
   date: string | null
   // Hora de salida propia de este día (minutos desde medianoche); null = la del viaje.
   startMin: number | null
+  // Hora de salida del viaje, la que vale si el día no tiene la suya.
+  tripStartMin: number | null
   title: string | null
   city: string | null
   cityJa: string | null
@@ -90,6 +92,7 @@ export function selectDays(view: Snapshot): Day[] {
     total: num(r.total_days) ?? rows.length,
     date: str(r.date)?.slice(0, 10) ?? null,
     startMin: num(r.day_start_min),
+    tripStartMin: num(r.trip_start_min),
     title: str(r.title),
     city: str(r.city),
     cityJa: str(r.city_ja),

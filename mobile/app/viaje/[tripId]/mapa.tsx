@@ -8,6 +8,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { font, useTheme } from '../../../theme'
 import { DayStrip, TabBar, Tap } from '../../../ui'
 import { DARK_MAP } from '../../../ui/mapStyle'
+import { GuideChip } from '../../../ui/GuideChip'
 import { DEMO_TRIP_ID } from '../../../data/demo'
 import { refresh, useTrip } from '../../../data/tripStore'
 import { subscribeTrip } from '../../../data/remote'
@@ -205,7 +206,11 @@ export default function Mapa() {
           <View style={{ position: 'absolute', left: 20, right: 74, top: topH + 12, backgroundColor: t.warnBg, paddingHorizontal: 12, paddingVertical: 9 }}>
             <Text style={{ fontFamily: font.mono, fontSize: 11, color: t.warnText, letterSpacing: 0.44 }}>{notice}</Text>
           </View>
-        ) : null}
+        ) : (
+          <View pointerEvents="none" style={{ position: 'absolute', left: 20, right: 74, top: topH + 12, flexDirection: 'row' }}>
+            <GuideChip tripId={tripId} enabled={!isDemo} />
+          </View>
+        )}
 
         {/* Tarjetas de las paradas: deslizar mueve el mapa */}
         {geo.length > 0 ? (

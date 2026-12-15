@@ -173,6 +173,32 @@ Las fechas dependen de la dedicación semanal del fundador, que no está fijada.
 - "Todo sobre el mapa" al estilo Wanderlog deja de ser la regla en la pantalla Hoy.
 - Playfair se queda en la web 1.x; la app 2.0 usa IBM Plex (ver V4).
 
+## Competencia: Nippon2Go (visto el 15 dic 2026)
+
+App gratuita para planificar Japón, de un solo desarrollador español. iPhone y
+Android, 7 idiomas, versión nueva cada pocos días (iba por la 3.6). Pocas descargas
+todavía (6 reseñas en Google Play, 2 en App Store). Catálogo cerrado de unos 125
+lugares en 10 ciudades; el viaje vive en el móvil y la copia en la nube es manual.
+Gana dinero con afiliación (Booking, Klook, Airalo, Skyscanner, IATI, Preply). Su
+punto fuerte es el antes del viaje; el de Tabi, el durante. Datos de su web y de las
+fichas de tienda, sin haber probado la app.
+
+**Regla:** no se cambia el orden del plan por esto. Cada idea se decide cuando llegue
+la fase o la decisión con la que encaja.
+
+| Idea de Nippon2Go | Cuándo se decide |
+|---|---|
+| Arreglo en un toque en los avisos ("cerrado ese día" → "Pasarlo al martes") | Fase 1, al repasar los avisos del día en la pantalla Hoy |
+| Aviso cada mañana con el plan del día, y la víspera de cambiar de ciudad | Fase 1, con los avisos del grupo (V15) |
+| Widget "tu plan de hoy" en la pantalla de inicio | Fase 1, después de la prueba de campo |
+| "Ya está en el Día 3" al añadir un lugar repetido | Fase 1, al tocar el alta de paradas |
+| Añadir el viaje al calendario del móvil, en hora de Japón | Fase 2 |
+| Bienvenida que monta el viaje con fechas y ciudades; rutas listas | Fase 2, junto a crear viaje deslizando (V16) |
+| Checklist antes del viaje (Visit Japan Web, eSIM, seguro) | Fase 2, "Antes del viaje" (V10) |
+| "¿Cuándo ir?" por meses (sakura, koyo, temporada alta) | Fase 2, "Antes del viaje" (V10) |
+| Enlaces de afiliado donde tocan: entrada en la parada, Shinkansen bajo el tramo, hotel con fechas puestas | Fase 3, cobro (V9) |
+| Gastos del viaje con cambio de moneda y "saldar cuentas" | Fase 3; la web 1.x ya tiene reparto por persona |
+
 ## Cabos sueltos
 
 - Qué fallaba exactamente al abrir Google Maps desde el móvil (punto 1 de la lista).

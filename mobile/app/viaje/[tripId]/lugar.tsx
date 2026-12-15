@@ -18,6 +18,7 @@ import { allFiles, useFileStates, useTripDocs } from '../../../data/docs'
 import type { DocFile } from '../../../data/docs'
 import { setUi } from '../../../data/uiState'
 import { DARK_MAP } from '../../../ui/mapStyle'
+import { GuideChip } from '../../../ui/GuideChip'
 import { useDayPlan } from '../../../data/dayPlan'
 import { useFileOpener } from '../../../ui/useFileOpener'
 import { openStatus } from '@/lib/places/card'
@@ -581,6 +582,7 @@ export default function Lugar() {
         >
           <Text style={{ fontFamily: font.mono600, fontSize: 20, lineHeight: 22, color: t.fg }}>←</Text>
         </Tap>
+        <GuideChip tripId={tripId} enabled={!isDemo} />
       </View>
 
       <View style={{ paddingTop: 12, paddingHorizontal: 20, paddingBottom: 16 + insets.bottom, borderTopWidth: 1, borderTopColor: t.line, gap: 8 }}>
