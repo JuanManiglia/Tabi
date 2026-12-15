@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native'
+import { Modal, Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native'
 import MapView, { Marker, Polyline } from 'react-native-maps'
 import * as Location from 'expo-location'
 import { Image } from 'expo-image'
@@ -9,6 +9,8 @@ import { font, useTheme } from '../../../theme'
 import { DayStrip, TabBar, Tap } from '../../../ui'
 import { DARK_MAP } from '../../../ui/mapStyle'
 import { GuideChip } from '../../../ui/GuideChip'
+import { RainPanel, RainUndoBar } from '../../../ui/RainPanel'
+import { setRainPreview, useRainPlan } from '../../../data/rainPlan'
 import { DEMO_TRIP_ID } from '../../../data/demo'
 import { refresh, useTrip } from '../../../data/tripStore'
 import { subscribeTrip } from '../../../data/remote'
@@ -49,13 +51,33 @@ export default function Mapa() {
   const day = days[dayIdx]
   const { docs } = useTripDocs(tripId, !isDemo)
   // Misma hora que en Hoy: la fija o la calculada.
-  const stops = useDayPlan(day, stopsOfDay(view, day?.id ?? null), docs?.bookings ?? [], !isDemo).places
+  const rawStops = stopsOfDay(view, day?.id ?? null)
+  const stops = useDayPlan(day, rawStops, docs?.bookings ?? [], !isDemo).places
+  // Lluvia del día: las paradas que se mojan se marcan y las salidas se abren desde aquí.
+  const rainPlan = useRainPlan({ tripId, isDemo, day, days, view, places: stops, rawPlaces: rawStops, docs })
+  const [rainOpen, setRainOpen] = useState(false)
+  // Vista previa de una propuesta: se alterna entre el día como está y como quedaría.
+  const previewing = rainPlan.preview != null && rainPlan.proposal != null
+  const [showProposal, setShowProposal] = useState(true)
+  const proposed = previewing && showProposal
+  const shown = proposed && rainPlan.proposal ? rainPlan.proposal : stops
+  const wetIds = new Set(proposed ? rainPlan.proposalWet : rainPlan.rainyStops.map(s => s.id))
+  const rainCount = rainPlan.rainyStops.length
+  const endPreview = () => {
+    setRainPreview(tripId, null)
+    setShowProposal(true)
+  }
+  const applyPreview = () => {
+    if (rainPlan.preview === 'swap') rainPlan.applySwap()
+    else rainPlan.applyReplan()
+    setShowProposal(true)
+  }
   // Solo las paradas con coordenadas se pueden pintar; se conserva su número en el día.
-  const geo = stops
+  const geo = shown
     .map((s, i) => ({ s, n: i + 1 }))
     .filter((x): x is { s: typeof x.s & { lat: number; lng: number }; n: number } => x.s.lat != null && x.s.lng != null)
-  const missing = stops.length - geo.length
-  const next = stops.find(s => !s.visited)
+  const missing = shown.length - geo.length
+  const next = shown.find(s => !s.visited)
   const selected = geo.find(x => x.s.id === selectedId) ?? geo.find(x => x.s === next) ?? geo[0] ?? null
   const cardW = Math.min(win.width - 72, 340)
 
@@ -162,7 +184,9 @@ export default function Mapa() {
             // Pendientes en oscuro con borde; solo la siguiente y las hechas llevan color.
             const bg = s.visited ? t.ok : isNext ? t.accent : '#0F1012'
             const fg = s.visited || isNext ? '#0F1012' : '#F2F0EA'
-            const edge = s.visited || isNext ? '#0F1012' : '#F2F0EA'
+            // Bajo la lluvia: borde ámbar, sin perder el color de siguiente o pendiente.
+            const isWet = wetIds.has(s.id)
+            const edge = isWet ? t.warn : s.visited || isNext ? '#0F1012' : '#F2F0EA'
             const size = isSel ? 38 : 30
             return (
               // Sin tracksViewChanges={false}: con él, algunos marcadores se
@@ -173,9 +197,9 @@ export default function Mapa() {
                 anchor={{ x: 0.5, y: 0.5 }}
                 zIndex={isSel ? 3 : isNext ? 2 : 1}
                 onPress={() => focus(s.id, true)}
-                accessibilityLabel={`Parada ${n}: ${s.title}`}
+                accessibilityLabel={`Parada ${n}: ${s.title}${isWet ? '. Coincide con la lluvia' : ''}`}
               >
-                <View style={{ width: size, height: size, backgroundColor: bg, borderWidth: isSel ? 3 : 2, borderColor: edge, alignItems: 'center', justifyContent: 'center' }}>
+                <View style={{ width: size, height: size, backgroundColor: bg, borderWidth: isSel || isWet ? 3 : 2, borderColor: edge, alignItems: 'center', justifyContent: 'center' }}>
                   <Text allowFontScaling={false} style={{ fontSize: isSel ? 15 : 12, fontWeight: '700', color: fg, includeFontPadding: false }}>{n}</Text>
                 </View>
               </Marker>
@@ -207,7 +231,35 @@ export default function Mapa() {
             <Text style={{ fontFamily: font.mono, fontSize: 11, color: t.warnText, letterSpacing: 0.44 }}>{notice}</Text>
           </View>
         ) : (
-          <View pointerEvents="none" style={{ position: 'absolute', left: 20, right: 74, top: topH + 12, flexDirection: 'row' }}>
+          <View pointerEvents="box-none" style={{ position: 'absolute', left: 20, right: 74, top: topH + 12, gap: 8, alignItems: 'flex-start' }}>
+            {rainPlan.undo ? <View style={{ alignSelf: 'stretch' }}><RainUndoBar plan={rainPlan} /></View> : null}
+            {previewing ? (
+              <View style={{ alignSelf: 'stretch', backgroundColor: t.bg, borderWidth: 1.5, borderColor: t.warn, padding: 8, gap: 8 }}>
+                <Text numberOfLines={1} style={{ fontFamily: font.mono600, fontSize: 10, color: t.dim, letterSpacing: 0.9 }}>
+                  {rainPlan.preview === 'swap' && rainPlan.swapDay ? `PROPUESTA · CAMBIAR POR EL DÍA ${pad2(rainPlan.swapDay.number)}` : 'PROPUESTA · CAMBIAR EL ORDEN'}
+                </Text>
+                <View accessibilityRole="radiogroup" style={{ flexDirection: 'row', gap: 6 }}>
+                  {([[false, 'COMO ESTÁ'], [true, 'CON EL CAMBIO']] as const).map(([value, text]) => (
+                    <Pressable key={text} accessibilityRole="radio" accessibilityState={{ selected: showProposal === value }} onPress={() => setShowProposal(value)} style={{ flex: 1, height: 40, alignItems: 'center', justifyContent: 'center', backgroundColor: showProposal === value ? t.fg : t.panel }}>
+                      <Text numberOfLines={1} style={{ fontFamily: font.mono600, fontSize: 11, color: showProposal === value ? t.bg : t.fg, letterSpacing: 0.7 }}>{text}</Text>
+                    </Pressable>
+                  ))}
+                </View>
+                <View style={{ flexDirection: 'row', gap: 6 }}>
+                  <Tap accessibilityRole="button" onPress={applyPreview} style={{ flex: 1.3, height: 44, alignItems: 'center', justifyContent: 'center', backgroundColor: t.accent }}>
+                    <Text style={{ fontFamily: font.cond700, fontSize: 15, color: t.onAccent, textTransform: 'uppercase', letterSpacing: 0.75 }}>Aplicar</Text>
+                  </Tap>
+                  <Tap accessibilityRole="button" onPress={endPreview} style={{ flex: 1, height: 44, alignItems: 'center', justifyContent: 'center', borderWidth: 1.5, borderColor: t.fg }}>
+                    <Text style={{ fontFamily: font.cond700, fontSize: 15, color: t.fg, textTransform: 'uppercase', letterSpacing: 0.75 }}>Salir</Text>
+                  </Tap>
+                </View>
+              </View>
+            ) : rainCount > 0 ? (
+              <Pressable accessibilityRole="button" accessibilityLabel={`${rainPlan.label ?? 'Lluvia'}. ${rainCount} paradas se mojan. Ver cómo evitarla`} onPress={() => setRainOpen(true)} style={{ height: 40, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: t.bg, borderWidth: 1.5, borderColor: t.warn }}>
+                <Text style={{ fontFamily: font.mono600, fontSize: 12, color: t.fg, letterSpacing: 0.6 }}>{rainPlan.label ?? 'LLUVIA'}</Text>
+                <Text style={{ fontFamily: font.mono600, fontSize: 11, color: t.warn, letterSpacing: 0.7 }}>{rainCount === 1 ? '1 PARADA' : `${rainCount} PARADAS`} →</Text>
+              </Pressable>
+            ) : null}
             <GuideChip tripId={tripId} enabled={!isDemo} />
           </View>
         )}
@@ -261,6 +313,19 @@ export default function Mapa() {
         viaje: () => router.replace({ pathname: '/viaje/[tripId]/plan', params: { tripId } }),
         entradas: () => router.replace({ pathname: '/viaje/[tripId]/entradas', params: { tripId } }),
       }} />
+
+      {rainOpen && day ? (
+        <Modal visible transparent animationType="slide" onRequestClose={() => setRainOpen(false)} statusBarTranslucent>
+          <View style={{ flex: 1, justifyContent: 'flex-end' }}>
+            <Pressable accessibilityLabel="Cerrar" onPress={() => setRainOpen(false)} style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.6)' }} />
+            <View style={{ maxHeight: '85%', backgroundColor: t.panel }}>
+              <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + 8 }}>
+                <RainPanel plan={rainPlan} day={day} stops={stops} startOpen onApplied={() => setRainOpen(false)} onPreview={option => { setShowProposal(true); setRainPreview(tripId, option); setRainOpen(false) }} />
+              </ScrollView>
+            </View>
+          </View>
+        </Modal>
+      ) : null}
     </View>
   )
 }

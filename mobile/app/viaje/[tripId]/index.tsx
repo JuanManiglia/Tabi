@@ -20,9 +20,8 @@ import { useSession } from '../../../data/auth'
 import { prefetchCards, useCards } from '../../../data/cards'
 import { dayBands, visitFit, windowFit } from '@/lib/places/card'
 import type { VisitFit } from '@/lib/places/card'
-import { prefetchGuides, useSettings, useVisitHours } from '../../../data/guides'
+import { prefetchGuides, useVisitHours } from '../../../data/guides'
 import type { Stop } from '../../../data/places'
-import { proposeReplan } from '@/lib/weather/replan'
 import { fixedStopIds } from '@/lib/itinerary/fixed'
 import { retimeSwap } from '@/lib/itinerary/retime'
 import { autoStayMin } from '@/lib/itinerary/dayPlan'
@@ -30,8 +29,9 @@ import { useDayPlan } from '../../../data/dayPlan'
 import { TimeGrid, stayLabel } from '../../../ui/TimeGrid'
 import { allFiles, useTripDocs } from '../../../data/docs'
 import { getUi, setUi } from '../../../data/uiState'
-import { prefetchWeather, useDayWeather, weatherKey } from '../../../data/weather'
-import { centroid, isRainyAt, rainLabel, weatherText } from '@/lib/weather/hourly'
+import { setFakeRain, setRainPreview, useRainPlan } from '../../../data/rainPlan'
+import { RainPanel, RainUndoBar } from '../../../ui/RainPanel'
+import { centroid, weatherText } from '@/lib/weather/hourly'
 import { formatDayDate, localDateString, legUrl, mapsUrl, pad2, pickDayIndex, selectAllStops, selectDays, stopsOfDay } from '../../../data/places'
 
 export default function Hoy() {
@@ -118,22 +118,17 @@ export default function Hoy() {
     return bands === 'always' ? { bands: [], always: true, source } : { bands, always: false, source }
   }
 
-  // Clima del día en el punto medio de sus paradas; se guarda para verlo sin cobertura.
-  const point = isDemo ? null : centroid(places)
-  const wKey = weatherKey(day?.date ?? null, point)
-  const weather = useDayWeather(wKey)
-  useEffect(() => {
-    if (wKey) void prefetchWeather([{ date: day?.date ?? null, point }])
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [wKey])
-  const rain = weather ? rainLabel(weather) : null
+  // Clima del día y, si llueve, las salidas que se proponen (ver data/rainPlan).
+  const rainPlan = useRainPlan({ tripId, isDemo, day, days, view, places, rawPlaces, docs })
+  const weather = rainPlan.weather
+  const rain = rainPlan.label
   const isToday = day?.date === localDateString()
   const nowTemp = weather && isToday ? weather.hours.find(h => h.hour === new Date().getHours())?.temp ?? null : null
   const tempText = !weather ? null
     : nowTemp != null ? `${Math.round(nowTemp)}°`
       : weather.tempMax != null && weather.tempMin != null ? `${Math.round(weather.tempMax)}° / ${Math.round(weather.tempMin)}°`
         : null
-  const rainyStops = weather ? places.filter(pl => !pl.visited && isRainyAt(weather, pl.time)) : []
+  const rainyStops = rainPlan.rainyStops
   const visitHours = weather ? weather.hours.filter(h => h.hour >= 7 && h.hour <= 22 && (h.temp != null || h.rainProb != null)) : []
 
   const dateLabel = formatDayDate(day?.date ?? null)
@@ -201,26 +196,9 @@ export default function Hoy() {
     mutate(tripId, { table: 'places', rowId: id, kind: 'delete' })
     if (!isDemo) notifyGroup(tripId, 'plan')
   }
-  // Lluvia: propuesta de cruzar paradas al aire libre con otras bajo techo. El
-  // interior/exterior sale de la guía de cada lugar; sin guía, no se sabe.
-  const settings = useSettings(places.map(pl => pl.googlePlaceId ?? '').filter(Boolean))
   // Las paradas con entrada o reserva con hora no se mueven solas.
-  const fixedIds = fixedStopIds(
-    rawPlaces, day?.date ?? null, docs?.bookings ?? [],
-    new Set(allFiles(docs).filter(f => f.parentType === 'place' && f.parentId).map(f => f.parentId as string)),
-  )
-  const replan = weather && rainyStops.length > 0
-    ? proposeReplan(places.map(pl => ({
-      id: pl.id, title: pl.title, time: pl.time, visited: pl.visited, sortOrder: pl.sortOrder, fixed: fixedIds.has(pl.id),
-      setting: pl.googlePlaceId ? settings[pl.googlePlaceId] ?? null : null,
-    })), weather)
-    : null
-  const [replanOpen, setReplanOpen] = useState(false)
-  const applyReplan = () => {
-    if (!replan) return
-    replan.changes.forEach(c => patchStop(c.id, { start_time: `${c.toTime}:00`, sort_order: c.sortOrder }))
-    setReplanOpen(false)
-  }
+  const fileStopIds = new Set(allFiles(docs).filter(f => f.parentType === 'place' && f.parentId).map(f => f.parentId as string))
+  const fixedIds = fixedStopIds(rawPlaces, day?.date ?? null, docs?.bookings ?? [], fileStopIds)
 
   // Parada nueva al final del día; se crea en el móvil y se envía por la cola.
   const [adding, setAdding] = useState(false)
@@ -494,51 +472,10 @@ export default function Hoy() {
           </View>
         ) : null}
 
-        {rainyStops.length > 0 ? (
-          <View accessibilityRole="alert" style={{ marginTop: 12, marginHorizontal: 20, paddingVertical: 12, paddingHorizontal: 14, backgroundColor: t.warnBg, borderLeftWidth: 3, borderLeftColor: t.warn, gap: 4 }}>
-            <Text style={{ fontFamily: font.mono600, fontSize: 11, color: t.warn, letterSpacing: 0.66 }}>{rain ?? 'LLUVIA'}</Text>
-            <Text style={{ fontFamily: font.sans, fontSize: 13, lineHeight: 18, color: t.warnText }}>
-              {rainyStops.length === 1
-                ? `${rainyStops[0].title} coincide con la lluvia.`
-                : `${rainyStops.length} paradas coinciden con la lluvia: ${rainyStops.slice(0, 3).map(s => s.title).join(', ')}${rainyStops.length > 3 ? '…' : ''}.`}
-            </Text>
-
-            {/* Propuesta: cruzar paradas al aire libre con otras bajo techo en horas secas */}
-            {replan && !replanOpen ? (
-              <Pressable accessibilityRole="button" onPress={() => setReplanOpen(true)} style={{ minHeight: 40, justifyContent: 'center', alignSelf: 'flex-start' }}>
-                <Text style={{ fontFamily: font.mono600, fontSize: 12, color: t.warn, letterSpacing: 0.6 }}>VER PROPUESTA PARA EVITARLA →</Text>
-              </Pressable>
-            ) : null}
-            {replan && replanOpen ? (
-              <View style={{ marginTop: 6, gap: 8 }}>
-                <Text style={{ fontFamily: font.mono600, fontSize: 10, color: t.warn, letterSpacing: 1 }}>PROPUESTA: INTERCAMBIAR HORAS</Text>
-                {replan.changes.map(c => (
-                  <View key={c.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                    <Text numberOfLines={1} style={{ flex: 1, fontFamily: font.cond600, fontSize: 15, color: t.warnText, textTransform: 'uppercase' }}>{c.title}</Text>
-                    <Text style={{ fontFamily: font.mono, fontSize: 12, color: t.warnText }}>{c.fromTime}</Text>
-                    <Text style={{ fontFamily: font.mono600, fontSize: 12, color: t.warn }}>→ {c.toTime}</Text>
-                  </View>
-                ))}
-                {replan.stillWet.length > 0 ? (
-                  <Text style={{ fontFamily: font.sans, fontSize: 12, lineHeight: 17, color: t.warnText }}>
-                    {replan.stillWet.length === 1 ? 'Una parada sigue bajo la lluvia: no hay hueco bajo techo para cambiarla.' : `${replan.stillWet.length} paradas siguen bajo la lluvia: no hay huecos bajo techo para cambiarlas.`}
-                  </Text>
-                ) : null}
-                {replan.fixedWet.length > 0 ? (
-                  <Text style={{ fontFamily: font.sans, fontSize: 12, lineHeight: 17, color: t.warnText }}>
-                    {replan.fixedWet.length === 1 ? 'Una parada con entrada o reserva queda bajo la lluvia: no se mueve.' : `${replan.fixedWet.length} paradas con entrada o reserva quedan bajo la lluvia: no se mueven.`}
-                  </Text>
-                ) : null}
-                <View style={{ flexDirection: 'row', gap: 8, marginTop: 2 }}>
-                  <Tap accessibilityRole="button" onPress={applyReplan} style={{ flex: 1.3, height: 46, alignItems: 'center', justifyContent: 'center', backgroundColor: t.warn }}>
-                    <Text style={{ fontFamily: font.cond700, fontSize: 15, color: t.warnBg, textTransform: 'uppercase', letterSpacing: 0.75 }}>Aplicar</Text>
-                  </Tap>
-                  <Tap accessibilityRole="button" onPress={() => setReplanOpen(false)} style={{ flex: 1, height: 46, alignItems: 'center', justifyContent: 'center', borderWidth: 1.5, borderColor: t.warn }}>
-                    <Text style={{ fontFamily: font.cond700, fontSize: 15, color: t.warn, textTransform: 'uppercase', letterSpacing: 0.75 }}>Ahora no</Text>
-                  </Tap>
-                </View>
-              </View>
-            ) : null}
+        {rainPlan.undo ? <View style={{ marginTop: 12, marginHorizontal: 20 }}><RainUndoBar plan={rainPlan} /></View> : null}
+        {day && rainyStops.length > 0 ? (
+          <View style={{ marginTop: 12, marginHorizontal: 20 }}>
+            <RainPanel key={day.id} plan={rainPlan} day={day} stops={places} onPreview={option => { setRainPreview(tripId, option); router.replace({ pathname: '/viaje/[tripId]/mapa', params: { tripId } }) }} />
           </View>
         ) : null}
 
@@ -555,6 +492,11 @@ export default function Hoy() {
           </View>
         ) : null}
 
+        {__DEV__ && !isDemo ? (
+          <Pressable accessibilityRole="switch" accessibilityState={{ checked: rainPlan.fake }} onPress={() => setFakeRain(!rainPlan.fake)} style={{ marginTop: 10, marginHorizontal: 20, minHeight: 36, paddingHorizontal: 10, justifyContent: 'center', alignSelf: 'flex-start', borderWidth: 1, borderColor: t.line, borderStyle: 'dashed' }}>
+            <Text style={{ fontFamily: font.mono, fontSize: 10, color: t.dim, letterSpacing: 0.8 }}>PRUEBA · LLUVIA SIMULADA 11–18: {rainPlan.fake ? 'SÍ' : 'NO'}</Text>
+          </Pressable>
+        ) : null}
         <View style={{ paddingHorizontal: 20 }}>
           {places.map((s, i) => {
             const done = s.visited
@@ -671,7 +613,7 @@ export default function Hoy() {
       {adding && day ? (
         <AddStop
           dayLabel={`DÍA ${pad2(day.number)}`}
-          near={point}
+          near={isDemo ? null : centroid(places)}
           onClose={() => setAdding(false)}
           onAddHit={hit => addStop({ hit })}
           onAddManual={title => addStop({ title })}

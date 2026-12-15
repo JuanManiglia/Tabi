@@ -80,6 +80,11 @@ export function onTripLiveChange(fn: (tripId: string) => void): () => void {
   return () => { liveListeners.delete(fn) }
 }
 
+// Cada canal lleva un número propio: Supabase devuelve el canal antiguo si se pide
+// el mismo nombre mientras aún se está cerrando (al pasar de Hoy al mapa, o al
+// recargar en desarrollo), y a ese ya no se le pueden añadir escuchas.
+let channelSeq = 0
+
 export function subscribeTrip(tripId: string): () => void {
   if (!supabase) return () => {}
   const client = supabase
@@ -87,8 +92,9 @@ export function subscribeTrip(tripId: string): () => void {
   let entry = watchers.get(tripId)
   if (!entry) {
     let timer: ReturnType<typeof setTimeout> | null = null
+    const seq = `${Date.now().toString(36)}${++channelSeq}`
     const channel = client
-      .channel(`trip-places-${tripId}`)
+      .channel(`trip-places-${tripId}-${seq}`)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'places', filter: `trip_id=eq.${tripId}` }, () => {
         if (timer) clearTimeout(timer)
         timer = setTimeout(() => { void refresh(tripId) }, 300)
@@ -98,7 +104,7 @@ export function subscribeTrip(tripId: string): () => void {
     // Realtime, el servidor rechaza el canal entero, y eso no debe llevarse por
     // delante los cambios de `places`.
     const liveChannel = client
-      .channel(`trip-live-${tripId}`)
+      .channel(`trip-live-${tripId}-${seq}`)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'trip_live', filter: `trip_id=eq.${tripId}` }, () => {
         liveListeners.forEach(fn => fn(tripId))
       })

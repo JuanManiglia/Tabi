@@ -1,5 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage'
-import { useCallback, useSyncExternalStore } from 'react'
+import { useCallback, useRef, useSyncExternalStore } from 'react'
 import { forecastUrl, isForecastable, isWeatherFresh, toDayWeather, type DayWeather } from '@/lib/weather/hourly'
 
 // Tiempo por día: caché en memoria (suscribible) respaldada por AsyncStorage,
@@ -110,5 +110,24 @@ export async function prefetchWeather(items: { date: string | null; point: { lat
 
 export function useDayWeather(key: string | null): DayWeather | null {
   const getSnapshot = useCallback(() => (key ? memory.get(key) ?? null : null), [key])
+  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot)
+}
+
+// El tiempo de varios días a la vez (los que ya estén descargados), por clave.
+export function useWeathers(keys: (string | null)[]): Record<string, DayWeather> {
+  const sig = keys.filter(Boolean).join(';')
+  const cache = useRef<{ sig: string; value: Record<string, DayWeather> }>({ sig: '', value: {} })
+  const getSnapshot = useCallback(() => {
+    const prev = cache.current
+    const list = sig ? sig.split(';') : []
+    if (prev.sig === sig && list.every(k => prev.value[k] === memory.get(k))) return prev.value
+    const value: Record<string, DayWeather> = {}
+    for (const k of list) {
+      const d = memory.get(k)
+      if (d) value[k] = d
+    }
+    cache.current = { sig, value }
+    return value
+  }, [sig])
   return useSyncExternalStore(subscribe, getSnapshot, getSnapshot)
 }
