@@ -119,7 +119,7 @@ export default function Hoy() {
   }
 
   // Clima del día y, si llueve, las salidas que se proponen (ver data/rainPlan).
-  const rainPlan = useRainPlan({ tripId, isDemo, day, days, view, places, rawPlaces, docs })
+  const rainPlan = useRainPlan({ tripId, isDemo, day, days, view, places, rawPlaces, docs, stay: Object.fromEntries(Object.entries(plan.rows).map(([id, r]) => [id, r.stayMin])) })
   const weather = rainPlan.weather
   const rain = rainPlan.label
   const isToday = day?.date === localDateString()
@@ -131,6 +131,23 @@ export default function Hoy() {
   const rainyStops = rainPlan.rainyStops
   const visitHours = weather ? weather.hours.filter(h => h.hour >= 7 && h.hour <= 22 && (h.temp != null || h.rainProb != null)) : []
 
+  const travelWord = (mode: string | null) => (mode === 'WALKING' ? 'A PIE' : mode === 'DRIVING' ? 'EN COCHE' : mode === 'BICYCLING' ? 'EN BICI' : mode === 'TRANSIT' ? 'EN BUS' : mode ? 'EN TREN' : 'DE TRASLADO')
+  // El hotel como extremo del día: fila más ligera que una parada, no se toca ni se visita.
+  const baseRow = (time: string, verb: string, name: string, faded: boolean, end: 'top' | 'bottom') => (
+    <View style={{ minHeight: 46, flexDirection: 'row', alignItems: 'stretch', opacity: faded ? 0.5 : 1 }}>
+      <View style={{ width: 52, justifyContent: 'center' }}>
+        <Text style={{ fontFamily: font.mono, fontSize: 13, color: t.dim }}>{time}</Text>
+      </View>
+      <View style={{ width: 22, alignItems: 'center', justifyContent: 'center' }}>
+        <View style={{ position: 'absolute', top: end === 'top' ? '50%' : 0, bottom: end === 'bottom' ? '50%' : 0, width: 1.5, backgroundColor: t.line }} />
+        <View style={{ width: 9, height: 9, backgroundColor: t.dim }} />
+      </View>
+      <View style={{ flex: 1, justifyContent: 'center', paddingLeft: 10, gap: 2 }}>
+        <Text style={{ fontFamily: font.mono, fontSize: 10, color: t.dim, letterSpacing: 0.8 }}>{verb} · HOTEL</Text>
+        <Text numberOfLines={1} style={{ fontFamily: font.cond600, fontSize: 15, color: t.body, textTransform: 'uppercase' }}>{name}</Text>
+      </View>
+    </View>
+  )
   const dateLabel = formatDayDate(day?.date ?? null)
   const dayLine = day ? `DÍA ${pad2(day.number)} / ${pad2(day.total)}${dateLabel ? ` · ${dateLabel}` : ''}` : 'SIN DÍAS'
   const title = !day ? 'Viaje' : isDemo ? (day.city ?? 'Viaje') : (day.title ?? `DÍA ${day.number}`)
@@ -498,6 +515,23 @@ export default function Hoy() {
           </Pressable>
         ) : null}
         <View style={{ paddingHorizontal: 20 }}>
+          {plan.base.start && places.length > 0 ? (() => {
+            const b = plan.base.start
+            const gone = places.some(pl => pl.visited)
+            const text = b.travelMin != null ? `${b.travelReal ? '' : '≈ '}${b.travelMin} MIN ${travelWord(b.mode)}` : null
+            const link = text && !b.travelReal ? legUrl({ lat: b.lat, lng: b.lng, googlePlaceId: null }, places[0], b.mode) : null
+            return (
+              <View accessible accessibilityLabel={`Salida del hotel ${b.title} a las ${b.time ?? ''}${text ? `. Traslado a la primera parada: ${text}` : ''}`}>
+                {baseRow(b.time ?? '--:--', 'SALES DE', b.title, gone, 'top')}
+                {text && !gone ? (
+                  <View style={{ marginLeft: 84, paddingBottom: 6, flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                    <Text style={{ fontFamily: font.mono, fontSize: 10, color: t.dim, letterSpacing: 0.7 }}>↓ {text}</Text>
+                    {link ? <Text accessibilityRole="link" onPress={() => { void Linking.openURL(link) }} style={{ fontFamily: font.mono600, fontSize: 10, color: t.accentText, letterSpacing: 0.7 }}>VER EN MAPS ↗</Text> : null}
+                  </View>
+                ) : null}
+              </View>
+            )
+          })() : null}
           {places.map((s, i) => {
             const done = s.visited
             const isNext = s === next
@@ -523,11 +557,12 @@ export default function Hoy() {
                 : wet ? 'LLUVIA'
                   : s.tag ?? detail)
             const tagColor = done ? t.ok : trouble || wet ? t.warn : isNext ? t.accentText : t.dim
-            const travel = row && row.travelMin != null && i < places.length - 1
-              ? `${row.travelReal ? '' : '≈ '}${row.travelMin} MIN ${row.mode === 'WALKING' ? 'A PIE' : row.mode === 'DRIVING' ? 'EN COCHE' : row.mode === 'BICYCLING' ? 'EN BICI' : row.mode === 'TRANSIT' ? 'EN BUS' : row.mode ? 'EN TREN' : 'DE TRASLADO'}`
+            // La última parada también tiene traslado si después se vuelve al hotel.
+            const travel = row && row.travelMin != null && (i < places.length - 1 || plan.base.end)
+              ? `${row.travelReal ? '' : '≈ '}${row.travelMin} MIN ${travelWord(row.mode)}`
               : null
             // Tramo sin tiempo real (transporte en Japón): el horario exacto está en Google Maps.
-            const after = places[i + 1]
+            const after = places[i + 1] ?? (plan.base.end ? { lat: plan.base.end.lat, lng: plan.base.end.lng, googlePlaceId: null } : undefined)
             const legLink = travel && row && !row.travelReal && after && !isDemo ? legUrl(s, after, row.mode) : null
             return (
               <Enter key={s.id} index={i + 1}>
@@ -537,7 +572,7 @@ export default function Hoy() {
                   </Pressable>
                   {/* Raíl: línea continua con un nodo cuadrado por parada */}
                   <View style={{ width: 22, alignItems: 'center', justifyContent: 'center' }}>
-                    <View style={{ position: 'absolute', top: i === 0 ? '50%' : 0, bottom: i === places.length - 1 ? '50%' : 0, width: 1.5, backgroundColor: t.line }} />
+                    <View style={{ position: 'absolute', top: i === 0 && !plan.base.start ? '50%' : 0, bottom: i === places.length - 1 && !plan.base.end ? '50%' : 0, width: 1.5, backgroundColor: t.line }} />
                     <View style={{ width: isNext ? 12 : 9, height: isNext ? 12 : 9, backgroundColor: done ? t.ok : isNext ? t.accent : t.bg, borderWidth: done || isNext ? 0 : 1.5, borderColor: t.dim }} />
                   </View>
                   <View style={{ flex: 1, justifyContent: 'center', paddingLeft: 10, paddingVertical: 10, gap: 3 }}>
@@ -577,6 +612,11 @@ export default function Hoy() {
               </Enter>
             )
           })}
+          {plan.base.end && places.length > 0 ? (
+            <View accessible accessibilityLabel={`Fin del día en el hotel ${plan.base.end.title}, llegada hacia las ${plan.base.end.time ?? ''}`}>
+              {baseRow(plan.base.end.time ? `~${plan.base.end.time}` : '--:--', plan.base.start?.title === plan.base.end.title ? 'VUELVES A' : 'LLEGAS A', plan.base.end.title, false, 'bottom')}
+            </View>
+          ) : null}
         </View>
 
         {editing && day ? (

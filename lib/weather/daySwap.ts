@@ -7,6 +7,8 @@ export type SwapDay = {
   date: string | null // 'YYYY-MM-DD'
   // Tiene algo comprometido (entrada, reserva, hora fija, parada ya visitada): no se toca.
   locked: boolean
+  // Al cambiar, alguna parada caería en un día u hora en que está cerrada.
+  hoursClash?: boolean
   center: { lat: number; lng: number } | null // punto medio de sus paradas
   outdoor: number // paradas que se sabe que son al aire libre
   rainy: boolean | null // llueve en horas de visita; null = sin previsión
@@ -34,7 +36,7 @@ export function proposeDaySwap(current: SwapDay, wet: number, others: SwapDay[],
   const from = current.date
   const center = current.center
   const ok = others.filter(d =>
-    d.id !== current.id && !d.locked && d.date != null && d.date >= today && d.rainy === false
+    d.id !== current.id && !d.locked && !d.hoursClash && d.date != null && d.date >= today && d.rainy === false
     && d.center != null && kmBetween(center, d.center) <= SAME_AREA_KM
     && d.outdoor < wet)
   if (ok.length === 0) return null

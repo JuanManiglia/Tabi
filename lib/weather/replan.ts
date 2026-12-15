@@ -11,6 +11,14 @@ export type ReplanStop = {
   setting: 'interior' | 'exterior' | 'mixto' | null // null = no se sabe
   sortOrder: number
   fixed?: boolean // con entrada u hora reservada: no se mueve ni cede su hueco
+  // Punto de paso, no visita (una estación, el hotel): no se moja, no se mueve y
+  // parte el día en tramos. Lo de antes de coger el tren no se cruza con lo de después.
+  anchor?: boolean
+  // ¿Está abierto si la visita empieza a esa hora ('HH:MM')? Sin dato, se da por bueno.
+  fitsAt?: (time: string) => boolean
+  // Dónde está, para no proponer un orden que obligue a cruzar la ciudad dos veces.
+  lat?: number | null
+  lng?: number | null
 }
 
 export type ReplanChange = { id: string; title: string; fromTime: string; toTime: string; sortOrder: number }
@@ -20,6 +28,26 @@ export type Replan = {
   changes: ReplanChange[] // una entrada por parada movida, con su hora y orden NUEVOS
   stillWet: string[] // ids de paradas al aire libre que siguen bajo la lluvia sin pareja posible
   fixedWet: string[] // ids de paradas al aire libre bajo la lluvia que no se tocan por tener hora comprometida
+  farWet: string[] // ids que se quedan bajo la lluvia porque cruzarlas alargaba demasiado los traslados
+  extraKm: number // traslado de más (o de menos, si es negativo) del orden propuesto, en línea recta
+}
+
+// Un cruce no puede añadir más traslado que esto (en línea recta): es más o menos
+// un trayecto de metro de ida y otro de vuelta.
+export const MAX_EXTRA_KM = 3
+
+function km(a: ReplanStop, b: ReplanStop): number {
+  if (a.lat == null || a.lng == null || b.lat == null || b.lng == null) return 0
+  const dLat = (a.lat - b.lat) * 111.32
+  const dLng = (a.lng - b.lng) * 111.32 * Math.cos((a.lat * Math.PI) / 180)
+  return Math.hypot(dLat, dLng)
+}
+
+// Largo del recorrido del día en el orden dado.
+function routeKm(order: ReplanStop[]): number {
+  let total = 0
+  for (let i = 1; i < order.length; i++) total += km(order[i - 1], order[i])
+  return total
 }
 
 // Minutos desde medianoche, o null si la hora no es válida ('--:--', '25:00'…)
@@ -39,15 +67,23 @@ function wetPriority(setting: ReplanStop['setting']): number {
   return 2
 }
 
-type Timed = { stop: ReplanStop; min: number }
+type Timed = { stop: ReplanStop; min: number; leg: number }
 
 export function proposeReplan(stops: ReplanStop[], day: DayWeather): Replan | null {
+  // Tramo de cada parada: sube en cada punto de paso, siguiendo el orden del día.
+  const legOf = new Map<string, number>()
+  let leg = 0
+  for (const stop of [...stops].sort((x, y) => x.sortOrder - y.sortOrder)) {
+    if (stop.anchor) leg++
+    else legOf.set(stop.id, leg)
+  }
+
   const timed: Timed[] = []
   for (const stop of stops) {
-    if (stop.visited) continue
+    if (stop.visited || stop.anchor) continue
     const min = minutesOf(stop.time)
     if (min === null) continue
-    timed.push({ stop, min })
+    timed.push({ stop, min, leg: legOf.get(stop.id) ?? 0 })
   }
 
   const wet: Timed[] = []
@@ -75,35 +111,63 @@ export function proposeReplan(stops: ReplanStop[], day: DayWeather): Replan | nu
     a.min - b.min ||
     a.stop.sortOrder - b.stop.sortOrder)
 
-  // Refugio libre más cercano en hora; en empate, el de menor sortOrder
-  function nearest(pool: Timed[], used: Set<string>, from: number): Timed | null {
+  // Orden del día sobre el que se van probando los cruces (todas las paradas).
+  const order = [...stops].sort((x, y) => x.sortOrder - y.sortOrder)
+  const swappedKm = (x: ReplanStop, y: ReplanStop) => {
+    const next = order.map(o => (o.id === x.id ? y : o.id === y.id ? x : o))
+    return routeKm(next) - routeKm(order)
+  }
+
+  // Refugio libre para cruzar con `w`: las dos tienen que estar abiertas a la hora
+  // de la otra y el cruce no puede alargar demasiado los traslados. Entre los que
+  // valen, el que menos traslado añade; en empate, el más cercano en hora y luego
+  // el de menor sortOrder. `far` avisa de que había refugio pero quedaba lejos.
+  function pick(pool: Timed[], used: Set<string>, w: Timed): { best: Timed | null; extra: number; far: boolean } {
     let best: Timed | null = null
+    let bestExtra = Infinity
     let bestDist = Infinity
+    let far = false
     for (const c of pool) {
-      if (used.has(c.stop.id)) continue
-      const dist = Math.abs(c.min - from)
-      if (dist < bestDist || (dist === bestDist && best !== null && c.stop.sortOrder < best.stop.sortOrder)) {
+      if (used.has(c.stop.id) || c.leg !== w.leg) continue
+      if (w.stop.fitsAt?.(c.stop.time) === false || c.stop.fitsAt?.(w.stop.time) === false) continue
+      const extra = swappedKm(w.stop, c.stop)
+      if (extra > MAX_EXTRA_KM) { far = true; continue }
+      const dist = Math.abs(c.min - w.min)
+      const better = extra < bestExtra - 0.05
+        || (Math.abs(extra - bestExtra) <= 0.05 && (dist < bestDist || (dist === bestDist && best !== null && c.stop.sortOrder < best.stop.sortOrder)))
+      if (best === null || better) {
         best = c
+        bestExtra = extra
         bestDist = dist
       }
     }
-    return best
+    return { best, extra: best ? bestExtra : 0, far }
   }
 
   const used = new Set<string>()
   const swaps: Replan['swaps'] = []
   const changes: ReplanChange[] = []
   const stillWet: string[] = []
+  const farWet: string[] = []
+  let extraKm = 0
 
   for (const w of wet) {
-    // Las 'mixto' solo valen cuando ya no queda ninguna 'interior' libre
-    const dry = nearest(interior, used, w.min) ?? nearest(mixto, used, w.min)
+    // Las 'mixto' solo valen cuando ya no queda ninguna 'interior' que sirva
+    const inside = pick(interior, used, w)
+    const found = inside.best ? inside : pick(mixto, used, w)
+    const dry = found.best
     if (!dry) {
-      stillWet.push(w.stop.id)
+      if (inside.far || found.far) farWet.push(w.stop.id)
+      else stillWet.push(w.stop.id)
       continue
     }
     used.add(w.stop.id)
     used.add(dry.stop.id)
+    extraKm += found.extra
+    const i = order.findIndex(o => o.id === w.stop.id)
+    const j = order.findIndex(o => o.id === dry.stop.id)
+    order[i] = dry.stop
+    order[j] = w.stop
     swaps.push({ wetId: w.stop.id, dryId: dry.stop.id })
     changes.push(
       { id: w.stop.id, title: w.stop.title, fromTime: w.stop.time, toTime: dry.stop.time, sortOrder: dry.stop.sortOrder },
@@ -112,5 +176,5 @@ export function proposeReplan(stops: ReplanStop[], day: DayWeather): Replan | nu
   }
 
   if (swaps.length === 0) return null
-  return { swaps, changes, stillWet, fixedWet }
+  return { swaps, changes, stillWet, fixedWet, farWet, extraKm }
 }

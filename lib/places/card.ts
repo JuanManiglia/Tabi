@@ -210,6 +210,13 @@ export function dayBands(card: Pick<PlaceCard, 'periods'>, weekday: number): Day
   return bands.sort((a, b) => a.openMin - b.openMin)
 }
 
+// ¿Cabe entera una visita que empieza en `startMin` y dura `stayMin`? Sin horario
+// conocido (null) se da por buena; con [] ese día no abre.
+export function fitsBands(bands: DayBand[] | null, startMin: number, stayMin: number): boolean {
+  if (bands == null) return true
+  return bands.some(b => startMin >= b.openMin && startMin + stayMin <= b.closeMin)
+}
+
 // Lo mismo para una franja diaria sencilla (la de la guía o la puesta a mano),
 // en minutos desde medianoche.
 export function windowFit(openMin: number, closeMin: number, arriveMin: number, stayMin: number): VisitFit | null {

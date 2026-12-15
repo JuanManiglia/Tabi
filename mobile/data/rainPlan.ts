@@ -1,4 +1,5 @@
 import { useEffect, useSyncExternalStore } from 'react'
+import { dayBase } from '@/lib/itinerary/base'
 import { fixedStopIds } from '@/lib/itinerary/fixed'
 import type { Snapshot } from '@/lib/sync'
 import { proposeDaySwap } from '@/lib/weather/daySwap'
@@ -7,9 +8,13 @@ import { centroid, isRainyAt, rainLabel, rainWindows } from '@/lib/weather/hourl
 import type { DayWeather, RainWindow } from '@/lib/weather/hourly'
 import { proposeReplan } from '@/lib/weather/replan'
 import type { Replan } from '@/lib/weather/replan'
+import { dayBands, fitsBands } from '@/lib/places/card'
+import type { DayBand, PlaceCard } from '@/lib/places/card'
+import type { VisitHours } from '@/lib/places/guide'
+import { prefetchCards, useCards } from './cards'
 import { allFiles } from './docs'
 import type { TripDocs } from './docs'
-import { useSettings } from './guides'
+import { useSettings, useVisitHours } from './guides'
 import { notifyGroup } from './live'
 import { localDateString, selectAllStops } from './places'
 import type { Day, Stop } from './places'
@@ -55,6 +60,27 @@ function fakeWeather(date: string): DayWeather {
   }
 }
 
+const minOf = (hm: string) => {
+  const [h, m] = hm.split(':').map(Number)
+  return h * 60 + m
+}
+const weekdayOf = (date: string | null) => (date ? new Date(`${date}T12:00:00`).getDay() : null)
+const DEFAULT_STAY_MIN = 45
+
+// Franjas en que se puede visitar la parada ese día de la semana, por orden: lo
+// puesto a mano, la franja real según la guía y el horario de Google. null = no se
+// sabe o abre siempre; [] = ese día no abre.
+function bandsOf(s: Stop, weekday: number | null, cards: Record<string, PlaceCard>, guideHours: Record<string, VisitHours>): DayBand[] | null {
+  if (s.category === 'hotel' || s.category === 'transport') return null
+  if (s.openMin != null && s.closeMin != null) return [{ openMin: s.openMin, closeMin: s.closeMin }]
+  const gh = s.googlePlaceId ? guideHours[s.googlePlaceId] : undefined
+  if (gh) return [{ openMin: minOf(gh.opens), closeMin: minOf(gh.closes) }]
+  const card = s.googlePlaceId ? cards[s.googlePlaceId] : undefined
+  if (!card || weekday == null) return null
+  const bands = dayBands(card, weekday)
+  return bands === 'always' ? null : bands
+}
+
 export type RainPlan = {
   weather: DayWeather | null
   label: string | null // 'LLUVIA 13–18'
@@ -85,8 +111,10 @@ export function useRainPlan(opts: {
   places: Stop[]
   rawPlaces: Stop[]
   docs: TripDocs | null | undefined
+  // Minutos que se piensa estar en cada parada del día (por id).
+  stay?: Record<string, number>
 }): RainPlan {
-  const { tripId, isDemo, day, days, view, places, rawPlaces, docs } = opts
+  const { tripId, isDemo, day, days, view, places, rawPlaces, docs, stay = {} } = opts
   const fake = useSyncExternalStore(subscribe, () => fakeRain) && __DEV__
   const undo = useSyncExternalStore(subscribe, () => undoByTrip.get(tripId) ?? null)
   const asked = useSyncExternalStore(subscribe, () => previewByTrip.get(tripId) ?? null)
@@ -100,7 +128,9 @@ export function useRainPlan(opts: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [wKey])
   const weather = fake && day?.date && !isDemo ? fakeWeather(day.date) : real
-  const rainyStops = weather ? places.filter(pl => !pl.visited && isRainyAt(weather, pl.time)) : []
+  // Una estación o el hotel son puntos de paso, no visitas: ni se mojan ni se mueven.
+  const isAnchor = (s: Stop) => s.category === 'transport' || s.category === 'hotel'
+  const rainyStops = weather ? places.filter(pl => !pl.visited && !isAnchor(pl) && isRainyAt(weather, pl.time)) : []
 
   // interior/exterior sale de la guía de cada lugar; sin guía, no se sabe.
   const settings = useSettings(places.map(pl => pl.googlePlaceId ?? '').filter(Boolean))
@@ -109,11 +139,24 @@ export function useRainPlan(opts: {
   const bookings = docs?.bookings ?? []
   const fileStopIds = new Set(allFiles(docs ?? null).filter(f => f.parentType === 'place' && f.parentId).map(f => f.parentId as string))
   const fixedIds = fixedStopIds(rawPlaces, day?.date ?? null, bookings, fileStopIds)
+  // Horarios: una parada no se propone a una hora (o en un día) en que está cerrada.
+  const dayIds = isDemo ? [] : places.map(pl => pl.googlePlaceId)
+  const cards = useCards(dayIds)
+  const guideHours = useVisitHours(dayIds)
+  const weekday = weekdayOf(day?.date ?? null)
+  const fits = (pl: Stop, wd: number | null, time: string) =>
+    !/^d{1,2}:d{2}$/.test(time) || fitsBands(bandsOf(pl, wd, cards, guideHours), minOf(time), stay[pl.id] ?? DEFAULT_STAY_MIN)
+  // El hotel cuenta en el recorrido como salida y vuelta: un orden que aleja la
+  // primera o la última parada del hotel también alarga el día.
+  const stayAt = dayBase(bookings.filter(b => b.kind === 'stay'), day?.date ?? null)
+  const hotelEnds = ([['base-start', stayAt.start, -1e9], ['base-end', stayAt.end, 1e9]] as const).flatMap(([id, p, sortOrder]) =>
+    (p ? [{ id, title: p.title, time: '--:--', visited: false, setting: null, sortOrder, anchor: true, lat: p.lat, lng: p.lng }] : []))
   const replan = weather && rainyStops.length > 0
-    ? proposeReplan(places.map(pl => ({
+    ? proposeReplan([...places.map(pl => ({
       id: pl.id, title: pl.title, time: pl.time, visited: pl.visited, sortOrder: pl.sortOrder,
-      fixed: fixedIds.has(pl.id) || pl.pinned, setting: settingOf(pl),
-    })), weather)
+      fixed: fixedIds.has(pl.id) || pl.pinned, anchor: isAnchor(pl), setting: settingOf(pl), lat: pl.lat, lng: pl.lng,
+      fitsAt: (time: string) => fits(pl, weekday, time),
+    })), ...hotelEnds], weather)
     : null
 
   // Cambiar el día entero por otro seco de la misma zona. Un día con algo
@@ -132,9 +175,27 @@ export function useRainPlan(opts: {
     })
   const poolWeather = useWeathers(pool.map(x => x.key))
   const poolSettings = useSettings(pool.flatMap(x => x.stops.map(s => s.googlePlaceId ?? '')).filter(Boolean))
+  const poolIds = pool.flatMap(x => x.stops.map(s => s.googlePlaceId))
+  const poolCards = useCards(poolIds)
+  const poolGuideHours = useVisitHours(poolIds)
+  // Al cambiar de día cambia el día de la semana: un museo que cierra los lunes no
+  // puede acabar en lunes. Lo que ya no encajaba en su propio día no cuenta.
+  const clashWith = (x: { d: Day; stops: Stop[] }) => {
+    const wd = weekdayOf(x.d.date)
+    const mine = places.some(pl => !pl.visited && fits(pl, weekday, pl.time) && !fits(pl, wd, pl.time))
+    const theirs = x.stops.some(s => {
+      const there = bandsOf(s, weekday, poolCards, poolGuideHours)
+      const here = bandsOf(s, wd, poolCards, poolGuideHours)
+      return there != null && there.length === 0 && !(here != null && here.length === 0)
+    })
+    return mine || theirs
+  }
   const poolSig = pool.map(x => x.key ?? '').join(';')
   useEffect(() => {
-    if (pool.length > 0) void prefetchWeather(pool.map(x => ({ date: x.d.date, point: x.center })))
+    if (pool.length > 0) {
+      void prefetchWeather(pool.map(x => ({ date: x.d.date, point: x.center })))
+      void prefetchCards(poolIds.filter((id): id is string => !!id))
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [poolSig])
   const swapDay = day && pool.length > 0
@@ -144,7 +205,7 @@ export function useRainPlan(opts: {
       pool.map(x => {
         const w = x.key ? poolWeather[x.key] : undefined
         return {
-          id: x.d.id, number: x.d.number, date: x.d.date, locked: dayLocked(x.d, x.stops), center: x.center,
+          id: x.d.id, number: x.d.number, date: x.d.date, locked: dayLocked(x.d, x.stops), hoursClash: clashWith(x), center: x.center,
           outdoor: x.stops.filter(s => s.googlePlaceId != null && poolSettings[s.googlePlaceId] === 'exterior').length,
           rainy: fake ? false : w ? rainWindows(w).length > 0 : null,
         }

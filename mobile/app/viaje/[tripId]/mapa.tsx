@@ -52,9 +52,10 @@ export default function Mapa() {
   const { docs } = useTripDocs(tripId, !isDemo)
   // Misma hora que en Hoy: la fija o la calculada.
   const rawStops = stopsOfDay(view, day?.id ?? null)
-  const stops = useDayPlan(day, rawStops, docs?.bookings ?? [], !isDemo).places
+  const dayPlan = useDayPlan(day, rawStops, docs?.bookings ?? [], !isDemo)
+  const stops = dayPlan.places
   // Lluvia del día: las paradas que se mojan se marcan y las salidas se abren desde aquí.
-  const rainPlan = useRainPlan({ tripId, isDemo, day, days, view, places: stops, rawPlaces: rawStops, docs })
+  const rainPlan = useRainPlan({ tripId, isDemo, day, days, view, places: stops, rawPlaces: rawStops, docs, stay: Object.fromEntries(Object.entries(dayPlan.rows).map(([id, r]) => [id, r.stayMin])) })
   const [rainOpen, setRainOpen] = useState(false)
   // Vista previa de una propuesta: se alterna entre el día como está y como quedaría.
   const previewing = rainPlan.preview != null && rainPlan.proposal != null
@@ -77,17 +78,20 @@ export default function Mapa() {
     .map((s, i) => ({ s, n: i + 1 }))
     .filter((x): x is { s: typeof x.s & { lat: number; lng: number }; n: number } => x.s.lat != null && x.s.lng != null)
   const missing = shown.length - geo.length
+  // El hotel de las reservas: de dónde sale la ruta y adónde vuelve (una sola marca si es el mismo).
+  const base = geo.length > 0 ? dayPlan.base : { start: null, end: null }
+  const hotels = [base.start, base.end].filter((h, i, all): h is NonNullable<typeof h> => h != null && all.findIndex(o => o != null && o.lat === h.lat && o.lng === h.lng) === i)
   const next = shown.find(s => !s.visited)
   const selected = geo.find(x => x.s.id === selectedId) ?? geo.find(x => x.s === next) ?? geo[0] ?? null
   const cardW = Math.min(win.width - 72, 340)
 
   const fit = () => {
     if (geo.length === 0) return
-    if (geo.length === 1) {
+    if (geo.length === 1 && hotels.length === 0) {
       map.current?.animateToRegion({ latitude: geo[0].s.lat, longitude: geo[0].s.lng, latitudeDelta: 0.012, longitudeDelta: 0.012 }, 350)
       return
     }
-    map.current?.fitToCoordinates(geo.map(x => ({ latitude: x.s.lat, longitude: x.s.lng })), {
+    map.current?.fitToCoordinates([...geo.map(x => ({ latitude: x.s.lat, longitude: x.s.lng })), ...hotels.map(h => ({ latitude: h.lat, longitude: h.lng }))], {
       edgePadding: { top: 60, right: 50, bottom: 60, left: 50 }, animated: true,
     })
   }
@@ -170,14 +174,25 @@ export default function Mapa() {
             ? { latitude: first.lat, longitude: first.lng, latitudeDelta: 0.05, longitudeDelta: 0.05 }
             : { latitude: 36.2, longitude: 138.2, latitudeDelta: 12, longitudeDelta: 12 }}
         >
-          {geo.length > 1 ? (
+          {geo.length + hotels.length > 1 ? (
             <Polyline
-              coordinates={geo.map(x => ({ latitude: x.s.lat, longitude: x.s.lng }))}
+              coordinates={[
+                ...(base.start ? [{ latitude: base.start.lat, longitude: base.start.lng }] : []),
+                ...geo.map(x => ({ latitude: x.s.lat, longitude: x.s.lng })),
+                ...(base.end ? [{ latitude: base.end.lat, longitude: base.end.lng }] : []),
+              ]}
               strokeColor={t.isDark ? '#9DA1A6' : '#5C6166'}
               strokeWidth={2}
               lineDashPattern={[8, 6]}
             />
           ) : null}
+          {hotels.map(h => (
+            <Marker key={`hotel-${h.lat},${h.lng}`} coordinate={{ latitude: h.lat, longitude: h.lng }} anchor={{ x: 0.5, y: 0.5 }} zIndex={0} accessibilityLabel={`Hotel: ${h.title}`}>
+              <View style={{ width: 26, height: 26, backgroundColor: '#F2F0EA', borderWidth: 2, borderColor: '#0F1012', alignItems: 'center', justifyContent: 'center' }}>
+                <Text allowFontScaling={false} style={{ fontSize: 12, fontWeight: '700', color: '#0F1012', includeFontPadding: false }}>H</Text>
+              </View>
+            </Marker>
+          ))}
           {geo.map(({ s, n }) => {
             const isSel = selected?.s.id === s.id
             const isNext = s === next

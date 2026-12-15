@@ -44,3 +44,11 @@ describe('proposeDaySwap', () => {
     expect(proposeDaySwap(rainyDay, 3, [day(6), day(3), day(1)], TODAY)?.id).toBe('d1')
   })
 })
+
+describe('proposeDaySwap con horarios', () => {
+  it('descarta el día si alguna parada caería cerrada', () => {
+    const rainy = day(2, { rainy: true })
+    expect(proposeDaySwap(rainy, 2, [day(3, { hoursClash: true })], TODAY)).toBeNull()
+    expect(proposeDaySwap(rainy, 2, [day(3, { hoursClash: true }), day(5)], TODAY)?.id).toBe('d5')
+  })
+})

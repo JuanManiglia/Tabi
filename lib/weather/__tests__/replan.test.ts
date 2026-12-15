@@ -143,4 +143,87 @@ describe('proposeReplan', () => {
     const stops: ReplanStop[] = [stop('a', '10:00', 'interior', 0), { ...stop('b', '16:00', 'exterior', 1), fixed: true }]
     expect(proposeReplan(stops, RAINY)).toBeNull()
   })
+
+  it('no cruza dos paradas si alguna estaría cerrada a la hora de la otra', () => {
+    // El museo cierra a las 15:00: no puede ir a las 16:00, que es donde llueve.
+    const museum = { ...stop('museo', '10:00', 'interior', 0), fitsAt: (time: string) => time < '15:00' }
+    const garden = stop('jardin', '16:00', 'exterior', 1)
+    expect(proposeReplan([museum, garden], RAINY)).toBeNull()
+    // Con otro refugio abierto a esa hora, se usa ese.
+    const cafe = stop('cafe', '11:00', 'interior', 2)
+    expect(proposeReplan([museum, garden, cafe], RAINY)?.swaps).toEqual([{ wetId: 'jardin', dryId: 'cafe' }])
+  })
+
+
+  describe('traslados', () => {
+    // Shibuya y Ueno están a unos 7 km en línea recta.
+    const SHIBUYA = { lat: 35.658, lng: 139.7016 }
+    const UENO = { lat: 35.7141, lng: 139.7774 }
+    const at = (base: ReplanStop, p: { lat: number; lng: number }, dLat = 0): ReplanStop => ({ ...base, lat: p.lat + dLat, lng: p.lng })
+
+    it('no cruza si obliga a ir y volver de un barrio a otro', () => {
+      // Mañana en Shibuya (museo, café) y tarde en Ueno (parque bajo la lluvia, tienda).
+      const stops = [
+        at(stop('museo', '10:00', 'interior', 0), SHIBUYA),
+        at(stop('cafe', '12:00', 'exterior', 1), SHIBUYA, 0.002),
+        at(stop('parque', '15:00', 'exterior', 2), UENO),
+        at(stop('tienda', '18:00', 'exterior', 3), UENO, 0.002),
+      ]
+      expect(proposeReplan(stops, RAINY)).toBeNull()
+    })
+
+    it('entre dos refugios elige el que menos traslado añade, aunque esté más lejos en hora', () => {
+      // Museo del norte a primera hora, luego todo en Shibuya y la cena otra vez al
+      // norte. Llevar el parque a primera hora y el museo del norte a la tarde ahorra
+      // un viaje; cruzarlo con la galería de al lado no ahorra nada.
+      const NORTH = 0.011 // ~1,2 km
+      const stops = [
+        at(stop('museo-norte', '09:00', 'interior', 0), SHIBUYA, NORTH),
+        at(stop('templo', '10:00', 'exterior', 1), SHIBUYA),
+        at(stop('galeria', '13:00', 'interior', 2), SHIBUYA),
+        at(stop('parque', '15:00', 'exterior', 3), SHIBUYA),
+        at(stop('cena-norte', '18:30', 'exterior', 4), SHIBUYA, NORTH),
+      ]
+      const plan = proposeReplan(stops, RAINY)
+      expect(plan?.swaps).toEqual([{ wetId: 'parque', dryId: 'museo-norte' }])
+      expect(plan!.extraKm).toBeLessThan(-1)
+    })
+
+    it('si el único refugio queda lejos, lo dice en farWet cuando hay otro cruce posible', () => {
+      const stops = [
+        at(stop('museo-ueno', '10:00', 'interior', 0), UENO, 0.002),
+        at(stop('parque-ueno', '15:00', 'exterior', 1), UENO),
+        at(stop('jardin-shibuya', '16:00', 'exterior', 2), SHIBUYA),
+        at(stop('cena-shibuya', '19:00', 'exterior', 3), SHIBUYA, 0.002),
+      ]
+      const plan = proposeReplan(stops, RAINY)
+      expect(plan?.swaps).toEqual([{ wetId: 'parque-ueno', dryId: 'museo-ueno' }])
+      expect(plan!.farWet.length + plan!.stillWet.length).toBe(1)
+    })
+  })
+
+
+  describe('puntos de paso (estación, hotel)', () => {
+    const station = (id: string, time: string, sortOrder: number): ReplanStop => ({ ...stop(id, time, null, sortOrder), anchor: true })
+
+    it('una estación no cuenta como mojada ni se mueve', () => {
+      expect(proposeReplan([stop('museo', '10:00', 'interior', 0), station('estacion', '15:00', 1)], RAINY)).toBeNull()
+    })
+
+    it('no cruza lo de antes de la estación con lo de después', () => {
+      const stops = [stop('museo', '10:00', 'interior', 0), station('estacion', '13:00', 1), stop('parque', '15:00', 'exterior', 2)]
+      expect(proposeReplan(stops, RAINY)).toBeNull()
+    })
+
+    it('dentro del mismo tramo sí cruza, y la estación se queda en su sitio', () => {
+      const stops = [
+        stop('templo', '09:00', 'exterior', 0), station('estacion', '11:00', 1),
+        stop('museo', '12:00', 'interior', 2), stop('parque', '15:00', 'exterior', 3),
+      ]
+      const plan = proposeReplan(stops, RAINY)
+      expect(plan?.swaps).toEqual([{ wetId: 'parque', dryId: 'museo' }])
+      expect(plan?.changes.some(c => c.id === 'estacion')).toBe(false)
+    })
+  })
+
 })

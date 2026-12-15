@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import { Directory, File, Paths } from 'expo-file-system'
 import { supabase } from './supabase'
+import { searchPlaces } from './search'
 
 // Reservas y archivos del viaje (vuelos, alojamientos, entradas, documentos).
 // La lista se guarda en el móvil y los archivos se descargan a disco, para
@@ -33,6 +34,9 @@ export type Booking = {
   code: string | null
   notes: string | null
   files: DocFile[]
+  // Solo alojamientos: dónde está, para salir de él y volver en el plan del día.
+  lat?: number | null
+  lng?: number | null
 }
 
 export type TripDocs = {
@@ -108,6 +112,7 @@ async function fetchDocs(tripId: string): Promise<TripDocs | null> {
         date: day(r.check_in_date), time: hhmm(r.check_in_time),
         endDate: day(r.check_out_date), endTime: hhmm(r.check_out_time),
         code: str(r.confirmation_no), notes: str(r.notes), files: of('accommodation', id),
+        lat: typeof r.lat === 'number' ? r.lat : null, lng: typeof r.lng === 'number' ? r.lng : null,
       })
     }
     for (const r of (bookings.data ?? []) as R[]) {
@@ -128,6 +133,69 @@ async function fetchDocs(tripId: string): Promise<TripDocs | null> {
   } catch {
     return null
   }
+}
+
+// ── Ubicación de los alojamientos ────────────────────────────────────────────
+// Muchos alojamientos llegan sin coordenadas (los escritos a mano o sacados de un
+// correo). Se buscan una vez por nombre y dirección, se guardan en el móvil y, si
+// el usuario puede editar el viaje, también en el servidor para todos.
+
+const STAY_QUERY_MAX = 80
+const GEO_KEY = (id: string) => `tabi.staygeo.v1.${id}`
+const stayGeo = new Map<string, { lat: number; lng: number }>()
+const stayTried = new Set<string>() // ya se buscó en esta sesión (se encontrara o no)
+const stayRuns = new Map<string, Promise<void>>()
+
+function withStayGeo(docs: TripDocs): TripDocs {
+  let changed = false
+  const bookings = docs.bookings.map(b => {
+    const g = b.kind === 'stay' && (b.lat == null || b.lng == null) ? stayGeo.get(b.id) : undefined
+    if (!g) return b
+    changed = true
+    return { ...b, lat: g.lat, lng: g.lng }
+  })
+  return changed ? { ...docs, bookings } : docs
+}
+
+async function locateOne(b: Booking): Promise<void> {
+  try {
+    const raw = await AsyncStorage.getItem(GEO_KEY(b.id))
+    const saved = raw ? JSON.parse(raw) as { lat?: unknown; lng?: unknown } : null
+    if (saved && typeof saved.lat === 'number' && typeof saved.lng === 'number') {
+      stayGeo.set(b.id, { lat: saved.lat, lng: saved.lng })
+      return
+    }
+  } catch { /* sin copia: se busca */ }
+  // El buscador admite 80 caracteres: nombre y lo que quepa de la dirección; si
+  // así no sale nada (dirección rara o cortada), solo el nombre.
+  const find = async (q: string) => {
+    const res = await searchPlaces(q.slice(0, STAY_QUERY_MAX).trim())
+    if (!res.ok) return undefined
+    // Mejor un resultado que sea alojamiento; si no hay, el primero con coordenadas.
+    const located = res.hits.filter((h): h is typeof h & { lat: number; lng: number } => h.lat != null && h.lng != null)
+    return located.find(h => h.types.includes('lodging') || h.types.includes('hotel')) ?? located[0]
+  }
+  const full = [b.title, b.subtitle].filter(Boolean).join(' ')
+  const hit = await find(full) ?? (full !== b.title ? await find(b.title) : undefined)
+  if (!hit) return
+  const geo = { lat: hit.lat, lng: hit.lng }
+  stayGeo.set(b.id, geo)
+  try { await AsyncStorage.setItem(GEO_KEY(b.id), JSON.stringify(geo)) } catch { /* solo memoria */ }
+  // Para el resto del grupo y la web; si no hay permiso de edición, se queda en el móvil.
+  try { await supabase?.from('accommodations').update(geo).eq('id', b.id).is('lat', null) } catch { /* sin permiso o sin red */ }
+}
+
+// Completa las coordenadas que falten. Devuelve los documentos con ellas puestas.
+async function locateStays(tripId: string, docs: TripDocs): Promise<TripDocs> {
+  const missing = docs.bookings.filter(b => b.kind === 'stay' && (b.lat == null || b.lng == null) && !stayGeo.has(b.id) && !stayTried.has(b.id))
+  if (missing.length > 0) {
+    for (const b of missing) stayTried.add(b.id)
+    const run = (async () => { for (const b of missing) await locateOne(b) })()
+    stayRuns.set(tripId, (stayRuns.get(tripId) ?? Promise.resolve()).then(() => run))
+  }
+  // Otras pantallas del mismo viaje esperan a la búsqueda en curso en vez de repetirla.
+  await stayRuns.get(tripId)
+  return withStayGeo(docs)
 }
 
 export function allFiles(docs: TripDocs | null): DocFile[] {
@@ -237,8 +305,16 @@ export function useTripDocs(tripId: string, enabled: boolean) {
     const current = fresh ?? cached
     for (const f of allFiles(current)) setState(f.id, checkLocal(tripId, f) ? 'saved' : (states.get(f.id) === 'loading' ? 'loading' : 'missing'))
     setLoading(false)
-    // Con datos frescos hay red: se guardan los archivos que falten.
-    if (fresh) void saveAll(tripId, allFiles(fresh))
+    // Con datos frescos hay red: se guardan los archivos que falten y se sitúan
+    // los alojamientos sin coordenadas.
+    if (fresh) {
+      void saveAll(tripId, allFiles(fresh))
+      void locateStays(tripId, fresh).then(async located => {
+        if (located === fresh) return
+        setDocs(located)
+        try { await AsyncStorage.setItem(KEY(tripId), JSON.stringify(located)) } catch { /* solo memoria */ }
+      })
+    }
   }, [tripId, enabled])
 
   useEffect(() => { void reload() }, [reload])

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { CARD_FIELD_MASK, CARD_TTL_DAYS, dayBands, isCardFresh, openStatus, pickSibling, visitFit, hasCoords, wantsSiblingHours, windowFit, withSiblingHours, photoUrl, toPlaceCard, type CardPeriod, type PlaceCard } from '../card'
+import { CARD_FIELD_MASK, CARD_TTL_DAYS, dayBands, fitsBands, isCardFresh, openStatus, pickSibling, visitFit, hasCoords, wantsSiblingHours, windowFit, withSiblingHours, photoUrl, toPlaceCard, type CardPeriod, type PlaceCard } from '../card'
 
 const NOW_ISO = '2026-12-08T10:00:00.000Z'
 
@@ -240,5 +240,19 @@ describe('dayBands', () => {
     expect(dayBands(bar, 6)).toEqual([{ openMin: 0, closeMin: 120 }])
     // Sábado noche a domingo: envuelve la semana.
     expect(dayBands({ periods: [p(6, 22, 3, 0)] }, 0)).toEqual([{ openMin: 0, closeMin: 180 }])
+  })
+})
+
+describe('fitsBands', () => {
+  const bands = [{ openMin: 540, closeMin: 1020 }]
+  it('sin horario conocido se da por buena; día cerrado, no', () => {
+    expect(fitsBands(null, 600, 60)).toBe(true)
+    expect(fitsBands([], 600, 60)).toBe(false)
+  })
+  it('la visita tiene que caber entera', () => {
+    expect(fitsBands(bands, 600, 60)).toBe(true)
+    expect(fitsBands(bands, 500, 60)).toBe(false)
+    expect(fitsBands(bands, 990, 60)).toBe(false)
+    expect(fitsBands(bands, 960, 60)).toBe(true)
   })
 })

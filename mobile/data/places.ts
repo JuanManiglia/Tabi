@@ -157,7 +157,8 @@ export const CATEGORY_LABEL: Record<string, string> = {
 
 // Trayecto entre dos paradas en Google Maps: para los tramos en transporte, que
 // Google no calcula por API en Japón pero sí en su app.
-export function legUrl(from: Stop, to: Stop, mode: string | null): string | null {
+type MapPoint = Pick<Stop, 'lat' | 'lng' | 'googlePlaceId'>
+export function legUrl(from: MapPoint, to: MapPoint, mode: string | null): string | null {
   if (from.lat == null || from.lng == null || to.lat == null || to.lng == null) return null
   const travel = mode === 'WALKING' ? 'walking' : mode === 'DRIVING' ? 'driving' : mode === 'BICYCLING' ? 'bicycling' : 'transit'
   let url = `https://www.google.com/maps/dir/?api=1&origin=${from.lat},${from.lng}&destination=${to.lat},${to.lng}&travelmode=${travel}`

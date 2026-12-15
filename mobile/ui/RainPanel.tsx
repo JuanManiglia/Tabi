@@ -55,11 +55,29 @@ export function RainPanel({ plan, day, stops, startOpen = false, onApplied, onPr
     </View>
   )
 
+  const count = wet.size === 1 ? '1 PARADA SE MOJA' : `${wet.size} PARADAS SE MOJAN`
+  // Plegado es una sola línea: avisa sin comerse la pantalla. El detalle y las
+  // salidas se abren al tocar.
+  if (!open) {
+    return (
+      <Pressable accessibilityRole="button" accessibilityState={{ expanded: false }} accessibilityLabel={`${plan.label ?? 'Lluvia'}. ${count}. ${options > 0 ? 'Ver cómo evitarla' : 'Ver detalle'}`} onPress={() => setOpen(true)} style={{ height: 44, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 12, backgroundColor: t.panel, borderLeftWidth: 3, borderLeftColor: t.warn }}>
+        <Text style={{ fontFamily: font.mono600, fontSize: 12, color: t.fg, letterSpacing: 0.6 }}>{plan.label ?? 'LLUVIA'}</Text>
+        <Text numberOfLines={1} style={{ flex: 1, fontFamily: font.mono, fontSize: 11, color: t.warn, letterSpacing: 0.6 }}>{count}{options > 0 ? ' · CÓMO EVITARLA' : ''}</Text>
+        <Text style={{ fontFamily: font.mono600, fontSize: 14, color: t.fg }}>↓</Text>
+      </Pressable>
+    )
+  }
+
   return (
     <View accessibilityRole="alert" style={{ backgroundColor: t.panel, borderTopWidth: 3, borderTopColor: t.warn, padding: 14, gap: 12 }}>
-      <View style={{ flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: 10 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
         <Text style={{ fontFamily: font.mono600, fontSize: 20, color: t.fg, letterSpacing: 0.4 }}>{plan.label ?? 'LLUVIA'}</Text>
-        <Text style={{ fontFamily: font.mono600, fontSize: 11, color: t.warn, letterSpacing: 0.8 }}>{wet.size === 1 ? '1 PARADA SE MOJA' : `${wet.size} PARADAS SE MOJAN`}</Text>
+        <Text numberOfLines={1} style={{ flex: 1, textAlign: 'right', fontFamily: font.mono600, fontSize: 11, color: t.warn, letterSpacing: 0.8 }}>{count}</Text>
+        {startOpen ? null : (
+          <Pressable accessibilityRole="button" accessibilityLabel="Plegar el aviso de lluvia" onPress={() => setOpen(false)} hitSlop={8} style={{ width: 36, height: 36, alignItems: 'center', justifyContent: 'center', backgroundColor: t.bg }}>
+            <Text style={{ fontFamily: font.mono600, fontSize: 14, color: t.fg }}>↑</Text>
+          </Pressable>
+        )}
       </View>
 
       {/* El día de un vistazo: franja de lluvia y una marca por parada, a su hora */}
@@ -92,18 +110,11 @@ export function RainPanel({ plan, day, stops, startOpen = false, onApplied, onPr
 
       {options === 0 ? (
         <Text style={{ fontFamily: font.sans, fontSize: 13, lineHeight: 18, color: t.body }}>
-          No hay un cambio que la evite: faltan paradas bajo techo con las que cruzarlas y ningún otro día seco de la zona está libre.
+          No hay un cambio que la evite sin estropear el día: no hay paradas bajo techo cerca y abiertas a esas horas con las que cruzarlas, ni otro día seco de la zona libre.
         </Text>
       ) : (
         <>
-          {/* En la hoja del mapa ya vienen abiertas y se cierra la hoja entera */}
-          {startOpen ? null : (
-            <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={() => setOpen(v => !v)} style={{ height: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 12, borderWidth: 1.5, borderColor: t.fg }}>
-              <Text style={{ fontFamily: font.cond700, fontSize: 15, color: t.fg, textTransform: 'uppercase', letterSpacing: 0.75 }}>{open ? 'Ocultar' : options === 1 ? 'Ver cómo evitarla' : 'Ver 2 formas de evitarla'}</Text>
-              <Text style={{ fontFamily: font.mono600, fontSize: 14, color: t.fg }}>{open ? '↑' : '↓'}</Text>
-            </Pressable>
-          )}
-          {open && replan ? (
+          {replan ? (
             <View style={{ gap: 8, paddingTop: 12, borderTopWidth: 1, borderTopColor: t.line }}>
               {caption('CAMBIAR EL ORDEN DE HOY')}
               {replan.changes.map(c => (
@@ -113,10 +124,19 @@ export function RainPanel({ plan, day, stops, startOpen = false, onApplied, onPr
                   <Text style={{ fontFamily: font.mono600, fontSize: 13, color: t.fg }}>~{c.toTime}</Text>
                 </View>
               ))}
-              {replan.stillWet.length + replan.fixedWet.length > 0 ? (
+              {/* Lo que cuesta en traslados: una línea, para decidir sabiendo el precio */}
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                <View style={{ width: 10, height: 10, backgroundColor: replan.extraKm > 0.3 ? t.warn : t.ok }} />
+                <Text style={{ flex: 1, fontFamily: font.mono600, fontSize: 11, color: replan.extraKm > 0.3 ? t.warn : t.body, letterSpacing: 0.7 }}>
+                  {Math.abs(replan.extraKm) <= 0.3 ? 'MISMOS TRASLADOS QUE AHORA'
+                    : `TRASLADOS: ${replan.extraKm > 0 ? '+' : '−'}${Math.abs(replan.extraKm).toFixed(1).replace('.', ',')} KM EN LÍNEA RECTA`}
+                </Text>
+              </View>
+              {replan.stillWet.length + replan.fixedWet.length + replan.farWet.length > 0 ? (
                 <Text style={{ fontFamily: font.sans, fontSize: 12, lineHeight: 17, color: t.body }}>
                   {[
-                    replan.stillWet.length > 0 ? (replan.stillWet.length === 1 ? 'Una parada sigue bajo la lluvia: no hay hueco bajo techo para cruzarla.' : `${replan.stillWet.length} paradas siguen bajo la lluvia: no hay huecos bajo techo para cruzarlas.`) : null,
+                    replan.stillWet.length > 0 ? (replan.stillWet.length === 1 ? 'Una parada sigue bajo la lluvia: no hay hueco bajo techo que encaje con su horario.' : `${replan.stillWet.length} paradas siguen bajo la lluvia: no hay huecos bajo techo que encajen con su horario.`) : null,
+                    replan.farWet.length > 0 ? (replan.farWet.length === 1 ? 'Una se queda donde está: cruzarla obligaba a ir y volver de otra zona.' : `${replan.farWet.length} se quedan donde están: cruzarlas obligaba a ir y volver de otra zona.`) : null,
                     replan.fixedWet.length > 0 ? (replan.fixedWet.length === 1 ? 'Una con entrada, reserva u hora fija no se mueve.' : `${replan.fixedWet.length} con entrada, reserva u hora fija no se mueven.`) : null,
                   ].filter(Boolean).join(' ')}
                 </Text>
@@ -125,7 +145,7 @@ export function RainPanel({ plan, day, stops, startOpen = false, onApplied, onPr
             </View>
           ) : null}
 
-          {open && swapDay ? (
+          {swapDay ? (
             <View style={{ gap: 8, paddingTop: 12, borderTopWidth: 1, borderTopColor: t.line }}>
               {caption('CAMBIAR EL DÍA ENTERO')}
               <View style={{ gap: 2 }}>
