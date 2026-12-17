@@ -8,6 +8,8 @@ import { Enter, TabBar, Tap } from '../../../ui'
 import { DEMO_TRIP_ID } from '../../../data/demo'
 import { refresh, useTrip } from '../../../data/tripStore'
 import { getTripSummary, subscribeTrip } from '../../../data/remote'
+import { getDraftMeta } from '../../../data/draft'
+import { isDraftTrip } from '../../../data/tripStore'
 import type { TripSummary } from '../../../data/remote'
 import { useSession } from '../../../data/auth'
 import { setUi } from '../../../data/uiState'
@@ -26,7 +28,7 @@ export default function Plan() {
 
   useEffect(() => {
     if (isDemo) return
-    void getTripSummary(tripId).then(setTrip)
+    void (isDraftTrip(tripId) ? getDraftMeta(tripId) : getTripSummary(tripId)).then(setTrip)
     void refresh(tripId)
     return subscribeTrip(tripId)
   }, [tripId, isDemo])

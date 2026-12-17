@@ -3,7 +3,7 @@ import NetInfo from '@react-native-community/netinfo'
 import { classifyError } from '@/lib/sync'
 import type { Op, Row, Sender, SendResult, Snapshot } from '@/lib/sync'
 import { supabase } from './supabase'
-import { configureRemote, flush, isOnline, loadedRealTrips, refresh, setOnline } from './tripStore'
+import { configureRemote, flush, isDraftTrip, isOnline, loadedRealTrips, refresh, setOnline } from './tripStore'
 
 export type TripSummary = { id: string; title: string; start_date: string | null; end_date: string | null; cover_url?: string | null }
 
@@ -86,7 +86,8 @@ export function onTripLiveChange(fn: (tripId: string) => void): () => void {
 let channelSeq = 0
 
 export function subscribeTrip(tripId: string): () => void {
-  if (!supabase) return () => {}
+  // Un borrador local no existe en el servidor: no hay nada que escuchar.
+  if (!supabase || isDraftTrip(tripId)) return () => {}
   const client = supabase
   openTripId = tripId
   let entry = watchers.get(tripId)

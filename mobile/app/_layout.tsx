@@ -8,11 +8,13 @@ import { IBMPlexSansCondensed_600SemiBold, IBMPlexSansCondensed_700Bold } from '
 import { IBMPlexSans_400Regular } from '@expo-google-fonts/ibm-plex-sans'
 import { useTheme } from '../theme'
 import { installDemo } from '../data/demo'
+import { installDraft } from '../data/draft'
 import { installRemote } from '../data/remote'
 import { onPushOpen } from '../data/push'
 
 SplashScreen.preventAutoHideAsync()
 installDemo()
+installDraft()
 installRemote()
 
 export default function RootLayout() {

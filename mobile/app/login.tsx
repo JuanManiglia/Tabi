@@ -1,11 +1,13 @@
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 import { Pressable, Text, View } from 'react-native'
-import { useRouter } from 'expo-router'
+import { useFocusEffect, useRouter } from 'expo-router'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { font, useTheme } from '../theme'
 import { getRedirectUrl, signInWithGoogle } from '../data/auth'
 import { supabase } from '../data/supabase'
 import { DEMO_TRIP_ID } from '../data/demo'
+import { listDrafts } from '../data/draft'
+import type { DraftMeta } from '../data/draft'
 
 export default function Login() {
   const t = useTheme()
@@ -13,6 +15,9 @@ export default function Login() {
   const insets = useSafeAreaInsets()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // Borradores hechos sin cuenta: se releen al volver a esta pantalla.
+  const [drafts, setDrafts] = useState<DraftMeta[]>([])
+  useFocusEffect(useCallback(() => { void listDrafts().then(setDrafts) }, []))
 
   const enter = async () => {
     setBusy(true)
@@ -41,6 +46,20 @@ export default function Login() {
         ) : (
           <Text style={{ fontFamily: font.mono600, fontSize: 12, color: t.warn, letterSpacing: 0.48 }}>FALTA CONFIGURACIÓN</Text>
         )}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityHint="Sin cuenta. Eliges lo que te apetece ver y sale un viaje montado"
+          onPress={() => router.push('/crear')}
+          style={{ height: 54, borderWidth: 1.5, borderColor: t.fg, alignItems: 'center', justifyContent: 'center' }}
+        >
+          <Text style={{ fontFamily: font.cond700, fontSize: 17, color: t.fg, textTransform: 'uppercase', letterSpacing: 0.68 }}>Crear mi viaje a Japón</Text>
+        </Pressable>
+        {drafts.map(d => (
+          <Pressable key={d.id} accessibilityRole="button" accessibilityLabel={`Abrir tu borrador: ${d.title}`} onPress={() => router.push({ pathname: '/viaje/[tripId]', params: { tripId: d.id } })} style={{ minHeight: 54, paddingHorizontal: 14, justifyContent: 'center', gap: 2, backgroundColor: t.panel, borderLeftWidth: 3, borderLeftColor: t.accent }}>
+            <Text style={{ fontFamily: font.mono, fontSize: 10, color: t.dim, letterSpacing: 0.8 }}>TU BORRADOR · {d.days} DÍAS</Text>
+            <Text numberOfLines={1} style={{ fontFamily: font.cond700, fontSize: 17, color: t.fg, textTransform: 'uppercase', letterSpacing: 0.4 }}>{d.title}</Text>
+          </Pressable>
+        ))}
         <Pressable
           accessibilityRole="button"
           onPress={() => router.push({ pathname: '/viaje/[tripId]', params: { tripId: DEMO_TRIP_ID } })}

@@ -8,6 +8,7 @@ import { font, useTheme } from '../theme'
 import { Chip, Enter, Flap, Scrim, Tap, useParallax } from '../ui'
 import { signOut, unsentBeforeSignOut, useSession } from '../data/auth'
 import { listTrips } from '../data/remote'
+import { uploadDrafts } from '../data/draft'
 import type { TripSummary } from '../data/remote'
 import { formatRange, pad2 } from '../data/places'
 
@@ -61,7 +62,11 @@ export default function Viajes() {
   const [data, setData] = useState<{ trips: TripSummary[]; fromCache: boolean } | null>(null)
   const [refreshing, setRefreshing] = useState(false)
 
-  const load = useCallback(async () => { setData(await listTrips()) }, [])
+  // Antes de listar: lo creado sin cuenta en este móvil pasa a ser un viaje más.
+  const load = useCallback(async () => {
+    await uploadDrafts()
+    setData(await listTrips())
+  }, [])
   useEffect(() => { if (session) void load() }, [session, load])
 
   const onRefresh = async () => {
@@ -160,7 +165,10 @@ export default function Viajes() {
 
   const topBar = (
     <View style={{ position: 'absolute', top: 0, left: 0, right: 0, paddingTop: insets.top + 10, paddingHorizontal: 20, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-      <Text style={{ fontFamily: font.mono600, fontSize: 12, color: t.fg, letterSpacing: 1.2 }}>TABI · {pad2(items.length)} {items.length === 1 ? 'VIAJE' : 'VIAJES'}</Text>
+      <Text numberOfLines={1} style={{ flex: 1, fontFamily: font.mono600, fontSize: 12, color: t.fg, letterSpacing: 1.2 }}>TABI · {pad2(items.length)} {items.length === 1 ? 'VIAJE' : 'VIAJES'}</Text>
+      <Pressable accessibilityRole="button" accessibilityLabel="Crear un viaje nuevo" onPress={() => router.push('/crear')} style={{ minHeight: 44, justifyContent: 'center', paddingLeft: 16 }}>
+        <Text style={{ fontFamily: font.mono600, fontSize: 12, color: t.accentText, letterSpacing: 0.48 }}>+ CREAR</Text>
+      </Pressable>
       <Pressable accessibilityRole="button" disabled={leaving} onPress={() => { void exit() }} style={{ minHeight: 44, justifyContent: 'center', paddingLeft: 16, opacity: leaving ? 0.5 : 1 }}>
         <Text style={{ fontFamily: font.mono600, fontSize: 12, color: t.fg, letterSpacing: 0.48 }}>{leaving ? 'SALIENDO…' : 'SALIR'}</Text>
       </Pressable>

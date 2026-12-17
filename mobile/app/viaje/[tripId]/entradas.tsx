@@ -7,6 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { font, useTheme } from '../../../theme'
 import { Enter, TabBar, Tap } from '../../../ui'
 import { DEMO_TRIP_ID } from '../../../data/demo'
+import { isDraftTrip } from '../../../data/tripStore'
 import { useTrip } from '../../../data/tripStore'
 import { useSession } from '../../../data/auth'
 import { allFiles, ensureLocal, isImage, useFileStates, useTripDocs } from '../../../data/docs'
@@ -54,6 +55,7 @@ export default function Entradas() {
   const insets = useSafeAreaInsets()
   const { tripId } = useLocalSearchParams<{ tripId: string }>()
   const isDemo = tripId === DEMO_TRIP_ID
+  const isDraft = isDraftTrip(tripId)
   const { session } = useSession()
   const { view } = useTrip(tripId)
   const { docs, fromCache, loading, reload } = useTripDocs(tripId, !isDemo)
@@ -286,10 +288,10 @@ export default function Entradas() {
         {isDemo || empty || (!loading && !docs) ? (
           <View style={{ marginHorizontal: 20, padding: 18, gap: 6, backgroundColor: t.panel, borderLeftWidth: 3, borderLeftColor: t.line }}>
             <Text style={{ fontFamily: font.cond700, fontSize: 24, color: t.fg, textTransform: 'uppercase' }}>
-              {isDemo ? 'La demo no tiene entradas' : empty ? 'Sin reservas todavía' : 'No se pudo cargar'}
+              {isDemo ? 'La demo no tiene entradas' : isDraft ? 'Aún sin entradas' : empty ? 'Sin reservas todavía' : 'No se pudo cargar'}
             </Text>
             <Text style={{ fontFamily: font.sans, fontSize: 15, lineHeight: 24, color: t.body }}>
-              {isDemo ? 'Entra con tu cuenta para ver las de tus viajes.' : empty ? 'Añade vuelos, alojamientos y entradas en la web; aparecerán aquí con sus archivos.' : 'Sin conexión y sin copia guardada. Tira hacia abajo para reintentar.'}
+              {isDemo ? 'Entra con tu cuenta para ver las de tus viajes.' : isDraft ? 'Este viaje vive solo en tu móvil. Entra con tu cuenta para guardarlo y añadirle vuelos, alojamientos y entradas.' : empty ? 'Añade vuelos, alojamientos y entradas en la web; aparecerán aquí con sus archivos.' : 'Sin conexión y sin copia guardada. Tira hacia abajo para reintentar.'}
             </Text>
           </View>
         ) : null}

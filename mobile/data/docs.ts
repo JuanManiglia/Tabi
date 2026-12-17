@@ -3,6 +3,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage'
 import { Directory, File, Paths } from 'expo-file-system'
 import { supabase } from './supabase'
 import { searchPlaces } from './search'
+import { isDraftTrip } from './tripStore'
 
 // Reservas y archivos del viaje (vuelos, alojamientos, entradas, documentos).
 // La lista se guarda en el móvil y los archivos se descargan a disco, para
@@ -308,7 +309,8 @@ export function useTripDocs(tripId: string, enabled: boolean) {
   useEffect(() => { shownTrip.current = tripId }, [tripId])
 
   const reload = useCallback(async () => {
-    if (!enabled) return
+    // Los borradores locales no tienen reservas ni archivos en el servidor.
+    if (!enabled || isDraftTrip(tripId)) { setLoading(false); return }
     setLoading(true)
     let cached: TripDocs | null = null
     try {

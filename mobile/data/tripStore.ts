@@ -6,6 +6,9 @@ import { clearTripStates, countPendingOps, loadTripState, saveTripState } from '
 export type { NewOp, TripView }
 
 export const DEMO_TRIP_ID = 'demo-kioto'
+// Borradores creados en el móvil sin cuenta: viven solo aquí hasta que se suben.
+export const DRAFT_PREFIX = 'draft-'
+export const isDraftTrip = (tripId: string) => tripId.startsWith(DRAFT_PREFIX)
 
 // La lógica vive en lib/sync/store.ts (pura y con tests); aquí se cablean dos
 // almacenes con SQLite: el de la demo (servidor falso) y el real (Supabase).
@@ -24,18 +27,23 @@ type Wiring = { send: Sender; pull: (tripId: string) => Promise<Snapshot | null>
 
 const demoDeps = makeDeps()
 const remoteDeps = makeDeps()
+const draftDeps = makeDeps()
 const demoStore = createTripStore(demoDeps)
 const remoteStore = createTripStore(remoteDeps)
+const draftStore = createTripStore(draftDeps)
 
 export function configureDemo(w: Wiring) { Object.assign(demoDeps, w) }
 export function configureRemote(w: Wiring) { Object.assign(remoteDeps, w) }
+export function configureDraft(w: Wiring) { Object.assign(draftDeps, w) }
 
-const storeFor = (tripId: string) => (tripId === DEMO_TRIP_ID ? demoStore : remoteStore)
+const storeFor = (tripId: string) => (tripId === DEMO_TRIP_ID ? demoStore : isDraftTrip(tripId) ? draftStore : remoteStore)
+// Tras escribir un borrador en disco: se suelta lo que hubiera en memoria para leerlo de nuevo.
+export const resetDrafts = () => draftStore.clear()
 
 // Viajes reales tocados en esta sesión: son los que se vacían al volver la red.
 const loadedReal = new Set<string>()
 function track(tripId: string) {
-  if (tripId !== DEMO_TRIP_ID) loadedReal.add(tripId)
+  if (tripId !== DEMO_TRIP_ID && !isDraftTrip(tripId)) loadedReal.add(tripId)
 }
 export const loadedRealTrips = () => [...loadedReal]
 

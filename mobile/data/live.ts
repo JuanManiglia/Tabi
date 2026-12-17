@@ -3,7 +3,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage'
 import { onTripLiveChange } from './remote'
 import { PHOTO_BASE } from './search'
 import { supabase } from './supabase'
-import { isOnline } from './tripStore'
+import { isDraftTrip, isOnline } from './tripStore'
 
 // Grupo en vivo y modo guía: quiénes forman el viaje y quién guía ahora mismo.
 // Se guarda en el móvil para arrancar sin conexión. Los cambios en directo
@@ -121,7 +121,9 @@ async function load(tripId: string) {
   void persist(tripId)
 }
 
-export function useTripLive(tripId: string, enabled: boolean): TripLive {
+export function useTripLive(tripId: string, on: boolean): TripLive {
+  // Un borrador local no tiene grupo.
+  const enabled = on && !isDraftTrip(tripId)
   useEffect(() => {
     if (!enabled) return
     void load(tripId)
@@ -256,6 +258,7 @@ async function sendNotify(tripId: string, kind: 'visited' | 'plan', stopId?: str
 }
 
 export function notifyGroup(tripId: string, kind: 'visited' | 'plan', stopId?: string): void {
+  if (isDraftTrip(tripId)) return
   if (kind === 'visited') {
     void sendNotify(tripId, kind, stopId)
     return

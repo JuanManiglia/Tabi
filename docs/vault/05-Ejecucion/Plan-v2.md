@@ -144,6 +144,22 @@ duración y época. Funciona sin registro. La versión en grupo llega justo desp
 **Restricción:** solo fotos con licencia reutilizable (Wikimedia Commons, Unsplash con
 atribución, propias).
 
+**Concretado el 15 dic 2026:**
+- Catálogo: ruta clásica y extras (Tokio, Kioto, Osaka, Nara, Hiroshima, Miyajima,
+  Hakone o Kawaguchiko, Kanazawa, Takayama, Nikko, Kamakura, Koyasan), unos 250 lugares.
+- Vive en una tabla de Supabase, de lectura pública, editable desde una página de la
+  web (`/admin/catalogo`) solo para las cuentas de una tabla de administradores.
+- Fotos de Wikimedia Commons, con autor y licencia guardados, aprobadas una a una.
+- Sin cuenta se hace todo: deslizar, ver el borrador y tocarlo; el viaje vive en el
+  móvil. La cuenta se pide para conservarlo, compartirlo o añadir entradas, y el
+  borrador se sube tal cual.
+- El borrador se monta por reglas en el móvil, sin IA ni red. Con cuenta, un botón
+  opcional pedirá a la IA que lo repase (después).
+- Antes de deslizar: cuántos días (o fechas, opcional) y ritmo.
+- Dos mazos: 8 a 10 tarjetas de gustos y luego unas 30 de lugares a medida.
+- Orden: primero el recorrido entero con unas 40 fichas de Tokio y Kioto; después se
+  llena el catálogo y se hace la página de administración.
+
 ### V17 · En la calle, la ficha es el centro
 **Decisión:** tocar una parada en Hoy abre su ficha a pantalla completa con un mapa
 pequeño de orientación, botones fijos de Cómo llegar y Marcar visitado, y deslizar
