@@ -2,6 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage'
 import NetInfo from '@react-native-community/netinfo'
 import { classifyError } from '@/lib/sync'
 import type { Op, Row, Sender, SendResult, Snapshot } from '@/lib/sync'
+import { deleteTripState } from './db'
 import { supabase } from './supabase'
 import { configureRemote, flush, isDraftTrip, isOnline, loadedRealTrips, refresh, setOnline } from './tripStore'
 
@@ -168,6 +169,27 @@ export async function listTrips(): Promise<{ trips: TripSummary[]; fromCache: bo
     } catch { /* cae a la caché */ }
   }
   return { trips: await readCache(), fromCache: true }
+}
+
+export type DeleteTripResult = 'ok' | 'offline' | 'forbidden' | 'error'
+
+// Elimina un viaje del servidor, con todo lo que cuelga de él (días, paradas,
+// reservas, gastos: se van en cascada). Solo puede quien lo creó: para los demás
+// el servidor no borra nada y no da error, así que se mira cuántas filas cayeron.
+export async function deleteTrip(tripId: string): Promise<DeleteTripResult> {
+  if (!supabase || !isOnline()) return 'offline'
+  try {
+    const res = await supabase.from('trips').delete().eq('id', tripId).select('id')
+    if (res.error) return res.status === 0 ? 'offline' : 'error'
+    if (!res.data || res.data.length === 0) return 'forbidden'
+    deleteTripState(tripId)
+    try {
+      await AsyncStorage.setItem(TRIPS_KEY, JSON.stringify((await readCache()).filter(trip => trip.id !== tripId)))
+    } catch { /* sin caché */ }
+    return 'ok'
+  } catch {
+    return 'offline'
+  }
 }
 
 let installed = false

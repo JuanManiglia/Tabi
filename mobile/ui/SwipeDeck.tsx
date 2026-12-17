@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { Animated, Easing, PanResponder, Pressable, Text, View, useWindowDimensions } from 'react-native'
+import { Animated, Easing, Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native'
+import type { NativeScrollEvent, NativeSyntheticEvent } from 'react-native'
 import { Image } from 'expo-image'
 import { font, useTheme } from '../theme'
 
@@ -13,14 +14,10 @@ export type DeckCard = {
   photos: DeckPhoto[] // la primera es la portada; con más de una hay carrusel
 }
 
-const TAP_SLOP = 8 // px que puede moverse un dedo y seguir siendo un toque
-const THROW_PX = 90
-const THROW_V = 0.6
-
-// Mazo de tarjetas que se deslizan: a la derecha "sí", a la izquierda "no".
-// Tocar la mitad derecha o izquierda de la foto pasa a la siguiente o la anterior.
-// Los dos botones hacen lo mismo que el gesto, para quien no puede o no quiere
-// deslizar. El padre decide qué tarjeta toca (`index`) y recibe cada respuesta.
+// Mazo de tarjetas. Deslizar a los lados pasa las fotos de la tarjeta (también
+// vale tocar la mitad derecha o izquierda); "sí" y "no" se deciden solo con los
+// dos botones, que lanzan la tarjeta hacia su lado. El padre decide qué tarjeta
+// toca (`index`) y recibe cada respuesta.
 export function SwipeDeck({ cards, index, onAnswer, yes = 'Me interesa', no = 'Paso' }: {
   cards: DeckCard[]
   index: number
@@ -32,69 +29,55 @@ export function SwipeDeck({ cards, index, onAnswer, yes = 'Me interesa', no = 'P
   const win = useWindowDimensions()
   // Dos posiciones que se alternan: la tarjeta de arriba usa una y la siguiente
   // la otra. Así, al salir una, la de debajo ya está quieta en su sitio y no hay
-  // que recolocar nada mientras se ve (eso era el salto).
+  // que recolocar nada mientras se ve.
   const slots = useRef([new Animated.ValueXY(), new Animated.ValueXY()]).current
   const pos = slots[index % 2]
   const busy = useRef(false)
   const card = cards[index]
   const next = cards[index + 1]
 
-  // Foto visible de cada tarjeta, por id.
+  // Ancho de la zona de fotos (igual en las dos tarjetas) y foto visible por id.
+  const [photoW, setPhotoW] = useState(0)
   const [photoAt, setPhotoAt] = useState<Record<string, number>>({})
+  const scrollers = useRef<Record<string, React.ComponentRef<typeof ScrollView> | null>>({})
 
   // La posición de la tarjeta que acaba de salir vuelve al centro cuando ya no se
   // ve, lista para la que viene detrás. Y se van bajando las fotos siguientes.
   useEffect(() => {
     slots[(index + 1) % 2].setValue({ x: 0, y: 0 })
     busy.current = false
-    const ahead = cards.slice(index + 1, index + 4).flatMap(c => c.photos.slice(0, 1).map(p => p.url))
-    const rest = (cards[index]?.photos ?? []).slice(1).map(p => p.url)
-    const urls = [...rest, ...ahead]
+    const mine = (cards[index]?.photos ?? []).slice(1).map(p => p.url)
+    const ahead = cards.slice(index + 1, index + 3).flatMap(c => c.photos.map(p => p.url))
+    const urls = [...mine, ...ahead]
     if (urls.length > 0) void Image.prefetch(urls)
   }, [index, cards, slots])
 
-  const answer = (liked: boolean, velocity = 0) => {
+  const answer = (liked: boolean) => {
     if (!card || busy.current) return
     busy.current = true
-    const duration = Math.max(140, Math.min(260, 260 - Math.abs(velocity) * 60))
     Animated.timing(pos, {
       toValue: { x: (liked ? 1 : -1) * win.width * 1.3, y: 0 },
-      duration,
+      duration: 260,
       easing: Easing.out(Easing.quad),
       useNativeDriver: true,
     }).start(() => onAnswer(card, liked))
   }
-  const turn = (dir: 1 | -1) => {
-    if (!card || card.photos.length < 2) return
-    setPhotoAt(prev => {
-      const at = prev[card.id] ?? 0
-      const to = Math.max(0, Math.min(card.photos.length - 1, at + dir))
-      return to === at ? prev : { ...prev, [card.id]: to }
-    })
+
+  const setAt = (id: string, to: number) => setPhotoAt(prev => (prev[id] ?? 0) === to ? prev : { ...prev, [id]: to })
+  const onSettle = (c: DeckCard) => (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    if (photoW <= 0) return
+    const to = Math.round(e.nativeEvent.contentOffset.x / photoW)
+    setAt(c.id, Math.max(0, Math.min(c.photos.length - 1, to)))
   }
-
-  // El gesto se crea una vez; lee lo vigente por referencia.
-  const live = useRef({ answer, turn, pos, mid: win.width / 2 })
-  live.current = { answer, turn, pos, mid: win.width / 2 }
-
-  const pan = useRef(PanResponder.create({
-    onStartShouldSetPanResponder: () => true,
-    onMoveShouldSetPanResponder: (_, g) => Math.abs(g.dx) > TAP_SLOP && Math.abs(g.dx) > Math.abs(g.dy),
-    onPanResponderMove: (_, g) => { if (!busy.current) live.current.pos.setValue({ x: g.dx, y: g.dy * 0.2 }) },
-    onPanResponderRelease: (_, g) => {
-      const { answer: go, turn: flip, pos: p, mid } = live.current
-      if (Math.abs(g.dx) < TAP_SLOP && Math.abs(g.dy) < TAP_SLOP) {
-        // La tarjeta está centrada en la pantalla: mitad derecha, foto siguiente.
-        flip(g.x0 > mid ? 1 : -1)
-        return
-      }
-      if (Math.abs(g.dx) > THROW_PX || Math.abs(g.vx) > THROW_V) go(g.dx > 0, g.vx)
-      else Animated.spring(p, { toValue: { x: 0, y: 0 }, useNativeDriver: true, speed: 18, bounciness: 5 }).start()
-    },
-    onPanResponderTerminate: () => {
-      Animated.spring(live.current.pos, { toValue: { x: 0, y: 0 }, useNativeDriver: true, speed: 18, bounciness: 5 }).start()
-    },
-  })).current
+  // Tocar: mitad derecha de la pantalla, foto siguiente; izquierda, la anterior.
+  const tap = (c: DeckCard, pageX: number) => {
+    if (c.photos.length < 2 || photoW <= 0) return
+    const at = photoAt[c.id] ?? 0
+    const to = Math.max(0, Math.min(c.photos.length - 1, at + (pageX > win.width / 2 ? 1 : -1)))
+    if (to === at) return
+    scrollers.current[c.id]?.scrollTo({ x: to * photoW, animated: true })
+    setAt(c.id, to)
+  }
 
   if (!card) return null
 
@@ -106,35 +89,60 @@ export function SwipeDeck({ cards, index, onAnswer, yes = 'Me interesa', no = 'P
   const nextScale = lift.interpolate({ inputRange: [0, 1], outputRange: [0.95, 1] })
   const nextOpacity = lift.interpolate({ inputRange: [0, 1], outputRange: [0.55, 1] })
 
+  // Las dos tarjetas se pintan igual (mismo carrusel): al pasar la de debajo
+  // arriba no cambia nada de lo que hay dentro y no parpadea.
   const face = (c: DeckCard, top: boolean) => {
     const at = Math.min(photoAt[c.id] ?? 0, Math.max(0, c.photos.length - 1))
     const photo = c.photos[at]
     return (
       <View style={{ flex: 1, backgroundColor: t.panel, borderWidth: 1, borderColor: t.line }}>
-        <View style={{ flex: 1, backgroundColor: t.photo, overflow: 'hidden' }}>
-          {photo ? <Image source={photo.url} recyclingKey={c.id} contentFit="cover" transition={120} style={{ flex: 1 }} accessible={false} /> : (
+        <View
+          style={{ flex: 1, backgroundColor: t.photo, overflow: 'hidden' }}
+          onLayout={e => { const w = Math.round(e.nativeEvent.layout.width); if (w > 0 && w !== photoW) setPhotoW(w) }}
+        >
+          {c.photos.length === 0 ? (
             <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
               <Text style={{ fontFamily: font.mono, fontSize: 11, color: t.dim, letterSpacing: 1 }}>SIN FOTO</Text>
             </View>
-          )}
+          ) : photoW > 0 ? (
+            <ScrollView
+              ref={r => { scrollers.current[c.id] = r }}
+              horizontal
+              pagingEnabled
+              scrollEnabled={top && c.photos.length > 1}
+              showsHorizontalScrollIndicator={false}
+              bounces={false}
+              overScrollMode="never"
+              decelerationRate="fast"
+              scrollEventThrottle={16}
+              onMomentumScrollEnd={onSettle(c)}
+              style={{ flex: 1 }}
+            >
+              {c.photos.map(p => (
+                <Pressable key={p.url} onPress={e => tap(c, e.nativeEvent.pageX)} style={{ width: photoW, height: '100%' }} accessible={false}>
+                  <Image source={p.url} contentFit="cover" transition={120} style={{ flex: 1 }} accessible={false} />
+                </Pressable>
+              ))}
+            </ScrollView>
+          ) : null}
           {c.photos.length > 1 ? (
-            <View style={{ position: 'absolute', top: 8, left: 8, right: 8, flexDirection: 'row', gap: 4 }}>
+            <View pointerEvents="none" style={{ position: 'absolute', top: 8, left: 8, right: 8, flexDirection: 'row', gap: 4 }}>
               {c.photos.map((p, i) => (
                 <View key={p.url} style={{ flex: 1, height: 3, backgroundColor: i === at ? '#F2F0EA' : 'rgba(242,240,234,0.35)' }} />
               ))}
             </View>
           ) : null}
           {photo?.credit ? (
-            <View style={{ position: 'absolute', right: 0, bottom: 0, maxWidth: '80%', backgroundColor: 'rgba(0,0,0,0.55)', paddingHorizontal: 6, paddingVertical: 3 }}>
+            <View pointerEvents="none" style={{ position: 'absolute', right: 0, bottom: 0, maxWidth: '80%', backgroundColor: 'rgba(0,0,0,0.55)', paddingHorizontal: 6, paddingVertical: 3 }}>
               <Text numberOfLines={1} style={{ fontFamily: font.mono, fontSize: 8, color: '#F2F0EA', letterSpacing: 0.3 }}>{photo.credit}</Text>
             </View>
           ) : null}
           {top ? (
             <>
-              <Animated.View style={{ position: 'absolute', top: 24, left: 16, opacity: yesOpacity, backgroundColor: t.ok, paddingHorizontal: 10, paddingVertical: 6 }}>
+              <Animated.View pointerEvents="none" style={{ position: 'absolute', top: 24, left: 16, opacity: yesOpacity, backgroundColor: t.ok, paddingHorizontal: 10, paddingVertical: 6 }}>
                 <Text style={{ fontFamily: font.cond700, fontSize: 18, color: t.bg, letterSpacing: 0.9 }}>SÍ</Text>
               </Animated.View>
-              <Animated.View style={{ position: 'absolute', top: 24, right: 16, opacity: noOpacity, backgroundColor: t.fg, paddingHorizontal: 10, paddingVertical: 6 }}>
+              <Animated.View pointerEvents="none" style={{ position: 'absolute', top: 24, right: 16, opacity: noOpacity, backgroundColor: t.fg, paddingHorizontal: 10, paddingVertical: 6 }}>
                 <Text style={{ fontFamily: font.cond700, fontSize: 18, color: t.bg, letterSpacing: 0.9 }}>NO</Text>
               </Animated.View>
             </>
@@ -156,7 +164,7 @@ export function SwipeDeck({ cards, index, onAnswer, yes = 'Me interesa', no = 'P
     <View style={{ flex: 1, gap: 14 }}>
       <View style={{ flex: 1 }}>
         {/* Las dos tarjetas llevan su id como clave: al pasar la de debajo arriba es
-            la misma vista, con la foto ya pintada, y no parpadea. */}
+            la misma vista, con la foto ya pintada. */}
         {next ? (
           <Animated.View key={next.id} pointerEvents="none" style={[fill, { opacity: nextOpacity, transform: [{ scale: nextScale }] }]}>
             {face(next, false)}
@@ -164,9 +172,7 @@ export function SwipeDeck({ cards, index, onAnswer, yes = 'Me interesa', no = 'P
         ) : null}
         <Animated.View
           key={card.id}
-          {...pan.panHandlers}
-          accessible
-          accessibilityLabel={`${card.kicker ? `${card.kicker}. ` : ''}${card.title}. ${card.body ?? ''} Desliza a la derecha si te interesa, a la izquierda si no.${many ? ' Toca la foto para ver más.' : ''}`}
+          accessibilityLabel={`${card.kicker ? `${card.kicker}. ` : ''}${card.title}. ${card.body ?? ''}${many ? ` ${card.photos.length} fotos: desliza a los lados para verlas.` : ''} Decide con los botones de abajo.`}
           style={[fill, { transform: [{ translateX: pos.x }, { translateY: pos.y }, { rotate }] }]}
         >
           {face(card, true)}

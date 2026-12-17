@@ -5,7 +5,7 @@ import { cityOf } from '@/lib/create/cities'
 import type { Draft } from '@/lib/create/draft'
 import type { Pace } from '@/lib/create/types'
 import { newId } from '@/lib/places/search'
-import { loadTripState, saveTripState } from './db'
+import { deleteTripState, loadTripState, saveTripState } from './db'
 import type { TripSummary } from './remote'
 import { supabase } from './supabase'
 import { DRAFT_PREFIX, configureDraft, resetDrafts } from './tripStore'
@@ -118,6 +118,16 @@ export async function createDraftTrip(draft: Draft, input: { pace: Pace; startDa
     await AsyncStorage.setItem(LIST_KEY, JSON.stringify([meta, ...(await listDrafts())]))
   } catch { /* el viaje queda guardado aunque no salga en la lista */ }
   return tripId
+}
+
+// Elimina un borrador de este móvil. No está en ningún otro sitio: no se recupera.
+export async function deleteDraft(tripId: string): Promise<void> {
+  servers.delete(tripId)
+  deleteTripState(tripId)
+  resetDrafts()
+  try {
+    await AsyncStorage.setItem(LIST_KEY, JSON.stringify((await listDrafts()).filter(d => d.id !== tripId)))
+  } catch { /* se queda en la lista; al abrirlo saldrá vacío */ }
 }
 
 // ── Subida al entrar con cuenta ──────────────────────────────────────────────

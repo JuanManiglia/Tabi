@@ -247,7 +247,7 @@ export default function Crear() {
           <ScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 16, gap: 18 }}>
             {heading(liked.length === 0 ? 'No elegiste ningún lugar' : 'Tu viaje')}
             {liked.length === 0 ? (
-              <Text style={{ fontFamily: font.sans, fontSize: 15, lineHeight: 22, color: t.body }}>Vuelve atrás y desliza a la derecha lo que te apetezca ver.</Text>
+              <Text style={{ fontFamily: font.sans, fontSize: 15, lineHeight: 22, color: t.body }}>Vuelve atrás y marca «Me interesa» en lo que te apetezca ver.</Text>
             ) : (
               <>
                 <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>

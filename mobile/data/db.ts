@@ -82,6 +82,18 @@ export async function clearTripStates(keepId: string): Promise<void> {
   }
 }
 
+// Borra lo guardado de un solo viaje (al eliminarlo).
+export function deleteTripState(tripId: string): void {
+  memory.delete(tripId)
+  AsyncStorage.removeItem(FALLBACK_PREFIX + tripId).catch(() => { /* sin reserva guardada */ })
+  if (!db) return
+  try {
+    db.runSync('DELETE FROM trip_state WHERE trip_id = ?', [tripId])
+  } catch (e) {
+    console.warn('deleteTripState', e)
+  }
+}
+
 // Cambios sin enviar guardados en el móvil, sumando todos los viajes salvo el indicado.
 export function countPendingOps(keepId: string): number {
   const size = (raw: string): number => {

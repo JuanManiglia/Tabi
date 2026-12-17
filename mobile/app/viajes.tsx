@@ -7,7 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { font, useTheme } from '../theme'
 import { Chip, Enter, Flap, Scrim, Tap, useParallax } from '../ui'
 import { signOut, unsentBeforeSignOut, useSession } from '../data/auth'
-import { listTrips } from '../data/remote'
+import { deleteTrip, listTrips } from '../data/remote'
 import { uploadDrafts } from '../data/draft'
 import type { TripSummary } from '../data/remote'
 import { formatRange, pad2 } from '../data/places'
@@ -97,6 +97,36 @@ export default function Viajes() {
   }
   const open = (id: string) => router.push({ pathname: '/viaje/[tripId]', params: { tripId: id } })
 
+  // Eliminar un viaje: mantener pulsado y confirmar. No se puede deshacer.
+  const [removing, setRemoving] = useState<string | null>(null)
+  const remove = async (trip: TripSummary) => {
+    setRemoving(trip.id)
+    const result = await deleteTrip(trip.id)
+    setRemoving(null)
+    if (result === 'ok') {
+      setData(prev => (prev ? { ...prev, trips: prev.trips.filter(x => x.id !== trip.id) } : prev))
+      return
+    }
+    Alert.alert(
+      'No se ha eliminado',
+      result === 'offline' ? 'Hace falta conexión para eliminar un viaje. Prueba de nuevo cuando la tengas.'
+        : result === 'forbidden' ? 'Solo quien creó el viaje puede eliminarlo.'
+        : 'El servidor no lo ha permitido. Prueba de nuevo en un momento.',
+    )
+  }
+  const askRemove = (trip: TripSummary) => {
+    if (removing) return
+    Alert.alert(
+      `¿Eliminar «${trip.title}»?`,
+      'Se borra para todo el grupo, con sus días, paradas, reservas y gastos. No se puede deshacer.',
+      [
+        { text: 'Cancelar', style: 'cancel' },
+        { text: 'Eliminar', style: 'destructive', onPress: () => { void remove(trip) } },
+      ],
+      { cancelable: true },
+    )
+  }
+
   if (!loading && !session) return <Redirect href="/login" />
 
   const now = new Date()
@@ -130,8 +160,12 @@ export default function Viajes() {
         <Tap
           accessibilityRole="button"
           accessibilityLabel={`${trip.title}. ${item.status}`}
+          accessibilityHint="Mantén pulsado para eliminarlo"
           onPress={() => open(trip.id)}
+          onLongPress={() => askRemove(trip)}
+          disabled={removing === trip.id}
           style={{
+            opacity: removing === trip.id ? 0.4 : 1,
             flexDirection: 'row', alignItems: 'stretch', marginHorizontal: 20, marginBottom: 8, minHeight: 84,
             backgroundColor: t.panel, borderLeftWidth: 3, borderLeftColor: dimmed ? t.line : t.accent, overflow: 'hidden',
           }}
@@ -222,6 +256,15 @@ export default function Viajes() {
                 </Text>
                 <Text style={{ fontFamily: font.mono600, fontSize: 18, color: t.onAccent }}>→</Text>
               </Tap>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Eliminar ${hero.trip.title}`}
+                disabled={removing === hero.trip.id}
+                onPress={() => askRemove(hero.trip)}
+                style={{ alignSelf: 'flex-start', minHeight: 44, justifyContent: 'center', opacity: removing === hero.trip.id ? 0.4 : 1 }}
+              >
+                <Text style={{ fontFamily: font.mono, fontSize: 11, color: t.dim, letterSpacing: 0.66 }}>{removing === hero.trip.id ? 'ELIMINANDO…' : 'ELIMINAR VIAJE'}</Text>
+              </Pressable>
             </Enter>
           </>
         ) : (
@@ -246,6 +289,9 @@ export default function Viajes() {
         {later.length > 0 ? <>{section('DESPUÉS', later.length)}{later.map(i => row(i, false))}</> : null}
         {undated.length > 0 ? <>{section('SIN FECHAS', undated.length)}{undated.map(i => row(i, false))}</> : null}
         {past.length > 0 ? <>{section('HECHOS', past.length)}{past.map(i => row(i, true))}</> : null}
+        {later.length + undated.length + past.length > 0 ? (
+          <Text style={{ paddingHorizontal: 20, paddingTop: 10, fontFamily: font.mono, fontSize: 10, color: t.dim, letterSpacing: 0.6 }}>MANTÉN PULSADO UN VIAJE PARA ELIMINARLO</Text>
+        ) : null}
         {topBar}
       </Animated.ScrollView>
     </View>
