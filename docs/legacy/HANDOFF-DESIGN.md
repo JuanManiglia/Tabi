@@ -19,7 +19,7 @@
 
 ## 1. Estado al entregar
 
-- Roadmap completo P0/P1/P2 (ver `docs/ROADMAP.md`). Migración 029 aplicada según el usuario (confirmar si dudas: las features degradan con aviso si falta).
+- Roadmap completo P0/P1/P2 (ver `docs/legacy/ROADMAP.md`). Migración 029 aplicada según el usuario (confirmar si dudas: las features degradan con aviso si falta).
 - **Pendiente del usuario**: cambiar la clave PostHog `phx_` (personal, incorrecta y secreta) por la Project API Key `phc_` en Vercel + borrar la personal. Hasta entonces analytics no recibe eventos.
 - Auditoría de diseño hecha (2026-07-13). Fixes YA aplicados y pusheados (F-001..F-005, commits `d98469a..1eb08b1`): resiliencia /templates, escala H2/H3 landing unificada, 8 chips dark-mode, token `shadow-card-rest`, radio 2xl en TripCard/HeroTrip/EmptyState, icono Backpack en Equipaje.
 
@@ -53,7 +53,7 @@ Exportar los hex de marca/categoría desde un único módulo para consumidores n
 ### R5 — Constantes de layout
 `tailwind.config.ts` → `spacing: { gutter: '52px', sidebar: '240px' }` y sustituir `pl-[52px]`/`min-h-[52px]` (DayColumn:295/360/510, SegmentConnector:58) y los 240px (Sidebar:48, AppShell:39, TripDetailView:161, TripDetailHeader:154).
 
-## 4. Backlog no-diseño que quedó aparcado (contexto en docs/ROADMAP.md)
+## 4. Backlog no-diseño que quedó aparcado (contexto en docs/legacy/ROADMAP.md)
 
 Web push (necesita VAPID + emisor + npm roto), Sentry, Stripe (esperar 10+ early adopters), split de MapPanel (1.474 líneas), gate Pro de adjuntos, v1.1 del ledger (pagador en gastos de lugar), XP por visitas en Modo Hoy, i18n del interior de la app (infra lista: `lib/i18n.ts`, diccionarios por componente).
 

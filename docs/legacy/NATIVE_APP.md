@@ -26,8 +26,8 @@ El icono limpio vive en `public/tabi-icon.png` (1024×1024 transparente, usado i
 Para regenerar iconos + splash en todas las densidades:
 
 ```bash
-node scripts/build-app-icons.mjs     # design/brand/*.png → assets/*.png
-npm run native:assets                # assets/*.png → android/ios res folders
+node scripts/build-app-icons.mjs     # design/brand/*.png → design/app-icons/*.png
+npm run native:assets                # design/app-icons/*.png → android/ios res folders
 npm run native:sync                  # copia config + JS al proyecto nativo
 ```
 

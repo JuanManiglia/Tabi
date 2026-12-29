@@ -8,12 +8,12 @@
  *   design/brand/splash.png  — 1536×1024 PNG, same artwork (we re-bake the background here)
  *
  * Outputs (written to ./assets, picked up by `npx capacitor-assets generate`):
- *   assets/icon-only.png        — 1024×1024, transparent, mark trimmed + centred
- *   assets/icon-background.png  — 1024×1024, solid brand color (adaptive-icon BG)
- *   assets/icon-foreground.png  — 1024×1024, mark on transparent, inset 22%
+ *   design/app-icons/icon-only.png        — 1024×1024, transparent, mark trimmed + centred
+ *   design/app-icons/icon-background.png  — 1024×1024, solid brand color (adaptive-icon BG)
+ *   design/app-icons/icon-foreground.png  — 1024×1024, mark on transparent, inset 22%
  *                                  (Android adaptive icons crop the outer 22%)
- *   assets/splash.png           — 2732×2732, brand-color BG, mark centred ~30%
- *   assets/splash-dark.png      — same as splash (we only ship a dark splash)
+ *   design/app-icons/splash.png           — 2732×2732, brand-color BG, mark centred ~30%
+ *   design/app-icons/splash-dark.png      — same as splash (we only ship a dark splash)
  *
  * Run with:   node scripts/build-app-icons.mjs
  */
@@ -25,7 +25,7 @@ import { resolve } from 'node:path'
 const ROOT = process.cwd()
 const SRC_ICON   = resolve(ROOT, 'design/brand/icon.png')
 const SRC_SPLASH = resolve(ROOT, 'design/brand/splash.png')
-const OUT        = resolve(ROOT, 'assets')
+const OUT        = resolve(ROOT, 'design/app-icons')
 
 const BRAND = { r: 0x0F, g: 0x0D, b: 0x0B, alpha: 1 }
 const ICON_SIZE   = 1024

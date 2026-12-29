@@ -16,7 +16,7 @@
     "native:sync": "npx cap sync",
     "native:open:android": "npx cap open android",
     "native:open:ios": "npx cap open ios",
-    "native:assets": "npx capacitor-assets generate --iconBackgroundColor '#0F0D0B' --iconBackgroundColorDark '#0F0D0B' --splashBackgroundColor '#0F0D0B' --splashBackgroundColorDark '#0F0D0B'"
+    "native:assets": "npx capacitor-assets generate --assetPath design/app-icons --iconBackgroundColor '#0F0D0B' --iconBackgroundColorDark '#0F0D0B' --splashBackgroundColor '#0F0D0B' --splashBackgroundColorDark '#0F0D0B'"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.96.0",

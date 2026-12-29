@@ -48,6 +48,7 @@ next-env.d.ts
 # IDE / editor
 .idea/
 .vscode/
+.zed/
 
 # project tooling
 .claude/
