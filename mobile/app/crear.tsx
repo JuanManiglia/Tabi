@@ -21,7 +21,8 @@ import type { CatalogPhoto, CatalogPlace, Pace, Taste } from '@/lib/create/types
 
 type Step = 'dias' | 'ritmo' | 'gustos' | 'lugares' | 'borrador'
 const STEPS: Step[] = ['dias', 'ritmo', 'gustos', 'lugares', 'borrador']
-const DECK_SIZE = 30
+// Cartas del mazo de lugares: más días, más ciudades caben y más hay que preguntar.
+const deckSize = (days: number) => (days <= 10 ? 30 : days <= 16 ? 40 : 50)
 
 const TASTE_TEXT: Record<Taste, { title: string; body: string }> = {
   templos: { title: 'Templos y santuarios', body: 'Pagodas, jardines zen y caminos de torii.' },
@@ -91,7 +92,7 @@ export default function Crear() {
 
   // El mazo se fija al terminar los gustos: no cambia mientras se desliza. Las
   // paradas de paso no se preguntan: las coloca el borrador si quedan de camino.
-  const deck = useMemo(() => pickDeck(catalog.places.filter(p => !p.passing), tastes, { size: DECK_SIZE }), [catalog.places, tastes])
+  const deck = useMemo(() => pickDeck(catalog.places.filter(p => !p.passing), tastes, { size: deckSize(days) }), [catalog.places, tastes, days])
   const placeCards: DeckCard[] = useMemo(() => deck.map(p => ({
     id: p.id,
     title: p.name,

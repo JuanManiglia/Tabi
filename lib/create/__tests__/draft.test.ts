@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildDraft, MAX_PASSING, NEAR_KM, PASSING_KM } from '../draft'
+import { buildDraft, maxBasesFor, MAX_PASSING, NEAR_KM, PASSING_KM } from '../draft'
 import type { CatalogPlace } from '../types'
 
 const COORDS: Record<string, [number, number]> = {
@@ -82,17 +82,19 @@ describe('buildDraft · capacidad por ritmo', () => {
 
 describe('buildDraft · ciudades y reparto de días', () => {
   it('ciudades en el orden de CITIES, no el de entrada', () => {
-    const r = buildDraft({ liked: [place('o', 'osaka'), place('k', 'kioto'), place('t', 'tokio')], days: 3, pace: 'equilibrado' })
+    const r = buildDraft({ liked: [place('o', 'osaka'), place('k', 'kioto'), place('t', 'tokio')], days: 8, pace: 'equilibrado' })
+    // 8 días admiten 3 bases (floor(9/3)); cada ciudad tiene 1 candidato, así que su mínimo es 1
     expect(r.cities.map(c => c.city)).toEqual(['tokio', 'kioto', 'osaka'])
-    expect(r.days.map(d => d.city)).toEqual(['tokio', 'kioto', 'osaka'])
+    expect(Array.from(new Set(r.days.map(d => d.city)))).toEqual(['tokio', 'kioto', 'osaka'])
   })
 
   it('reparte los días en proporción al tiempo gustado, con mínimo 1', () => {
     const tokio = Array.from({ length: 6 }, (_, i) => place(`t${i}`, 'tokio', { stayMin: 120 }))
     const kioto = [place('k0', 'kioto', { stayMin: 120 })]
-    const r = buildDraft({ liked: [...tokio, ...kioto], days: 4, pace: 'relajado' })
+    const r = buildDraft({ liked: [...tokio, ...kioto], days: 5, pace: 'relajado' })
     const count = (c: string) => r.days.filter(d => d.city === c).length
-    expect(count('tokio')).toBe(3)
+    // 5 días admiten 2 bases; pesos 720/120 -> 3 extra: cuotas 2,57 y 0,43 -> tokio 1+2+1 = 4, kioto 1
+    expect(count('tokio')).toBe(4)
     expect(count('kioto')).toBe(1)
   })
 
@@ -117,8 +119,17 @@ describe('buildDraft · ciudades y reparto de días', () => {
   })
 
   it('nights de la última ciudad nunca baja de 0', () => {
-    const r = buildDraft({ liked: [place('t', 'tokio'), place('k', 'kioto')], days: 2, pace: 'equilibrado' })
-    expect(r.cities).toEqual([{ city: 'tokio', nights: 1 }, { city: 'kioto', nights: 0 }])
+    // Tokio con 3 candidatos y Kioto con 1, 5 días: Kioto no puede llenar más de 1 día, Tokio se queda 4
+    const liked = [place('t1', 'tokio'), place('t2', 'tokio'), place('t3', 'tokio'), place('k', 'kioto')]
+    const r = buildDraft({ liked, days: 5, pace: 'equilibrado' })
+    expect(r.cities).toEqual([{ city: 'tokio', nights: 4 }, { city: 'kioto', nights: 0 }])
+  })
+})
+
+describe('maxBasesFor', () => {
+  it('una base por cada 3 días, sin contar el día de vuelta, y siempre al menos 1', () => {
+    const table: [number, number][] = [[1, 1], [4, 1], [5, 2], [7, 2], [8, 3], [14, 5], [21, 7]]
+    for (const [days, bases] of table) expect(maxBasesFor(days)).toBe(bases)
   })
 })
 
@@ -129,10 +140,11 @@ describe('buildDraft · más ciudades que días', () => {
       place('k1', 'kioto', { rank: 2 }), place('k2', 'kioto', { rank: 2 }), // 6
       place('o1', 'osaka', { rank: 3 }), // 1
     ]
-    const r = buildDraft({ liked, days: 2, pace: 'equilibrado' })
+    // 5 días admiten 2 bases: keepScore Tokio 12+18=30, Kioto 6+18=24, Osaka 1+12=13 -> cae Osaka
+    const r = buildDraft({ liked, days: 5, pace: 'equilibrado' })
     expect(r.cities.map(c => c.city)).toEqual(['tokio', 'kioto'])
     expect(r.wishlist.map(p => p.slug)).toEqual(['o1'])
-    expect(r.days).toHaveLength(2)
+    expect(r.days).toHaveLength(5)
   })
 
   it('con 1 día se queda solo la mejor ciudad', () => {
@@ -144,10 +156,11 @@ describe('buildDraft · más ciudades que días', () => {
   })
 
   it('en empate de puntuación se cae la más lejana en la ruta', () => {
-    const liked = [place('t1', 'tokio'), place('k1', 'kioto'), place('o1', 'osaka')]
+    // 2 días admiten 1 base; Tokio y Kioto empatan (3+18 = 21 cada una): cae Kioto, la más lejana
+    const liked = [place('t1', 'tokio'), place('k1', 'kioto')]
     const r = buildDraft({ liked, days: 2, pace: 'equilibrado' })
-    expect(r.cities.map(c => c.city)).toEqual(['tokio', 'kioto'])
-    expect(r.wishlist.map(p => p.slug)).toEqual(['o1'])
+    expect(r.cities.map(c => c.city)).toEqual(['tokio'])
+    expect(r.wishlist.map(p => p.slug)).toEqual(['k1'])
   })
 
   it('no pierde ningún lugar: o está en un día o en la wishlist', () => {
@@ -170,7 +183,8 @@ describe('buildDraft · excursiones', () => {
   })
 
   it('Nara sin su base (ni Kioto ni Osaka): es una ciudad normal con noches', () => {
-    const r = buildDraft({ liked: [place('t', 'tokio'), place('n1', 'nara')], days: 3, pace: 'equilibrado' })
+    // 5 días admiten 2 bases; Nara no cuelga de nadie y su mínimo es 1
+    const r = buildDraft({ liked: [place('t', 'tokio'), place('n1', 'nara')], days: 5, pace: 'equilibrado' })
     expect(r.cities.map(c => c.city)).toEqual(['tokio', 'nara'])
     expect(r.days.find(d => d.city === 'nara')!.title).toBe('Nara')
   })
@@ -183,7 +197,7 @@ describe('buildDraft · excursiones', () => {
 
   it('Nara con Kioto y Osaka cuelga de Kioto (la primera base)', () => {
     const liked = [place('k1', 'kioto'), place('o1', 'osaka'), place('n1', 'nara')]
-    const r = buildDraft({ liked, days: 4, pace: 'equilibrado' })
+    const r = buildDraft({ liked, days: 5, pace: 'equilibrado' }) // 2 bases (Kioto y Osaka) caben en 5 días
     const order = r.days.map(d => d.city)
     expect(order.indexOf('nara')).toBeLessThan(order.indexOf('osaka'))
     expect(r.cities.map(c => c.city)).toEqual(['kioto', 'osaka'])
@@ -209,6 +223,58 @@ describe('buildDraft · excursiones', () => {
     const r = buildDraft({ liked, days: 1, pace: 'equilibrado' })
     expect(r.days.map(d => d.city)).toEqual(['tokio'])
     expect(r.wishlist.map(p => p.slug).sort()).toEqual(['k1', 'n1'])
+  })
+})
+
+describe('buildDraft · días mínimos por ciudad', () => {
+  const many = (city: string, n: number, o: Partial<CatalogPlace> = {}) =>
+    Array.from({ length: n }, (_, i) => place(`${city}${i}`, city, o))
+  const daysOf = (r: ReturnType<typeof buildDraft>, city: string) => r.days.filter(d => d.city === city).length
+
+  it('Osaka recibe 2 días aunque se haya elegido poco allí, si hay con qué llenarlos', () => {
+    const liked = [...many('tokio', 8), ...many('kioto', 8), place('o1', 'osaka', { stayMin: 60 })]
+    const extras = [place('o2', 'osaka'), place('o3', 'osaka')]
+    const r = buildDraft({ liked, extras, days: 12, pace: 'equilibrado' })
+    expect(daysOf(r, 'osaka')).toBe(2)
+    expect(daysOf(r, 'tokio')).toBeGreaterThanOrEqual(3)
+    expect(daysOf(r, 'kioto')).toBeGreaterThanOrEqual(3)
+    expect(r.days).toHaveLength(12)
+  })
+
+  it('una ciudad con un solo candidato no recibe días que no puede llenar', () => {
+    const liked = [...many('tokio', 8), place('o1', 'osaka')]
+    const r = buildDraft({ liked, days: 6, pace: 'equilibrado' })
+    expect(daysOf(r, 'osaka')).toBe(1)
+  })
+
+  it('con pocos días no se da un día suelto a cada ciudad: se caen las de menos puntuación', () => {
+    // 6 días admiten 2 bases; keepScore Tokio 24+18=42, Kioto 42, Osaka 6+12=18, Hakone y Hiroshima 1+6=7
+    const liked = [
+      ...many('tokio', 4, { rank: 1 }), ...many('kioto', 4, { rank: 1 }), ...many('osaka', 2),
+      place('h1', 'hakone', { rank: 3 }), place('hi1', 'hiroshima', { rank: 3 }),
+    ]
+    const r = buildDraft({ liked, days: 6, pace: 'equilibrado' })
+    expect(r.cities.map(c => c.city)).toEqual(['tokio', 'kioto'])
+    expect(daysOf(r, 'tokio')).toBe(3) // mínimos 3+3 = 6: caben justos
+    expect(daysOf(r, 'kioto')).toBe(3)
+    expect(r.wishlist.map(p => p.slug).sort()).toEqual(['h1', 'hi1', 'osaka0', 'osaka1'])
+  })
+
+  it('si no caben los mínimos se prueba apretado (mínimo - 1)', () => {
+    const liked = [...many('tokio', 4), ...many('kioto', 4)]
+    const r = buildDraft({ liked, days: 5, pace: 'equilibrado' }) // 3+3 > 5, pero 2+2 <= 5
+    expect(r.cities.map(c => c.city)).toEqual(['tokio', 'kioto'])
+    expect(daysOf(r, 'tokio')).toBeGreaterThanOrEqual(2)
+    expect(daysOf(r, 'kioto')).toBeGreaterThanOrEqual(2)
+    expect(r.days).toHaveLength(5)
+    expect(r.wishlist).toEqual([])
+  })
+
+  it('una excursión ocupa un solo día si lo elegido allí cabe en una jornada', () => {
+    const liked = [...many('kioto', 3, { stayMin: 60 }), ...many('nara', 3, { stayMin: 120 })]
+    const r = buildDraft({ liked, days: 5, pace: 'equilibrado' })
+    expect(daysOf(r, 'nara')).toBe(1)
+    expect(daysOf(r, 'kioto')).toBe(4)
   })
 })
 
