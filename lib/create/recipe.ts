@@ -1,0 +1,180 @@
+// La "receta" de un viaje: lo que el usuario respondió más una lista ordenada de
+// cambios. El borrador se recalcula siempre desde la receta, así que deshacer un
+// cambio es quitarlo de la lista. Módulo PURO y determinista, sin mutar la entrada.
+import { cityOf } from './cities'
+import { byCityOrder, orderCities, placeScore } from './deck'
+import { buildDraft, type Draft } from './draft'
+import type { CatalogDish, CatalogPlace, Pace, Taste } from './types'
+
+export type ChangeBody =
+  | { kind: 'tripDays'; days: number }
+  | { kind: 'cityDays'; city: string; days: number }
+  | { kind: 'removeCity'; city: string }
+  | { kind: 'removeDay'; city: string; placeIds: string[]; days: number } // días que le quedan a la ciudad
+  | { kind: 'removeStop'; city: string; placeId: string }
+  | { kind: 'moveStop'; city: string; placeId: string; day: number }     // día dentro de la ciudad, desde 1
+  | { kind: 'addStop'; city: string; placeId: string; day: number }
+export type Change = ChangeBody & { id: string; at: number; by: 'user' | 'ai'; why?: string }
+
+export type Recipe = {
+  v: 1
+  days: number; pace: Pace; startDate: string | null; tastes: Taste[]
+  cities: string[]            // ciudades elegidas al deslizar
+  likedIds: string[]; rejectedIds: string[]; likedDishIds: string[]
+  changes: Change[]
+}
+
+export type Applied = {
+  draft: Draft
+  skipped: string[]                       // ids de cambios que ya no aplican
+  where: Record<string, number | null>    // id de cambio → número de día del viaje donde está hoy su lugar, o null
+}
+
+const MIN_TRIP_DAYS = 2
+const MAX_TRIP_DAYS = 30
+
+const isCount = (n: number) => Math.floor(n) === n && n >= 1
+const cmpStr = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
+
+export function applyRecipe(recipe: Recipe, catalog: { places: CatalogPlace[]; dishes: CatalogDish[] }): Applied {
+  const byId = new Map<string, CatalogPlace>()
+  for (const p of catalog.places) byId.set(p.id, p)
+
+  let total = recipe.days
+  let cities = recipe.cities.slice()
+  let fixes: { city: string; days: number }[] = []
+  const excluded = new Set<string>()
+  const pins = new Map<string, number>()
+  const added = new Set<string>()
+  const skipped = new Set<string>()
+  const lastPin = new Map<string, string>() // lugar → último cambio que lo fijó
+
+  const inTrip = (city: string) => cities.indexOf(city) >= 0
+  const fixCity = (city: string, days: number) => {
+    fixes = fixes.filter(f => f.city !== city)
+    fixes.push({ city, days })
+  }
+  const exclude = (id: string) => {
+    excluded.add(id)
+    pins.delete(id)
+  }
+
+  // Aplica un cambio al estado; false si no es válido (y entonces no toca nada)
+  const apply = (c: Change): boolean => {
+    switch (c.kind) {
+      case 'tripDays':
+        if (!isCount(c.days) || c.days < MIN_TRIP_DAYS || c.days > MAX_TRIP_DAYS) return false
+        total = c.days
+        return true
+      case 'cityDays':
+        if (!inTrip(c.city) || !isCount(c.days)) return false
+        fixCity(c.city, c.days)
+        return true
+      case 'removeCity':
+        if (!inTrip(c.city) || !cities.some(k => k !== c.city)) return false
+        cities = cities.filter(k => k !== c.city)
+        fixes = fixes.filter(f => f.city !== c.city)
+        return true
+      case 'removeDay':
+        if (!inTrip(c.city) || !isCount(c.days)) return false
+        c.placeIds.forEach(exclude)
+        fixCity(c.city, c.days)
+        return true
+      case 'removeStop':
+        if (!byId.has(c.placeId)) return false
+        exclude(c.placeId)
+        return true
+      case 'moveStop':
+      case 'addStop': {
+        const place = byId.get(c.placeId)
+        if (!place || place.city !== c.city || !inTrip(c.city) || !isCount(c.day)) return false
+        if (c.kind === 'moveStop' && excluded.has(c.placeId)) return false
+        if (c.kind === 'addStop') {
+          excluded.delete(c.placeId)
+          added.add(c.placeId)
+        }
+        pins.set(c.placeId, c.day)
+        lastPin.set(c.placeId, c.id)
+        return true
+      }
+      default:
+        return false
+    }
+  }
+  for (const c of recipe.changes) if (!apply(c)) skipped.add(c.id)
+
+  // Siempre queda una ciudad libre que absorbe o cede días: solo cuentan los
+  // fijados más recientes.
+  const free = cities.length - 1
+  const cityDays: Record<string, number> = {}
+  if (free > 0) for (const f of fixes.slice(-free)) cityDays[f.city] = f.days
+
+  const livePins: Record<string, number> = {}
+  pins.forEach((day, id) => {
+    if (!excluded.has(id) && inTrip(byId.get(id)!.city)) livePins[id] = day
+  })
+
+  const likedIds = new Set(recipe.likedIds)
+  added.forEach(id => likedIds.add(id))
+  const rejected = new Set(recipe.rejectedIds)
+  const likedDishes = new Set(recipe.likedDishIds)
+  const extras = catalog.places
+    .filter(p => !likedIds.has(p.id) && !rejected.has(p.id))
+    .sort((a, b) => placeScore(b, recipe.tastes) - placeScore(a, recipe.tastes) || a.rank - b.rank || cmpStr(a.slug, b.slug))
+
+  const draft = buildDraft({
+    liked: catalog.places.filter(p => likedIds.has(p.id)),
+    extras,
+    days: total,
+    pace: recipe.pace,
+    startDate: recipe.startDate,
+    cities: orderCities(cities),
+    cityDays,
+    excluded: Array.from(excluded),
+    pins: livePins,
+    dishes: catalog.dishes.filter(d => likedDishes.has(d.id)),
+  })
+
+  for (const id of draft.pinsIgnored) {
+    const change = lastPin.get(id)
+    if (change !== undefined) skipped.add(change)
+  }
+
+  const dayOf = new Map<string, number>()
+  for (const day of draft.days) for (const s of day.stops) dayOf.set(s.place.id, day.number)
+  const where: Record<string, number | null> = {}
+  for (const c of recipe.changes) {
+    where[c.id] = (c.kind === 'moveStop' || c.kind === 'addStop') && !skipped.has(c.id)
+      ? dayOf.get(c.placeId) ?? null
+      : null
+  }
+
+  const ordered = recipe.changes.map(c => c.id).filter((id, i, all) => skipped.has(id) && all.indexOf(id) === i)
+  return { draft, skipped: ordered, where }
+}
+
+// Texto de un cambio para el historial
+export function changeLabel(change: ChangeBody, catalog: { places: CatalogPlace[] }): string {
+  const cityName = (key: string) => cityOf(key)?.name ?? key
+  const placeName = (id: string) => catalog.places.find(p => p.id === id)?.name ?? 'Lugar'
+  const dayCount = (n: number) => (n === 1 ? '1 día' : `${n} días`)
+  switch (change.kind) {
+    case 'tripDays': return `Viaje de ${dayCount(change.days)}`
+    case 'cityDays': return `${cityName(change.city)}: ${dayCount(change.days)}`
+    case 'removeCity': return `Quitaste ${cityName(change.city)}`
+    case 'removeDay': return `Quitaste un día de ${cityName(change.city)}`
+    case 'removeStop': return `Quitaste ${placeName(change.placeId)}`
+    case 'moveStop': return `${placeName(change.placeId)} al día ${change.day} de ${cityName(change.city)}`
+    case 'addStop': return `Añadiste ${placeName(change.placeId)} al día ${change.day} de ${cityName(change.city)}`
+  }
+}
+
+// Cambios que hacen falta para que quepa todo lo elegido
+export function extendChanges(draft: Draft): ChangeBody[] {
+  if (!(draft.needTotal > draft.days.length)) return []
+  const cityChanges = draft.cityDays
+    .filter(c => c.needDays > 0)
+    .sort((a, b) => byCityOrder(a.city, b.city))
+    .map((c): ChangeBody => ({ kind: 'cityDays', city: c.city, days: c.days + c.needDays }))
+  return [{ kind: 'tripDays', days: draft.needTotal }, ...cityChanges]
+}

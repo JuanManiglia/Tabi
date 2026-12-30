@@ -8,7 +8,7 @@ import { Enter, TabBar, Tap } from '../../../ui'
 import { DEMO_TRIP_ID } from '../../../data/demo'
 import { refresh, useTrip } from '../../../data/tripStore'
 import { getTripSummary, subscribeTrip } from '../../../data/remote'
-import { getDraftMeta } from '../../../data/draft'
+import { getDraftMeta, loadRecipe } from '../../../data/draft'
 import { isDraftTrip } from '../../../data/tripStore'
 import type { TripSummary } from '../../../data/remote'
 import { useSession } from '../../../data/auth'
@@ -25,11 +25,14 @@ export default function Plan() {
   const { session } = useSession()
   const { view } = useTrip(tripId)
   const [trip, setTrip] = useState<TripSummary | null>(null)
+  // Solo los viajes creados deslizando en este móvil guardan sus respuestas.
+  const [canReplan, setCanReplan] = useState(false)
 
   useEffect(() => {
     if (isDemo) return
     void (isDraftTrip(tripId) ? getDraftMeta(tripId) : getTripSummary(tripId)).then(setTrip)
     void refresh(tripId)
+    void loadRecipe(tripId).then(found => setCanReplan(found != null))
     return subscribeTrip(tripId)
   }, [tripId, isDemo])
 
@@ -72,6 +75,21 @@ export default function Plan() {
           {total('PARADAS', pad2(stops.length))}
           {total('HECHAS', pad2(doneTotal))}
         </View>
+
+        {canReplan ? (
+          <Tap
+            accessibilityRole="button"
+            accessibilityLabel="Replanificar: volver al borrador para cambiar ciudades, días o lugares"
+            onPress={() => router.push({ pathname: '/crear', params: { replan: tripId } })}
+            style={{ marginTop: 8, marginHorizontal: 20, minHeight: 52, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: t.panel, borderLeftWidth: 3, borderLeftColor: t.accent }}
+          >
+            <View style={{ flex: 1, gap: 2 }}>
+              <Text style={{ fontFamily: font.mono600, fontSize: 12, color: t.fg, letterSpacing: 0.9 }}>REPLANIFICAR</Text>
+              <Text style={{ fontFamily: font.sans, fontSize: 12, lineHeight: 16, color: t.dim }}>Cambia ciudades, días o lugares sin empezar de cero.</Text>
+            </View>
+            <Text style={{ fontFamily: font.mono600, fontSize: 14, color: t.accentText }}>→</Text>
+          </Tap>
+        ) : null}
 
         {days.length === 0 ? (
           <View style={{ marginTop: 16, marginHorizontal: 20, padding: 18, gap: 6, backgroundColor: t.panel, borderLeftWidth: 3, borderLeftColor: t.line }}>

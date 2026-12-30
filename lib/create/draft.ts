@@ -8,13 +8,20 @@ import type { CatalogDish, CatalogPlace, Pace } from './types'
 export type DraftStop = { place: CatalogPlace; suggested: boolean }
 export type DraftDay = { number: number; date: string | null; city: string; title: string; stops: DraftStop[]; eat: CatalogDish[] }
 // Días de cada ciudad del viaje, para los botones − y + del borrador
-export type DraftCity = { city: string; days: number; excursion: boolean; base: string | null; fixed: boolean; canAdd: boolean; canRemoveDay: boolean }
+export type DraftCity = {
+  city: string; days: number; excursion: boolean; base: string | null; fixed: boolean; canAdd: boolean; canRemoveDay: boolean
+  left: CatalogPlace[]      // lugares elegidos de la ciudad que no cupieron
+  needDays: number          // días de más para que quepan todos (0 si caben; máx. MAX_NEED_DAYS)
+  dishesLeft: CatalogDish[] // platos gustados de la ciudad que no entraron en ningún día
+}
 export type Draft = {
   cities: { city: string; nights: number }[]
   days: DraftDay[]
   wishlist: CatalogPlace[]
   cityDays: DraftCity[]
   dishesLeft: CatalogDish[]
+  needTotal: number        // días del viaje más los que faltan en cada ciudad
+  pinsIgnored: string[]    // ids de lugares cuyo día fijado no se pudo respetar
 }
 
 // Capacidad de un día según el ritmo (solo visita; los traslados los suma la app)
@@ -34,6 +41,8 @@ export const PASSING_KM = 0.9
 // ...o si el desvío al meterla entre dos paradas consecutivas no pasa de esto (km)
 const DETOUR_KM = 0.6
 export const MAX_PASSING = 2
+// Hasta cuántos días de más se prueban al calcular lo que falta en una ciudad
+const MAX_NEED_DAYS = 5
 
 const DAY_MS = 86_400_000
 
@@ -140,22 +149,43 @@ function orderStops(stops: Cell[]): Cell[] {
   return route
 }
 
+// Lugar → número de día dentro de su ciudad (1 = el primero)
+type Pins = Record<string, number>
+
+const hasPin = (pins: Pins, id: string) => Object.prototype.hasOwnProperty.call(pins, id)
+
+// El pin solo vale si apunta a uno de los `n` días de la ciudad
+function pinFits(pins: Pins, id: string, n: number): boolean {
+  if (!hasPin(pins, id)) return false
+  const d = pins[id]
+  return Math.floor(d) === d && d >= 1 && d <= n
+}
+
 // Reparte los lugares de UNA ciudad en `n` días. Devuelve los días (ya ordenados)
 // y los liked que no cupieron.
 function planCity(
-  places: CatalogPlace[], normalExtras: CatalogPlace[], passingExtras: CatalogPlace[], n: number, pace: Pace,
+  places: CatalogPlace[], normalExtras: CatalogPlace[], passingExtras: CatalogPlace[], n: number, pace: Pace, pins: Pins,
 ): { days: DraftStop[][]; left: CatalogPlace[] } {
   const cap = CAPACITY[pace]
   const sorted = [...places].sort(byRankThenSlug)
 
+  // Los fijados van a su día quepan o no; el resto se reparte alrededor
+  const fixedDays: CatalogPlace[][] = []
+  for (let d = 0; d < n; d++) fixedDays.push(sorted.filter(p => pinFits(pins, p.id, n) && pins[p.id] === d + 1))
+  const pinnedIds = new Set<string>()
+  fixedDays.forEach(list => list.forEach(p => pinnedIds.add(p.id)))
+
   // Primero se decide qué cabe en total: quedan fuera antes los de peor rank.
+  // Un día fijado gasta como mucho su capacidad, aunque vaya más cargado.
   const pool: CatalogPlace[] = []
   const left: CatalogPlace[] = []
-  let minutes = 0
+  let minutes = fixedDays.reduce((s, list) => s + Math.min(cap.minutes, sumStay(list)), 0)
+  const reserved = fixedDays.reduce((s, list) => s + Math.min(cap.stops, list.length), 0)
   for (const p of sorted) {
+    if (pinnedIds.has(p.id)) continue
     // Una parada más larga que el día cuenta como un día entero, no más
     const stay = Math.min(p.stayMin, cap.minutes)
-    if (pool.length < n * cap.stops && minutes + stay <= n * cap.minutes) {
+    if (pool.length + reserved < n * cap.stops && minutes + stay <= n * cap.minutes) {
       pool.push(p)
       minutes += stay
     } else {
@@ -167,14 +197,15 @@ function planCity(
   // mientras quepan en paradas y minutos. Los días se llenan desde el primero.
   const days: Cell[][] = []
   for (let d = 0; d < n; d++) {
-    if (pool.length === 0) {
+    const own = fixedDays[d]
+    if (own.length === 0 && pool.length === 0) {
       days.push([])
       continue
     }
-    const seed = pool.shift()!
+    const group = own.length > 0 ? own.slice() : [pool.shift()!]
+    const seed = group[0]
     const near = [...pool].sort((a, b) => kmBetween(seed, a) - kmBetween(seed, b) || cmpStr(a.slug, b.slug))
-    const group = [seed]
-    let used = seed.stayMin
+    let used = sumStay(group)
     for (const p of near) {
       if (group.length >= cap.stops) break
       if (kmBetween(seed, p) > DAY_RADIUS_KM) break
@@ -228,21 +259,40 @@ function planCity(
 
   // 3. Partir días: mientras haya un día vacío y un día con 4+ paradas normales,
   // el que más tiene (empate: el primero) se parte en dos mitades por orden de ruta;
-  // la segunda ocupa un día vacío y se coloca justo después del partido.
+  // la segunda ocupa un día vacío y se coloca justo después del partido. Un lugar
+  // fijado no sale de su día ni cambia de número: si insertar la mitad movería un
+  // día fijado, se queda en el hueco vacío.
+  const isPinned = (s: Cell) => pinnedIds.has(s.place.id)
+  const hasPinned = (day: Cell[]) => day.some(isPinned)
+  const halves = (day: Cell[]) => {
+    const route = orderStops(normals(day))
+    const movable = route.filter(s => !isPinned(s))
+    const half = Math.ceil(route.length / 2)
+    const stay = Math.max(0, half - (route.length - movable.length))
+    // Los fijados (también los de paso) se quedan
+    const keep = day.filter(isPinned)
+    return {
+      first: keep.length > 0 ? keep.concat(movable.slice(0, stay)) : movable.slice(0, stay),
+      second: movable.slice(stay),
+    }
+  }
   for (;;) {
     const empty = days.findIndex(d => d.length === 0)
     if (empty < 0) break
     let best = -1
     days.forEach((d, i) => {
       const k = normals(d).length
-      if (k >= 4 && (best < 0 || k > normals(days[best]).length)) best = i
+      if (k >= 4 && halves(d).second.length > 0 && (best < 0 || k > normals(days[best]).length)) best = i
     })
     if (best < 0) break
-    const route = orderStops(normals(days[best]))
-    const half = Math.ceil(route.length / 2)
-    days[best] = route.slice(0, half)
-    days.splice(empty, 1)
-    days.splice(best + 1, 0, route.slice(half))
+    const { first, second } = halves(days[best])
+    days[best] = first
+    if (empty < best || days.slice(best + 1, empty).some(hasPinned)) {
+      days[empty] = second
+    } else {
+      days.splice(empty, 1)
+      days.splice(best + 1, 0, second)
+    }
   }
 
   // 4. Paradas de paso: no cuentan para cap.stops, sí en minutos; máx. MAX_PASSING.
@@ -294,11 +344,13 @@ const MAX_TREATS = 1
 
 // Borrador sin días. Los campos nuevos vacíos van como no enumerables para que un
 // borrador vacío siga siendo, al compararlo, el mismo de siempre.
-function emptyDraft(wishlist: CatalogPlace[], dishesLeft: CatalogDish[]): Draft {
+function emptyDraft(wishlist: CatalogPlace[], dishesLeft: CatalogDish[], needTotal: number, pinsIgnored: string[]): Draft {
   const out = { cities: [], days: [], wishlist } as unknown as Draft
   Object.defineProperties(out, {
     cityDays: { value: [], enumerable: false },
     dishesLeft: { value: dishesLeft, enumerable: dishesLeft.length > 0 },
+    needTotal: { value: needTotal, enumerable: false },
+    pinsIgnored: { value: pinsIgnored, enumerable: false },
   })
   return out
 }
@@ -333,13 +385,19 @@ export function buildDraft(input: {
   cityDays?: Record<string, number>      // días fijados a mano para una ciudad (base o excursión)
   excluded?: string[]                    // ids de lugares que no deben aparecer
   dishes?: CatalogDish[]                 // platos que le gustaron
+  pins?: Record<string, number>          // id de lugar → día dentro de su ciudad (desde 1)
 }): Draft {
   const total = Math.floor(input.days)
   const dishes = input.dishes ?? []
-  // Sin días no hay nada que repartir
-  if (!(total >= 1)) return emptyDraft([], dishes.slice())
-
+  const pins = input.pins ?? {}
   const excluded = new Set(input.excluded ?? [])
+  // Pins que no se han podido respetar; los de lugares excluidos no cuentan
+  const ignoredPins = (honored: Set<string>) =>
+    Object.keys(pins).filter(id => !excluded.has(id) && !honored.has(id)).sort(cmpStr)
+
+  // Sin días no hay nada que repartir
+  if (!(total >= 1)) return emptyDraft([], dishes.slice(), 0, ignoredPins(new Set<string>()))
+
   let liked = input.liked.filter(p => !excluded.has(p.id))
   const extras = (input.extras ?? []).filter(p => !excluded.has(p.id))
 
@@ -364,9 +422,19 @@ export function buildDraft(input: {
       }
     }
   }
+  // Una sugerencia con día fijado cuenta como elegida. Se hace después de sembrar
+  // para que fijar una sembrada no cambie las demás sugerencias de su ciudad.
+  const pickedIds = new Set(input.liked.map(p => p.id))
+  for (const e of extras) {
+    if (!hasPin(pins, e.id) || pickedIds.has(e.id)) continue
+    pickedIds.add(e.id)
+    if (seedIds.has(e.id)) seedIds.delete(e.id)
+    else if (chosen && !chosen.has(e.city)) wishlist.push(e)
+    else liked.push(e)
+  }
   // Las sugerencias sembradas no las eligió el usuario: no van a su wishlist
   const finishWishlist = () => wishlist.filter(p => !seedIds.has(p.id)).sort(byRankThenSlug)
-  if (liked.length === 0) return emptyDraft(finishWishlist(), dishes.slice())
+  if (liked.length === 0) return emptyDraft(finishWishlist(), dishes.slice(), total, ignoredPins(new Set<string>()))
 
   const byCity = new Map<string, CatalogPlace[]>()
   for (const p of liked) {
@@ -580,15 +648,28 @@ export function buildDraft(input: {
     }
   }
 
+  const honored = new Set<string>()
   plans.forEach((units, gi) => {
     const base = kept[gi].base
     for (const u of units) {
-      const plan = planCity(u.places, normalExtras.get(u.city) ?? [], passingExtras.get(u.city) ?? [], u.days, input.pace)
+      const planWith = (n: number) =>
+        planCity(u.places, normalExtras.get(u.city) ?? [], passingExtras.get(u.city) ?? [], n, input.pace, pins)
+      // Lo elegido por el usuario que no cabe (las sembradas no cuentan)
+      const chosenLeft = (list: CatalogPlace[]) => list.filter(p => !seedIds.has(p.id))
+      const plan = planWith(u.days)
       wishlist.push(...plan.left)
+      for (const p of u.places) if (pinFits(pins, p.id, u.days)) honored.add(p.id)
+      const left = chosenLeft(plan.left).sort(byRankThenSlug)
+      let needDays = 0
+      if (left.length > 0) {
+        needDays = 1
+        while (needDays < MAX_NEED_DAYS && chosenLeft(planWith(u.days + needDays).left).length > 0) needDays++
+      }
       pushDays(u.city, plan.days, u.excursion)
       cityDays.push({
         city: u.city, days: u.days, excursion: u.excursion, base: u.excursion ? base : null,
         fixed: fixed.has(u.city), canAdd: false, canRemoveDay: u.days > 1,
+        left, needDays, dishesLeft: [],
       })
     }
 
@@ -602,5 +683,7 @@ export function buildDraft(input: {
   for (const c of cityDays) c.canAdd = cityDays.some(o => o !== c && o.days > 1)
 
   const dishesLeft = placeDishes(days, dishes)
-  return { cities, days, wishlist: finishWishlist(), cityDays, dishesLeft }
+  for (const c of cityDays) c.dishesLeft = dishesLeft.filter(d => d.city === c.city)
+  const needTotal = cityDays.reduce((s, c) => s + c.needDays, days.length)
+  return { cities, days, wishlist: finishWishlist(), cityDays, dishesLeft, needTotal, pinsIgnored: ignoredPins(honored) }
 }

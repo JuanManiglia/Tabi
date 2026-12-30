@@ -1,0 +1,182 @@
+import { describe, expect, it } from 'vitest'
+import { buildDraft, type Draft } from '../draft'
+import { applyRecipe, changeLabel, extendChanges, type Change, type ChangeBody, type Recipe } from '../recipe'
+import type { CatalogPlace } from '../types'
+
+const COORDS: Record<string, [number, number]> = { tokio: [35.68, 139.76], kioto: [35.01, 135.77], osaka: [34.69, 135.5] }
+
+function place(slug: string, city: string, o: Partial<CatalogPlace> = {}): CatalogPlace {
+  const [lat, lng] = COORDS[city] ?? [35, 135]
+  return {
+    id: slug, slug, city, area: null, name: slug, nameJa: null, category: 'attraction', tastes: ['templos'],
+    setting: 'exterior', stayMin: 120, why: 'x', lat, lng, googlePlaceId: null,
+    photoUrl: null, photoAuthor: null, photoLicense: null, photoSource: null, rank: 2, ...o,
+  }
+}
+
+const many = (city: string, n: number) => Array.from({ length: n }, (_, i) => place(`${city}${i}`, city))
+const places = [...many('tokio', 10), ...many('kioto', 10), ...many('osaka', 6)]
+const catalog = { places, dishes: [] }
+const likedIds = [...many('tokio', 8), ...many('kioto', 8), ...many('osaka', 3)].map(p => p.id)
+
+const recipe = (changes: Change[] = [], o: Partial<Recipe> = {}): Recipe => ({
+  v: 1, days: 9, pace: 'equilibrado', startDate: null, tastes: ['templos'],
+  cities: ['tokio', 'kioto', 'osaka'], likedIds, rejectedIds: [], likedDishIds: [], changes, ...o,
+})
+const change = (id: string, body: ChangeBody): Change => ({ ...body, id, at: 0, by: 'user' })
+const stopIds = (r: Draft) => r.days.flatMap(d => d.stops).map(s => s.place.id)
+const dayInCity = (r: Draft, city: string, id: string) =>
+  r.days.filter(d => d.city === city).findIndex(d => d.stops.some(s => s.place.id === id)) + 1
+const daysOf = (r: Draft, city: string) => r.days.filter(d => d.city === city).length
+const run = (...changes: Change[]) => applyRecipe(recipe(changes), catalog)
+
+describe('applyRecipe', () => {
+  it('sin cambios equivale a buildDraft', () => {
+    const r = run()
+    const direct = buildDraft({
+      liked: places.filter(p => likedIds.indexOf(p.id) >= 0),
+      extras: places.filter(p => likedIds.indexOf(p.id) < 0),
+      days: 9, pace: 'equilibrado', startDate: null, cities: ['tokio', 'kioto', 'osaka'], cityDays: {}, excluded: [], pins: {}, dishes: [],
+    })
+    expect(r).toEqual({ draft: direct, skipped: [], where: {} })
+  })
+
+  it('tripDays y cityDays', () => {
+    const r = run(change('a', { kind: 'tripDays', days: 12 }), change('b', { kind: 'cityDays', city: 'osaka', days: 4 }))
+    expect(r.draft.days).toHaveLength(12)
+    expect(daysOf(r.draft, 'osaka')).toBe(4)
+    expect(r.where).toEqual({ a: null, b: null })
+  })
+
+  it('removeCity, removeDay y removeStop', () => {
+    expect(run(change('a', { kind: 'removeCity', city: 'osaka' })).draft.cityDays.map(c => c.city)).toEqual(['tokio', 'kioto'])
+    const day = run(change('a', { kind: 'removeDay', city: 'tokio', placeIds: ['tokio0', 'tokio1'], days: 2 })).draft
+    expect(daysOf(day, 'tokio')).toBe(2)
+    expect(stopIds(day)).not.toContain('tokio0')
+    expect(stopIds(run(change('a', { kind: 'removeStop', city: 'kioto', placeId: 'kioto2' })).draft)).not.toContain('kioto2')
+  })
+
+  it('moveStop y addStop fijan el día y where lo dice', () => {
+    const r = applyRecipe(recipe([
+      change('a', { kind: 'moveStop', city: 'kioto', placeId: 'kioto0', day: 2 }),
+      change('b', { kind: 'addStop', city: 'tokio', placeId: 'tokio9', day: 1 }),
+    ], { rejectedIds: ['tokio9'] }), catalog)
+    expect(dayInCity(r.draft, 'kioto', 'kioto0')).toBe(2)
+    expect(dayInCity(r.draft, 'tokio', 'tokio9')).toBe(1)
+    const numberOf = (id: string) => r.draft.days.find(d => d.stops.some(s => s.place.id === id))!.number
+    expect(r.where).toEqual({ a: numberOf('kioto0'), b: numberOf('tokio9') })
+    expect(r.skipped).toEqual([])
+  })
+
+  it('addStop recupera un lugar quitado; moveStop sobre uno quitado no vale', () => {
+    const quit = change('a', { kind: 'removeStop', city: 'kioto', placeId: 'kioto1' })
+    const moved = run(quit, change('b', { kind: 'moveStop', city: 'kioto', placeId: 'kioto1', day: 1 }))
+    expect(moved.skipped).toEqual(['b'])
+    expect(stopIds(moved.draft)).not.toContain('kioto1')
+    const back = run(quit, change('b', { kind: 'addStop', city: 'kioto', placeId: 'kioto1', day: 1 }))
+    expect(dayInCity(back.draft, 'kioto', 'kioto1')).toBe(1)
+  })
+
+  it('los cambios no válidos se saltan sin alterar nada', () => {
+    const bad: ChangeBody[] = [
+      { kind: 'tripDays', days: 1 }, { kind: 'tripDays', days: 31 }, { kind: 'tripDays', days: 3.5 },
+      { kind: 'cityDays', city: 'nara', days: 2 }, { kind: 'cityDays', city: 'tokio', days: 0 },
+      { kind: 'removeCity', city: 'nara' }, { kind: 'removeDay', city: 'nara', placeIds: ['tokio0'], days: 1 },
+      { kind: 'removeStop', city: 'tokio', placeId: 'nada' }, { kind: 'moveStop', city: 'tokio', placeId: 'kioto0', day: 1 },
+      { kind: 'addStop', city: 'tokio', placeId: 'tokio0', day: 0 },
+    ]
+    const r = run(...bad.map((b, i) => change(`c${i}`, b)))
+    expect(r.skipped).toEqual(bad.map((_, i) => `c${i}`))
+    expect(r.draft).toEqual(run().draft)
+  })
+
+  it('no se puede quitar la última ciudad', () => {
+    const r = run(
+      change('a', { kind: 'removeCity', city: 'osaka' }),
+      change('b', { kind: 'removeCity', city: 'kioto' }),
+      change('c', { kind: 'removeCity', city: 'tokio' }),
+    )
+    expect(r.skipped).toEqual(['c'])
+    expect(r.draft.cityDays.map(c => c.city)).toEqual(['tokio'])
+  })
+
+  it('quitar un cambio de en medio deja aplicados los demás', () => {
+    const a = change('a', { kind: 'moveStop', city: 'kioto', placeId: 'kioto0', day: 3 })
+    const b = change('b', { kind: 'moveStop', city: 'tokio', placeId: 'tokio0', day: 3 })
+    const both = run(a, b)
+    expect(dayInCity(both.draft, 'kioto', 'kioto0')).toBe(3)
+    expect(dayInCity(both.draft, 'tokio', 'tokio0')).toBe(3)
+    const only = run(b)
+    expect(dayInCity(only.draft, 'tokio', 'tokio0')).toBe(3)
+    expect(only.draft).toEqual(buildDraft({
+      liked: places.filter(p => likedIds.indexOf(p.id) >= 0), extras: places.filter(p => likedIds.indexOf(p.id) < 0),
+      days: 9, pace: 'equilibrado', cities: ['tokio', 'kioto', 'osaka'], pins: { tokio0: 3 },
+    }))
+  })
+
+  it('moveStop a un día que ya no existe queda saltado', () => {
+    const r = run(
+      change('a', { kind: 'moveStop', city: 'kioto', placeId: 'kioto0', day: 3 }),
+      change('b', { kind: 'cityDays', city: 'kioto', days: 2 }),
+    )
+    expect(r.skipped).toEqual(['a'])
+    expect(r.where.a).toBeNull()
+    expect(daysOf(r.draft, 'kioto')).toBe(2)
+  })
+
+  it('solo cuentan los días fijados más recientes, dejando una ciudad libre', () => {
+    const r = run(
+      change('a', { kind: 'cityDays', city: 'tokio', days: 2 }),
+      change('b', { kind: 'cityDays', city: 'kioto', days: 2 }),
+      change('c', { kind: 'cityDays', city: 'osaka', days: 2 }),
+    )
+    expect(r.draft.cityDays.map(c => [c.city, c.days, c.fixed])).toEqual([['tokio', 5, false], ['kioto', 2, true], ['osaka', 2, true]])
+    const one = applyRecipe(recipe([change('a', { kind: 'cityDays', city: 'tokio', days: 2 })], { cities: ['tokio'] }), catalog)
+    expect(one.draft.days).toHaveLength(9)
+    expect(one.draft.cityDays[0].fixed).toBe(false)
+  })
+
+  it('no muta la receta ni el catálogo', () => {
+    const r = recipe([change('a', { kind: 'removeCity', city: 'osaka' })])
+    const copy = JSON.parse(JSON.stringify({ r, catalog }))
+    applyRecipe(r, catalog)
+    expect({ r, catalog }).toEqual(copy)
+  })
+})
+
+describe('changeLabel', () => {
+  it('escribe cada tipo', () => {
+    const c = { places: [place('f', 'kioto', { name: 'Fushimi Inari' })] }
+    const label = (b: ChangeBody) => changeLabel(b, c)
+    expect(label({ kind: 'tripDays', days: 19 })).toBe('Viaje de 19 días')
+    expect(label({ kind: 'cityDays', city: 'hakone', days: 2 })).toBe('Hakone: 2 días')
+    expect(label({ kind: 'cityDays', city: 'hakone', days: 1 })).toBe('Hakone: 1 día')
+    expect(label({ kind: 'removeCity', city: 'nara' })).toBe('Quitaste Nara')
+    expect(label({ kind: 'removeDay', city: 'kioto', placeIds: [], days: 1 })).toBe('Quitaste un día de Kioto')
+    expect(label({ kind: 'removeStop', city: 'kioto', placeId: 'f' })).toBe('Quitaste Fushimi Inari')
+    expect(label({ kind: 'moveStop', city: 'kioto', placeId: 'f', day: 2 })).toBe('Fushimi Inari al día 2 de Kioto')
+    expect(label({ kind: 'addStop', city: 'kioto', placeId: 'x', day: 2 })).toBe('Añadiste Lugar al día 2 de Kioto')
+  })
+})
+
+describe('extendChanges', () => {
+  const extend = (r: Recipe) => {
+    const first = applyRecipe(r, catalog).draft
+    const changes = extendChanges(first).map((b, i) => change(`x${i}`, b))
+    return { first, changes, after: applyRecipe({ ...r, changes: r.changes.concat(changes) }, catalog) }
+  }
+
+  it('si no falta nada no propone nada', () => {
+    expect(extendChanges(applyRecipe(recipe([], { days: 20 }), catalog).draft)).toEqual([])
+  })
+
+  it('al aplicarlos cabe todo', () => {
+    for (let days = 3; days <= 6; days++) {
+      const { first, changes, after } = extend(recipe([], { days }))
+      expect(first.needTotal).toBeGreaterThan(first.days.length)
+      expect(changes[0]).toMatchObject({ kind: 'tripDays', days: first.needTotal })
+      expect(after.skipped).toEqual([])
+      expect(after.draft.needTotal).toBe(after.draft.days.length)
+    }
+  })
+})

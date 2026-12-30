@@ -160,6 +160,24 @@ atribución, propias).
 - Orden: primero el recorrido entero con unas 40 fichas de Tokio y Kioto; después se
   llena el catálogo y se hace la página de administración.
 
+**Concretado el 30 dic 2026:**
+- Orden del asistente: días, ritmo, ciudades (deslizando), gustos (una pantalla de
+  casillas), lugares ciudad por ciudad con sus platos típicos, y borrador.
+- El borrador dice dónde faltan días: aviso en la fila de cada ciudad y total
+  "necesitas N, tienes M" con botón para alargar el viaje.
+- El viaje se guarda con su receta (respuestas y lista ordenada de cambios), solo en
+  el móvil donde se creó. "Replanificar" reabre el borrador; al guardar se rehace el
+  itinerario entero y se pierde lo cambiado a mano en el viaje, con aviso.
+- Los cambios se guardan uno a uno, no como copias del viaje: se puede deshacer
+  cualquiera suelto sin perder los posteriores. Historial agrupado por día.
+- Cambios de parada en el borrador: quitar, mover a otro día de la ciudad y traer
+  algo de "no caben". El orden dentro del día y los platos no se tocan ahí.
+- Repaso con IA: clave de Tabi en el servidor, solo con cuenta, sin clave del
+  usuario. Devuelve propuestas concretas que se aceptan o rechazan una a una, solo
+  con lugares del catálogo; cada una entra como un cambio más de la lista.
+- Pendiente: receta en la cuenta (otros dispositivos) e historial de lo cambiado a
+  mano dentro del viaje ya guardado.
+
 ### V17 · En la calle, la ficha es el centro
 **Decisión:** tocar una parada en Hoy abre su ficha a pantalla completa con un mapa
 pequeño de orientación, botones fijos de Cómo llegar y Marcar visitado, y deslizar

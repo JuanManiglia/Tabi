@@ -8,7 +8,7 @@ import { font, useTheme } from '../theme'
 import { Chip, Enter, Flap, Scrim, Tap, useParallax } from '../ui'
 import { signOut, unsentBeforeSignOut, useSession } from '../data/auth'
 import { deleteTrip, listTrips } from '../data/remote'
-import { uploadDrafts } from '../data/draft'
+import { removeRecipe, uploadDrafts } from '../data/draft'
 import type { TripSummary } from '../data/remote'
 import { formatRange, pad2 } from '../data/places'
 
@@ -104,6 +104,7 @@ export default function Viajes() {
     const result = await deleteTrip(trip.id)
     setRemoving(null)
     if (result === 'ok') {
+      void removeRecipe(trip.id)
       setData(prev => (prev ? { ...prev, trips: prev.trips.filter(x => x.id !== trip.id) } : prev))
       return
     }

@@ -3,12 +3,13 @@ import { applyOutbox } from '@/lib/sync'
 import type { Row, Snapshot } from '@/lib/sync'
 import { cityOf } from '@/lib/create/cities'
 import type { Draft } from '@/lib/create/draft'
+import type { Recipe } from '@/lib/create/recipe'
 import type { Pace } from '@/lib/create/types'
 import { newId } from '@/lib/places/search'
 import { deleteTripState, loadTripState, saveTripState } from './db'
 import type { TripSummary } from './remote'
 import { supabase } from './supabase'
-import { DRAFT_PREFIX, configureDraft, resetDrafts } from './tripStore'
+import { DRAFT_PREFIX, configureDraft, flush, isDraftTrip, mutate, resetDrafts } from './tripStore'
 
 // Viajes creados en el móvil sin cuenta. Se guardan como cualquier otro viaje
 // (mismas filas que en el servidor, con ids ya definitivos) para que Hoy, la ficha
@@ -73,13 +74,9 @@ export async function getDraftMeta(tripId: string): Promise<DraftMeta | null> {
 // Cierra la frase con punto para poder encadenar otra detrás.
 const sentence = (text: string) => (/[.!?…]$/.test(text.trim()) ? text.trim() : `${text.trim()}.`)
 
-// Guarda el borrador como viaje local y devuelve su id para abrirlo.
-export async function createDraftTrip(draft: Draft, input: { pace: Pace; startDate: string | null }): Promise<string> {
-  installDraft()
-  // El id lleva ya el identificador definitivo: al subirlo solo se quita el prefijo.
-  const tripId = `${DRAFT_PREFIX}${newId()}`
+// Filas de días y paradas de un borrador, con ids nuevos.
+function buildRows(draft: Draft, tripId: string): { trip_days: Row[]; places: Row[] } {
   const total = draft.days.length
-
   const trip_days: Row[] = []
   const places: Row[] = []
   for (const day of draft.days) {
@@ -109,20 +106,72 @@ export async function createDraftTrip(draft: Draft, input: { pace: Pace; startDa
     rows.push(...dishes.slice(1))
     rows.forEach((row, i) => places.push({ ...row, sort_order: i }))
   }
+  return { trip_days, places }
+}
 
-  const snapshot: Snapshot = { trip_days, places }
+const titleOf = (draft: Draft) => {
+  const names = draft.cities.map(c => cityOf(c.city)?.name ?? c.city)
+  return names.length === 0 ? 'Japón' : names.length <= 3 ? names.join(' · ') : `Japón · ${names.length} ciudades`
+}
+const coverOf = (draft: Draft) => draft.days.flatMap(d => d.stops).map(s => s.place.photoUrl).find(Boolean) ?? null
+const endOf = (startDate: string | null, total: number) => (startDate && total > 0 ? addDays(startDate, total - 1) : null)
+
+// ── Receta: lo que el usuario respondió y los cambios hechos al borrador ────
+// Vive solo en este móvil, por id de viaje sin prefijo: así sigue valiendo
+// cuando el borrador se sube a la cuenta.
+
+const bareId = (tripId: string) => (isDraftTrip(tripId) ? tripId.slice(DRAFT_PREFIX.length) : tripId)
+const recipeKey = (tripId: string) => `tabi.recipe.v1.${bareId(tripId)}`
+
+export type StoredRecipe = { recipe: Recipe; signature: string }
+
+// Huella del itinerario: qué paradas hay en cada día y en qué orden. Si cambia
+// respecto a la guardada con la receta, es que el viaje se tocó a mano.
+export function tripSignature(snapshot: Snapshot): string {
+  const days = [...snapshot.trip_days].sort((a, b) => Number(a.day_number) - Number(b.day_number))
+  return JSON.stringify(days.map(d => snapshot.places
+    .filter(p => p.trip_day_id === d.id)
+    .sort((a, b) => Number(a.sort_order) - Number(b.sort_order))
+    .map(p => String(p.title))))
+}
+
+export async function saveRecipe(tripId: string, recipe: Recipe, signature: string): Promise<void> {
+  try { await AsyncStorage.setItem(recipeKey(tripId), JSON.stringify({ recipe, signature })) } catch { /* sin receta no se podrá replanificar */ }
+}
+
+export async function loadRecipe(tripId: string): Promise<StoredRecipe | null> {
+  try {
+    const raw = await AsyncStorage.getItem(recipeKey(tripId))
+    const parsed = raw ? JSON.parse(raw) as StoredRecipe : null
+    return parsed && parsed.recipe && parsed.recipe.v === 1 && Array.isArray(parsed.recipe.changes) ? parsed : null
+  } catch {
+    return null
+  }
+}
+
+export async function removeRecipe(tripId: string): Promise<void> {
+  try { await AsyncStorage.removeItem(recipeKey(tripId)) } catch { /* se queda huérfana, no molesta */ }
+}
+
+// Guarda el borrador como viaje local y devuelve su id para abrirlo.
+export async function createDraftTrip(draft: Draft, input: { pace: Pace; startDate: string | null; recipe?: Recipe }): Promise<string> {
+  installDraft()
+  // El id lleva ya el identificador definitivo: al subirlo solo se quita el prefijo.
+  const tripId = `${DRAFT_PREFIX}${newId()}`
+  const total = draft.days.length
+
+  const snapshot: Snapshot = buildRows(draft, tripId)
   servers.set(tripId, snapshot)
   saveTripState(tripId, { snapshot, outbox: [], dead: [], fetchedAt: Date.now() })
   resetDrafts()
+  if (input.recipe) await saveRecipe(tripId, input.recipe, tripSignature(snapshot))
 
-  const names = draft.cities.map(c => cityOf(c.city)?.name ?? c.city)
-  const cover = draft.days.flatMap(d => d.stops).map(s => s.place.photoUrl).find(Boolean) ?? null
   const meta: DraftMeta = {
     id: tripId,
-    title: names.length === 0 ? 'Japón' : names.length <= 3 ? names.join(' · ') : `Japón · ${names.length} ciudades`,
+    title: titleOf(draft),
     start_date: input.startDate,
-    end_date: input.startDate && total > 0 ? addDays(input.startDate, total - 1) : null,
-    cover_url: cover,
+    end_date: endOf(input.startDate, total),
+    cover_url: coverOf(draft),
     days: total,
     pace: input.pace,
     createdAt: Date.now(),
@@ -133,11 +182,82 @@ export async function createDraftTrip(draft: Draft, input: { pace: Pace; startDa
   return tripId
 }
 
+// Columnas que existen en el servidor: un viaje ya subido no admite las de más.
+const DAY_COLUMNS = ['id', 'trip_id', 'day_number', 'date', 'title'] as const
+const pickColumns = (row: Row, columns: readonly string[]): Row => {
+  const out: Row = { id: row.id }
+  for (const c of columns) out[c] = row[c] ?? null
+  return out
+}
+
+// Rehace el itinerario de un viaje ya guardado a partir del borrador. Va por la
+// cola de cambios de siempre, así vale igual para un borrador local y para un
+// viaje subido. Los días se reutilizan por orden y las paradas que siguen en el
+// plan conservan su fila (y con ella notas, gastos y comentarios); el resto de
+// lo hecho a mano se pierde.
+export async function replanTrip(tripId: string, current: Snapshot, draft: Draft, input: { pace: Pace; startDate: string | null; recipe: Recipe }): Promise<void> {
+  const local = isDraftTrip(tripId)
+  if (local) installDraft()
+  const fresh = buildRows(draft, tripId)
+  const oldDays = [...current.trip_days].sort((a, b) => Number(a.day_number) - Number(b.day_number))
+
+  const dayId = new Map<string, string>()
+  fresh.trip_days.forEach((day, i) => {
+    const old = oldDays[i]
+    if (old) {
+      dayId.set(day.id, old.id)
+      const patch: Record<string, unknown> = { date: day.date, title: day.title }
+      if (local) Object.assign(patch, { total_days: day.total_days, city: day.city, city_ja: day.city_ja })
+      mutate(tripId, { table: 'trip_days', rowId: old.id, kind: 'update', patch })
+    } else {
+      dayId.set(day.id, day.id)
+      mutate(tripId, { table: 'trip_days', rowId: day.id, kind: 'insert', row: local ? day : pickColumns(day, DAY_COLUMNS) })
+    }
+  })
+
+  const keyOf = (row: Row) => String(row.google_place_id || row.title)
+  const pool = new Map<string, Row[]>()
+  for (const p of current.places) {
+    const list = pool.get(keyOf(p)) ?? []
+    list.push(p)
+    pool.set(keyOf(p), list)
+  }
+  for (const place of fresh.places) {
+    const target = dayId.get(String(place.trip_day_id)) ?? null
+    const old = pool.get(keyOf(place))?.shift()
+    if (old) {
+      mutate(tripId, { table: 'places', rowId: old.id, kind: 'update', patch: { trip_day_id: target, sort_order: place.sort_order } })
+    } else {
+      const row = { ...place, trip_day_id: target }
+      mutate(tripId, { table: 'places', rowId: row.id, kind: 'insert', row: local ? row : { ...pickColumns(row, PLACE_COLUMNS), trip_id: tripId } })
+    }
+  }
+  pool.forEach(list => list.forEach(old => mutate(tripId, { table: 'places', rowId: old.id, kind: 'delete' })))
+  for (const old of oldDays.slice(fresh.trip_days.length)) mutate(tripId, { table: 'trip_days', rowId: old.id, kind: 'delete' })
+
+  // La huella se calcula con lo que debe quedar, no con lo que haya llegado ya.
+  await saveRecipe(tripId, input.recipe, tripSignature(fresh))
+  const total = draft.days.length
+  if (local) {
+    try {
+      const list = await listDrafts()
+      await AsyncStorage.setItem(LIST_KEY, JSON.stringify(list.map(d => d.id !== tripId ? d : {
+        ...d, title: titleOf(draft), start_date: input.startDate, end_date: endOf(input.startDate, total), cover_url: coverOf(draft), days: total, pace: input.pace,
+      })))
+    } catch { /* la lista se queda con los datos anteriores */ }
+  } else if (supabase && input.startDate) {
+    // Las fechas del viaje, si se conocen; sin red se quedan las de antes.
+    try { await supabase.from('trips').update({ start_date: input.startDate, end_date: endOf(input.startDate, total) }).eq('id', tripId) } catch { /* sin red */ }
+  }
+  void flush(tripId)
+}
+
 // Elimina un borrador de este móvil. No está en ningún otro sitio: no se recupera.
 export async function deleteDraft(tripId: string): Promise<void> {
   servers.delete(tripId)
   deleteTripState(tripId)
   resetDrafts()
+  await removeRecipe(tripId)
   try {
     await AsyncStorage.setItem(LIST_KEY, JSON.stringify((await listDrafts()).filter(d => d.id !== tripId)))
   } catch { /* se queda en la lista; al abrirlo saldrá vacío */ }

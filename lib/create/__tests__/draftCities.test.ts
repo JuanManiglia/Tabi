@@ -121,7 +121,7 @@ describe('buildDraft · días fijados', () => {
 
   it('con una sola ciudad de un día no se puede sumar ni quitar', () => {
     const r = buildDraft({ liked: [place('t', 'tokio')], days: 1, pace })
-    expect(r.cityDays).toEqual([{ city: 'tokio', days: 1, excursion: false, base: null, fixed: false, canAdd: false, canRemoveDay: false }])
+    expect(r.cityDays).toEqual([{ city: 'tokio', days: 1, excursion: false, base: null, fixed: false, canAdd: false, canRemoveDay: false, left: [], needDays: 0, dishesLeft: [] }])
   })
 
   it('siempre suma el total de días', () => {
