@@ -1,13 +1,14 @@
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import { useEffect, useState } from 'react'
 import { TASTES } from '@/lib/create/types'
-import type { CatalogPhoto, CatalogPlace, Taste } from '@/lib/create/types'
+import type { CatalogDish, CatalogPhoto, CatalogPlace, Taste } from '@/lib/create/types'
 import { supabase } from './supabase'
 
 // Catálogo de lugares para crear un viaje. Es de lectura pública (no pide sesión)
 // y se guarda en el móvil: con él se desliza y se monta el borrador sin red.
 
 const KEY = 'tabi.catalog.v2'
+const DISHES_KEY = 'tabi.dishes.v1'
 const CATEGORIES = new Set(['attraction', 'nature', 'food', 'hotel', 'transport', 'event', 'shopping', 'nightlife', 'sport', 'wellness', 'custom'])
 
 type R = Record<string, unknown>
@@ -65,40 +66,78 @@ function toPlace(r: R): CatalogPlace | null {
   }
 }
 
-async function readCache(): Promise<CatalogPlace[]> {
+// Fila de `catalog_dishes` → plato. Descarta las incompletas.
+function toDish(r: R): CatalogDish | null {
+  const id = str(r.id)
+  const slug = str(r.slug)
+  const city = str(r.city)
+  const name = str(r.name)
+  const why = str(r.why)
+  const kind = str(r.kind)
+  if (!id || !slug || !city || !name || !why || (kind !== 'plato' && kind !== 'dulce' && kind !== 'bebida')) return null
+  const rank = num(r.rank)
+  const photoUrl = httpsUrl(r.photo_url)
+  return {
+    id, slug, city, name, kind, why,
+    nameJa: str(r.name_ja),
+    rank: rank === 1 || rank === 2 ? rank : 3,
+    photoUrl,
+    photoAuthor: photoUrl ? str(r.photo_author) : null,
+    photoLicense: photoUrl ? str(r.photo_license) : null,
+    photoSource: photoUrl ? str(r.photo_source) : null,
+  }
+}
+
+async function readCache<T>(key: string): Promise<T[]> {
   try {
-    const raw = await AsyncStorage.getItem(KEY)
+    const raw = await AsyncStorage.getItem(key)
     const parsed: unknown = raw ? JSON.parse(raw) : []
-    return Array.isArray(parsed) ? (parsed as CatalogPlace[]) : []
+    return Array.isArray(parsed) ? (parsed as T[]) : []
   } catch {
     return []
   }
 }
 
-export type CatalogState = { places: CatalogPlace[]; loading: boolean; failed: boolean }
+// Filas publicadas de una tabla del catálogo ya convertidas; null si no se pudo
+// pedir (sin red o la tabla aún no existe).
+async function fetchPublished<T>(table: string, map: (r: R) => T | null): Promise<T[] | null> {
+  try {
+    const res = supabase ? await supabase.from(table).select('*').eq('published', true) : null
+    if (!res || res.error || !res.data) return null
+    return (res.data as R[]).map(map).filter((x): x is Awaited<T> => x != null)
+  } catch {
+    return null // sin red: vale lo guardado
+  }
+}
+
+async function writeCache(key: string, value: unknown) {
+  try { await AsyncStorage.setItem(key, JSON.stringify(value)) } catch { /* solo memoria */ }
+}
+
+export type CatalogState = { places: CatalogPlace[]; dishes: CatalogDish[]; loading: boolean; failed: boolean }
 
 // Primero lo guardado (pinta al instante y sirve sin red); después lo del servidor.
 export function useCatalog(): CatalogState & { reload: () => void } {
-  const [state, setState] = useState<CatalogState>({ places: [], loading: true, failed: false })
+  const [state, setState] = useState<CatalogState>({ places: [], dishes: [], loading: true, failed: false })
   const [tick, setTick] = useState(0)
 
   useEffect(() => {
     let alive = true
     void (async () => {
-      const cached = await readCache()
-      if (alive && cached.length > 0) setState({ places: cached, loading: true, failed: false })
-      let fresh: CatalogPlace[] | null = null
-      try {
-        const res = supabase ? await supabase.from('catalog_places').select('*').eq('published', true) : null
-        if (res && !res.error && res.data) fresh = (res.data as R[]).map(toPlace).filter((p): p is CatalogPlace => p != null)
-      } catch { /* sin red: vale lo guardado */ }
+      const [cached, cachedDishes] = await Promise.all([readCache<CatalogPlace>(KEY), readCache<CatalogDish>(DISHES_KEY)])
+      if (alive && cached.length > 0) setState({ places: cached, dishes: cachedDishes, loading: true, failed: false })
+      // Los platos son un añadido: si fallan no afectan a los lugares ni a `failed`.
+      const [fresh, freshDishes] = await Promise.all([
+        fetchPublished('catalog_places', toPlace),
+        fetchPublished('catalog_dishes', toDish),
+      ])
       if (!alive) return
-      if (fresh && fresh.length > 0) {
-        setState({ places: fresh, loading: false, failed: false })
-        try { await AsyncStorage.setItem(KEY, JSON.stringify(fresh)) } catch { /* solo memoria */ }
-      } else {
-        setState({ places: cached, loading: false, failed: cached.length === 0 })
-      }
+      const hasPlaces = fresh != null && fresh.length > 0
+      const hasDishes = freshDishes != null && freshDishes.length > 0
+      const places = hasPlaces ? fresh : cached
+      setState({ places, dishes: hasDishes ? freshDishes : cachedDishes, loading: false, failed: places.length === 0 })
+      if (hasPlaces) await writeCache(KEY, fresh)
+      if (hasDishes) await writeCache(DISHES_KEY, freshDishes)
     })()
     return () => { alive = false }
   }, [tick])

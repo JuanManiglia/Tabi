@@ -1,7 +1,8 @@
 // Mazo de lugares para deslizar: elige y ordena una muestra del catálogo según
 // los gustos. Módulo PURO y determinista (sin azar): la misma entrada siempre
 // da el mismo mazo, para que la prueba y la app coincidan.
-import type { CatalogPlace, Taste } from './types'
+import { cityOf } from './cities'
+import type { CatalogDish, CatalogPlace, Taste } from './types'
 
 // Puntos por rank. Se exporta porque el borrador (draft.ts) usa la misma escala
 // para decidir qué ciudad se cae cuando no caben todas.
@@ -81,5 +82,58 @@ export function pickDeck(catalog: CatalogPlace[], liked: Taste[], opts?: { size?
     out.push(list.shift()!.place)
     prev = key
   }
+  return out
+}
+
+// ── Mazo ciudad por ciudad ───────────────────────────────────────────────────
+
+export type CityCard = { kind: 'place'; place: CatalogPlace } | { kind: 'dish'; dish: CatalogDish }
+
+const cmpKey = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
+
+// Ciudades fuera de CITIES (el catálogo puede crecer antes) van al final, por clave.
+const orderOf = (key: string) => cityOf(key)?.order ?? Number.MAX_SAFE_INTEGER
+
+export const byCityOrder = (a: string, b: string) => orderOf(a) - orderOf(b) || cmpKey(a, b)
+
+// Ciudades elegidas en orden de ruta (CityMeta.order; las desconocidas al final por clave).
+export function orderCities(keys: string[]): string[] {
+  return keys.slice().sort(byCityOrder)
+}
+
+// Cada cuántos lugares sale un plato
+const PLACES_PER_DISH = 3
+// Tope de lugares de más en un viaje con días de sobra
+const MAX_SPARE_PLACES = 6
+
+// Cartas de UNA ciudad, en el orden en que se enseñan.
+export function buildCityDeck(input: {
+  city: string; places: CatalogPlace[]; dishes: CatalogDish[]; tastes: Taste[]; days: number; cityCount: number
+}): CityCard[] {
+  const { city, tastes } = input
+  const top = (p: CatalogPlace) => (p.rank === 1 ? 0 : 1)
+  const places = input.places
+    .filter(p => p.city === city && p.passing !== true)
+    .sort((a, b) => top(a) - top(b) || placeScore(b, tastes) - placeScore(a, tastes) || cmpKey(a.slug, b.slug))
+
+  // Cuanto más pide la ciudad, más cartas; y si al viaje le sobran días (más de
+  // tres por ciudad) se enseña algo más para poder llenarlos.
+  const nights = cityOf(city)?.minNights ?? 1
+  const base = nights >= 3 ? 12 : nights === 2 ? 9 : 6
+  const spare = Math.max(0, input.days - 3 * input.cityCount)
+  const shown = places.slice(0, base + Math.min(MAX_SPARE_PLACES, Math.floor(spare / 2)))
+
+  const dishes = input.dishes
+    .filter(d => d.city === city)
+    .sort((a, b) => a.rank - b.rank || cmpKey(a.slug, b.slug))
+    .slice(0, tastes.indexOf('comida') >= 0 ? 4 : 2)
+
+  const out: CityCard[] = []
+  let next = 0
+  shown.forEach((place, i) => {
+    out.push({ kind: 'place', place })
+    if ((i + 1) % PLACES_PER_DISH === 0 && next < dishes.length) out.push({ kind: 'dish', dish: dishes[next++] })
+  })
+  for (const dish of dishes.slice(next)) out.push({ kind: 'dish', dish })
   return out
 }

@@ -70,6 +70,9 @@ export async function getDraftMeta(tripId: string): Promise<DraftMeta | null> {
   return (await listDrafts()).find(d => d.id === tripId) ?? null
 }
 
+// Cierra la frase con punto para poder encadenar otra detrás.
+const sentence = (text: string) => (/[.!?…]$/.test(text.trim()) ? text.trim() : `${text.trim()}.`)
+
 // Guarda el borrador como viaje local y devuelve su id para abrirlo.
 export async function createDraftTrip(draft: Draft, input: { pace: Pace; startDate: string | null }): Promise<string> {
   installDraft()
@@ -86,15 +89,25 @@ export async function createDraftTrip(draft: Draft, input: { pace: Pace; startDa
       id: dayId, trip_id: tripId, day_number: day.number, total_days: total, date: day.date,
       title: day.title, city: city?.name ?? day.city, city_ja: city?.nameJa ?? null, day_start_min: null,
     })
-    day.stops.forEach(({ place, suggested }, i) => {
-      places.push({
-        id: newId(), trip_id: tripId, trip_day_id: dayId, sort_order: i,
-        title: place.name, title_ja: place.nameJa, category: place.category,
-        address: place.area, notes: [suggested ? (place.passing ? 'De paso, sugerido por Tabi.' : 'Sugerido por Tabi.') : null, place.why || null].filter(Boolean).join(' ') || null, lat: place.lat, lng: place.lng,
-        google_place_id: place.googlePlaceId, photo_url: place.photoUrl,
-        start_time: null, duration_min: null, visited_at: null,
-      })
-    })
+    const rows: Row[] = day.stops.map(({ place, suggested }) => ({
+      id: newId(), trip_id: tripId, trip_day_id: dayId,
+      title: place.name, title_ja: place.nameJa, category: place.category,
+      address: place.area, notes: [suggested ? (place.passing ? 'De paso, sugerido por Tabi.' : 'Sugerido por Tabi.') : null, place.why || null].filter(Boolean).join(' ') || null, lat: place.lat, lng: place.lng,
+      google_place_id: place.googlePlaceId, photo_url: place.photoUrl,
+      start_time: null, duration_min: null, visited_at: null,
+    }))
+    // Los platos van como paradas sin coordenadas: el primero tras la segunda
+    // parada (hacia la hora de comer), los demás al final del día.
+    const dishes: Row[] = day.eat.map(dish => ({
+      id: newId(), trip_id: tripId, trip_day_id: dayId,
+      title: `Probar: ${dish.name}`, title_ja: dish.nameJa, category: 'food',
+      address: null, notes: `Plato típico de ${city?.name ?? day.city}. ${sentence(dish.why)} Sin sitio fijo: elige dónde comerlo cerca de tu ruta.`,
+      lat: null, lng: null, google_place_id: null, photo_url: dish.photoUrl,
+      start_time: null, duration_min: null, visited_at: null,
+    }))
+    if (dishes.length > 0) rows.splice(2, 0, dishes[0])
+    rows.push(...dishes.slice(1))
+    rows.forEach((row, i) => places.push({ ...row, sort_order: i }))
   }
 
   const snapshot: Snapshot = { trip_days, places }

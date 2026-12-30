@@ -2,12 +2,20 @@
 // Módulo PURO y determinista: sin red, sin azar, sin fecha del sistema, y sin
 // mutar la entrada. Los traslados no se calculan aquí: solo tiempo de visita.
 import { cityOf } from './cities'
-import { RANK_POINTS } from './deck'
-import type { CatalogPlace, Pace } from './types'
+import { byCityOrder, orderCities, RANK_POINTS } from './deck'
+import type { CatalogDish, CatalogPlace, Pace } from './types'
 
 export type DraftStop = { place: CatalogPlace; suggested: boolean }
-export type DraftDay = { number: number; date: string | null; city: string; title: string; stops: DraftStop[] }
-export type Draft = { cities: { city: string; nights: number }[]; days: DraftDay[]; wishlist: CatalogPlace[] }
+export type DraftDay = { number: number; date: string | null; city: string; title: string; stops: DraftStop[]; eat: CatalogDish[] }
+// Días de cada ciudad del viaje, para los botones − y + del borrador
+export type DraftCity = { city: string; days: number; excursion: boolean; base: string | null; fixed: boolean; canAdd: boolean; canRemoveDay: boolean }
+export type Draft = {
+  cities: { city: string; nights: number }[]
+  days: DraftDay[]
+  wishlist: CatalogPlace[]
+  cityDays: DraftCity[]
+  dishesLeft: CatalogDish[]
+}
 
 // Capacidad de un día según el ritmo (solo visita; los traslados los suma la app)
 const CAPACITY: Record<Pace, { minutes: number; stops: number }> = {
@@ -39,12 +47,6 @@ const cmpStr = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
 const byRankThenSlug = (a: CatalogPlace, b: CatalogPlace) => a.rank - b.rank || cmpStr(a.slug, b.slug)
 const sumScore = (places: CatalogPlace[]) => places.reduce((s, p) => s + RANK_POINTS[p.rank], 0)
 const sumStay = (places: CatalogPlace[]) => places.reduce((s, p) => s + p.stayMin, 0)
-
-// Ciudades fuera de CITIES (el catálogo puede crecer antes) van al final, por clave.
-function orderOf(key: string): number {
-  return cityOf(key)?.order ?? Number.MAX_SAFE_INTEGER
-}
-const byCityOrder = (a: string, b: string) => orderOf(a) - orderOf(b) || cmpStr(a, b)
 
 // Fecha 'YYYY-MM-DD' + offset de días, en UTC a mano: el resultado no puede
 // depender de la zona horaria de la máquina.
@@ -280,26 +282,107 @@ const CITY_POINTS = 6
 
 type Group = { base: string; places: CatalogPlace[]; excursions: { city: string; places: CatalogPlace[] }[] }
 
-export function buildDraft(input: { liked: CatalogPlace[]; days: number; pace: Pace; startDate?: string | null; extras?: CatalogPlace[] }): Draft {
+// Una ciudad del viaje (base o excursión) con los días que le tocan
+type Unit = { city: string; places: CatalogPlace[]; excursion: boolean; days: number }
+
+// Extras con los que se siembra una ciudad elegida en la que no se marcó nada
+const SEEDS_PER_CITY = 2
+
+// Platos por día: dos de comida y, aparte, un dulce o una bebida
+const MAX_PLATES = 2
+const MAX_TREATS = 1
+
+// Borrador sin días. Los campos nuevos vacíos van como no enumerables para que un
+// borrador vacío siga siendo, al compararlo, el mismo de siempre.
+function emptyDraft(wishlist: CatalogPlace[], dishesLeft: CatalogDish[]): Draft {
+  const out = { cities: [], days: [], wishlist } as unknown as Draft
+  Object.defineProperties(out, {
+    cityDays: { value: [], enumerable: false },
+    dishesLeft: { value: dishesLeft, enumerable: dishesLeft.length > 0 },
+  })
+  return out
+}
+
+// Reparte los platos gustados entre los días de su ciudad, en vueltas: uno por
+// día antes de repetir. Devuelve los que no caben o son de una ciudad sin días.
+function placeDishes(days: DraftDay[], dishes: CatalogDish[]): CatalogDish[] {
+  const seen = new Set<string>()
+  const pending = dishes
+    .filter(d => (seen.has(d.id) ? false : (seen.add(d.id), true)))
+    .sort((a, b) => a.rank - b.rank || cmpStr(a.slug, b.slug))
+  const fits = (day: DraftDay, d: CatalogDish) => {
+    if (d.city !== day.city) return false
+    const plate = d.kind === 'plato'
+    return day.eat.filter(x => (x.kind === 'plato') === plate).length < (plate ? MAX_PLATES : MAX_TREATS)
+  }
+  for (let placed = true; placed;) {
+    placed = false
+    for (const day of days) {
+      const i = pending.findIndex(d => fits(day, d))
+      if (i < 0) continue
+      day.eat.push(pending.splice(i, 1)[0])
+      placed = true
+    }
+  }
+  return pending
+}
+
+export function buildDraft(input: {
+  liked: CatalogPlace[]; days: number; pace: Pace; startDate?: string | null; extras?: CatalogPlace[]
+  cities?: string[]                      // ciudades elegidas por el usuario
+  cityDays?: Record<string, number>      // días fijados a mano para una ciudad (base o excursión)
+  excluded?: string[]                    // ids de lugares que no deben aparecer
+  dishes?: CatalogDish[]                 // platos que le gustaron
+}): Draft {
   const total = Math.floor(input.days)
-  // Sin lugares o sin días no hay nada que repartir
-  if (input.liked.length === 0 || !(total >= 1)) return { cities: [], days: [], wishlist: [] }
+  const dishes = input.dishes ?? []
+  // Sin días no hay nada que repartir
+  if (!(total >= 1)) return emptyDraft([], dishes.slice())
+
+  const excluded = new Set(input.excluded ?? [])
+  let liked = input.liked.filter(p => !excluded.has(p.id))
+  const extras = (input.extras ?? []).filter(p => !excluded.has(p.id))
+
+  // Con ciudades elegidas: lo marcado fuera de ellas se guarda para otro viaje, y
+  // una ciudad sin nada marcado arranca con sus mejores sugerencias.
+  const wishlist: CatalogPlace[] = []
+  const seedIds = new Set<string>()
+  const chosen = input.cities ? new Set(input.cities) : null
+  if (chosen) {
+    wishlist.push(...liked.filter(p => !chosen.has(p.city)))
+    liked = liked.filter(p => chosen.has(p.city))
+    const likedCities = new Set(liked.map(p => p.city))
+    for (const city of orderCities(Array.from(chosen))) {
+      if (likedCities.has(city)) continue
+      let count = 0
+      for (const e of extras) {
+        if (count >= SEEDS_PER_CITY) break
+        if (e.city !== city || e.passing === true || seedIds.has(e.id)) continue
+        seedIds.add(e.id)
+        liked.push(e)
+        count++
+      }
+    }
+  }
+  // Las sugerencias sembradas no las eligió el usuario: no van a su wishlist
+  const finishWishlist = () => wishlist.filter(p => !seedIds.has(p.id)).sort(byRankThenSlug)
+  if (liked.length === 0) return emptyDraft(finishWishlist(), dishes.slice())
 
   const byCity = new Map<string, CatalogPlace[]>()
-  for (const p of input.liked) {
+  for (const p of liked) {
     const l = byCity.get(p.city) ?? []
     l.push(p)
     byCity.set(p.city, l)
   }
-  const keys = Array.from(byCity.keys()).sort(byCityOrder)
+  const keys = orderCities(Array.from(byCity.keys()))
 
   // Extras: sin repetidos, sin los que ya eligió el usuario, y solo de ciudades
   // que ya están en el viaje por algún liked. Se conserva el orden de prioridad.
-  const likedIds = new Set(input.liked.map(p => p.id))
+  const likedIds = new Set(liked.map(p => p.id))
   const seenExtra = new Set<string>()
   const normalExtras = new Map<string, CatalogPlace[]>()
   const passingExtras = new Map<string, CatalogPlace[]>()
-  for (const e of input.extras ?? []) {
+  for (const e of extras) {
     if (likedIds.has(e.id) || seenExtra.has(e.id) || !byCity.has(e.city)) continue
     seenExtra.add(e.id)
     const target = e.passing === true ? passingExtras : normalExtras
@@ -328,7 +411,6 @@ export function buildDraft(input: { liked: CatalogPlace[]; days: number; pace: P
     })
   }
 
-  const wishlist: CatalogPlace[] = []
   const groupPlaces = (g: Group) => [...g.places, ...g.excursions.flatMap(e => e.places)]
 
   const groupCities = (g: Group) => [g.base, ...g.excursions.map(e => e.city)]
@@ -349,14 +431,7 @@ export function buildDraft(input: { liked: CatalogPlace[]; days: number; pace: P
   // que pide cada una (ni en apretado), se caen las de menor puntuación total; en
   // empate, la más lejana en la ruta. Sus lugares van a la wishlist.
   let kept = groups
-  let tight = false
-  const maxBases = maxBasesFor(total)
-  for (;;) {
-    if (kept.length <= maxBases) {
-      if (sumFloors(kept, false) <= total) { tight = false; break }
-      if (sumFloors(kept, true) <= total) { tight = true; break }
-    }
-    if (kept.length <= 1) { tight = true; break }
+  const dropWorst = () => {
     const drop = kept
       .map((g, i) => ({ g, i, score: keepScore(g) }))
       .sort((a, b) => a.score - b.score || b.i - a.i)[0].g
@@ -364,15 +439,127 @@ export function buildDraft(input: { liked: CatalogPlace[]; days: number; pace: P
     kept = kept.filter(g => g !== drop)
   }
 
+  // Lo que pide la ciudad base: completo (0), apretado (1) o un solo día (2)
+  const baseWant = (g: Group, level: number) => (level >= 2 ? 1 : floorOf({ ...g, excursions: [] }, level === 1))
+  let level = 0
+  let groupFloor: (g: Group) => number
+
+  if (chosen) {
+    // Las ciudades elegidas a propósito solo se caen si no hay ni un día para
+    // cada base y cada excursión.
+    const units = () => kept.reduce((s, g) => s + 1 + g.excursions.length, 0)
+    while (kept.length > 1 && units() > total) dropWorst()
+    groupFloor = g => baseWant(g, level) + g.excursions.length
+    while (level < 2 && kept.reduce((s, g) => s + groupFloor(g), 0) > total) level++
+  } else {
+    const maxBases = maxBasesFor(total)
+    for (;;) {
+      if (kept.length <= maxBases) {
+        if (sumFloors(kept, false) <= total) break
+        if (sumFloors(kept, true) <= total) { level = 1; break }
+      }
+      if (kept.length <= 1) { level = 1; break }
+      dropWorst()
+    }
+    groupFloor = g => floorOf(g, level === 1)
+  }
+
   const groupDays = allocateWithFloors(
     kept.map(g => sumStay(groupPlaces(g))),
     kept.map(groupCap),
-    kept.map(g => Math.min(floorOf(g, tight), total)),
+    kept.map(g => Math.min(groupFloor(g), total)),
     total,
   )
 
+  // Una excursión es de ida y vuelta en el día: solo recibe más de uno si lo
+  // elegido allí no cabe en una jornada. La base conserva sus días mínimos.
+  const dayMinutes = CAPACITY[input.pace].minutes
+  const splitGroup = (units: Unit[], baseFloor: number, D: number) => allocateWithFloors(
+    units.map(u => sumStay(u.places)),
+    units.map(u => (u.excursion ? Math.min(candidates(u.city), Math.max(1, Math.ceil(sumStay(u.places) / dayMinutes))) : candidates(u.city))),
+    units.map(u => (u.excursion ? 1 : baseFloor)),
+    D,
+  )
+
+  // Qué ciudades entran en cada grupo y con cuántos días si no se fija nada
+  const plans: Unit[][] = kept.map((g, gi) => {
+    const D = groupDays[gi]
+    // Cada excursión necesita al menos un día dentro de los de su base; si no caben
+    // (la base conserva su día mínimo) se quedan las de más puntuación.
+    const ex = [...g.excursions].sort((a, b) => sumScore(b.places) - sumScore(a.places) || byCityOrder(a.city, b.city))
+    // La base conserva sus días mínimos: una excursión no se los quita. Salvo con
+    // ciudades elegidas, donde antes cede la base que perder la excursión.
+    const reserved = chosen ? Math.min(ex.length, D - 1) : 0
+    const baseFloor = Math.max(1, Math.min(baseWant(g, level), D - reserved))
+    const keepN = Math.max(0, Math.min(ex.length, D - baseFloor))
+    for (const e of ex.slice(keepN)) wishlist.push(...e.places)
+    const used = ex.slice(0, keepN).sort((a, b) => byCityOrder(a.city, b.city))
+
+    const units: Unit[] = [{ city: g.base, places: g.places, excursion: false, days: 0 }, ...used.map(e => ({ ...e, excursion: true, days: 0 }))]
+    splitGroup(units, baseFloor, D).forEach((d, i) => { units[i].days = d })
+    return units
+  })
+
+  // Días fijados a mano. No cambian qué ciudades entran, solo cuántos días recibe
+  // cada una.
+  const allUnits = plans.reduce<Unit[]>((all, units) => all.concat(units), [])
+  const fixed = new Map<string, number>()
+  for (const u of allUnits) {
+    const n = input.cityDays?.[u.city]
+    if (typeof n === 'number' && n >= 1 && Math.floor(n) === n) fixed.set(u.city, n)
+  }
+  if (fixed.size > 0) applyFixed()
+
+  function applyFixed() {
+    const free = allUnits.filter(u => !fixed.has(u.city))
+    const pinned = allUnits.filter(u => fixed.has(u.city))
+    for (const u of pinned) u.days = fixed.get(u.city)!
+
+    // Si no caben, se recorta de uno en uno el fijado más grande (empate: el
+    // último en ruta), dejando al menos un día a cada ciudad.
+    let sum = pinned.reduce((s, u) => s + u.days, 0)
+    while (sum + free.length > total) {
+      const big = pinned.reduce((m, u) => (u.days >= m.days ? u : m))
+      if (big.days <= 1) break
+      big.days -= 1
+      sum -= 1
+    }
+
+    if (free.length === 0) {
+      // Todo fijado y sobran días: a la base que más noches pide (empate: la primera)
+      const nights = (u: Unit) => cityOf(u.city)?.minNights ?? 1
+      const host = allUnits.filter(u => !u.excursion).reduce((m, u) => (nights(u) > nights(m) ? u : m))
+      host.days += total - sum
+      return
+    }
+
+    // Lo que queda se reparte entre las no fijadas con las reglas de siempre
+    const open = kept
+      .map((g, gi) => ({ g, units: plans[gi].filter(u => !fixed.has(u.city)) }))
+      .filter(o => o.units.length > 0)
+    const rest = total - sum
+    const floorAt = (o: (typeof open)[number], lvl: number) => {
+      const excursions = o.units.filter(u => u.excursion).length
+      return (o.units.length > excursions ? baseWant(o.g, lvl) : 0) + excursions
+    }
+    let lvl = 0
+    while (lvl < 2 && open.reduce((s, o) => s + floorAt(o, lvl), 0) > rest) lvl++
+    const parts = allocateWithFloors(
+      open.map(o => sumStay(o.units.reduce<CatalogPlace[]>((all, u) => all.concat(u.places), []))),
+      open.map(o => o.units.reduce((s, u) => s + candidates(u.city), 0)),
+      open.map(o => floorAt(o, lvl)),
+      rest,
+    )
+    open.forEach((o, i) => {
+      const excursions = o.units.filter(u => u.excursion).length
+      const baseFloor = Math.max(1, Math.min(baseWant(o.g, lvl), parts[i] - excursions))
+      splitGroup(o.units, baseFloor, parts[i]).forEach((d, k) => { o.units[k].days = d })
+    })
+  }
+
   const days: DraftDay[] = []
   const cities: { city: string; nights: number }[] = []
+  const cityDays: DraftCity[] = []
   const pushDays = (city: string, lists: DraftStop[][], excursion: boolean) => {
     const name = cityOf(city)?.name ?? city
     for (const list of lists) {
@@ -387,44 +574,33 @@ export function buildDraft(input: { liked: CatalogPlace[]; days: number; pace: P
         date: input.startDate ? addDays(input.startDate, number - 1) : null,
         city,
         title,
-        stops: list,
+        stops: list.map(s => (seedIds.has(s.place.id) ? { place: s.place, suggested: true } : s)),
+        eat: [],
       })
     }
   }
 
-  kept.forEach((g, gi) => {
-    const D = groupDays[gi]
-    // Cada excursión necesita al menos un día dentro de los de su base; si no caben
-    // (la base conserva su día mínimo) se quedan las de más puntuación.
-    const ex = [...g.excursions].sort((a, b) => sumScore(b.places) - sumScore(a.places) || byCityOrder(a.city, b.city))
-    // La base conserva sus días mínimos: una excursión no se los quita.
-    const baseFloor = Math.max(1, Math.min(floorOf({ ...g, excursions: [] }, tight), D))
-    const keepN = Math.max(0, Math.min(ex.length, D - baseFloor))
-    for (const e of ex.slice(keepN)) wishlist.push(...e.places)
-    const used = ex.slice(0, keepN).sort((a, b) => byCityOrder(a.city, b.city))
-
-    const units = [{ city: g.base, places: g.places, excursion: false }, ...used.map(e => ({ ...e, excursion: true }))]
-    // Una excursión es de ida y vuelta en el día: solo recibe más de uno si lo
-    // elegido allí no cabe en una jornada. La base conserva sus días mínimos.
-    const dayMinutes = CAPACITY[input.pace].minutes
-    const unitDays = allocateWithFloors(
-      units.map(u => sumStay(u.places)),
-      units.map(u => (u.excursion ? Math.min(candidates(u.city), Math.max(1, Math.ceil(sumStay(u.places) / dayMinutes))) : candidates(u.city))),
-      units.map(u => (u.excursion ? 1 : baseFloor)),
-      D,
-    )
-    units.forEach((u, ui) => {
-      const plan = planCity(u.places, normalExtras.get(u.city) ?? [], passingExtras.get(u.city) ?? [], unitDays[ui], input.pace)
+  plans.forEach((units, gi) => {
+    const base = kept[gi].base
+    for (const u of units) {
+      const plan = planCity(u.places, normalExtras.get(u.city) ?? [], passingExtras.get(u.city) ?? [], u.days, input.pace)
       wishlist.push(...plan.left)
       pushDays(u.city, plan.days, u.excursion)
-    })
+      cityDays.push({
+        city: u.city, days: u.days, excursion: u.excursion, base: u.excursion ? base : null,
+        fixed: fixed.has(u.city), canAdd: false, canRemoveDay: u.days > 1,
+      })
+    }
 
     // La última ciudad tiene una noche menos: el último día se vuelve a casa
+    const D = units.reduce((s, u) => s + u.days, 0)
     const last = gi === kept.length - 1
-    cities.push({ city: g.base, nights: last ? Math.max(0, D - 1) : D })
+    cities.push({ city: base, nights: last ? Math.max(0, D - 1) : D })
   })
 
-  wishlist.sort(byRankThenSlug)
-  return { cities, days, wishlist }
-}
+  // Solo se puede sumar un día si hay otra ciudad de donde quitarlo
+  for (const c of cityDays) c.canAdd = cityDays.some(o => o !== c && o.days > 1)
 
+  const dishesLeft = placeDishes(days, dishes)
+  return { cities, days, wishlist: finishWishlist(), cityDays, dishesLeft }
+}

@@ -9,20 +9,22 @@ import type { DeckCard, DeckPhoto } from '../ui/SwipeDeck'
 import { useCatalog } from '../data/catalog'
 import { createDraftTrip } from '../data/draft'
 import { formatDayDate, pad2 } from '../data/places'
-import { cityOf } from '@/lib/create/cities'
-import { pickDeck, placeScore } from '@/lib/create/deck'
-import { buildDraft } from '@/lib/create/draft'
-import { TASTE_PHOTOS } from '@/lib/create/tastePhotos'
+import { CITIES, cityOf } from '@/lib/create/cities'
+import { buildCityDeck, orderCities, placeScore } from '@/lib/create/deck'
+import { buildDraft, maxBasesFor } from '@/lib/create/draft'
 import { TASTES } from '@/lib/create/types'
-import type { CatalogPhoto, CatalogPlace, Pace, Taste } from '@/lib/create/types'
+import type { CatalogDish, CatalogPhoto, CatalogPlace, Pace, Taste } from '@/lib/create/types'
 
-// Crear un viaje deslizando: días y ritmo, gustos, lugares y borrador. Todo pasa
-// en el móvil y sin cuenta; al final el borrador se guarda como viaje local.
+// Crear un viaje deslizando: días y ritmo, ciudades, gustos, lugares (ciudad por
+// ciudad, con sus platos) y borrador. Todo pasa en el móvil y sin cuenta; al
+// final el borrador se guarda como viaje local.
 
-type Step = 'dias' | 'ritmo' | 'gustos' | 'lugares' | 'borrador'
-const STEPS: Step[] = ['dias', 'ritmo', 'gustos', 'lugares', 'borrador']
-// Cartas del mazo de lugares: más días, más ciudades caben y más hay que preguntar.
-const deckSize = (days: number) => (days <= 10 ? 30 : days <= 16 ? 40 : 50)
+type Step = 'dias' | 'ritmo' | 'gustos' | 'ciudades' | 'lugares' | 'borrador'
+const STEPS: Step[] = ['dias', 'ritmo', 'ciudades', 'gustos', 'lugares', 'borrador']
+
+const DISH_KIND = { plato: 'PLATO TÍPICO', dulce: 'DULCE TÍPICO', bebida: 'BEBIDA TÍPICA' } as const
+const DISH_ID = 'plato:'
+const dayWord = (n: number) => (n === 1 ? '1 DÍA' : `${n} DÍAS`)
 
 const TASTE_TEXT: Record<Taste, { title: string; body: string }> = {
   templos: { title: 'Templos y santuarios', body: 'Pagodas, jardines zen y caminos de torii.' },
@@ -68,71 +70,146 @@ export default function Crear() {
   const [days, setDays] = useState(10)
   const [dateText, setDateText] = useState('')
   const [pace, setPace] = useState<Pace>('equilibrado')
-  const [tasteAt, setTasteAt] = useState(0)
   const [tastes, setTastes] = useState<Taste[]>([])
-  const [placeAt, setPlaceAt] = useState(0)
+  const [cityCardAt, setCityCardAt] = useState(0)
+  const [chosen, setChosen] = useState<string[]>([])
+  const [cityIdx, setCityIdx] = useState(0)
+  const [cardAt, setCardAt] = useState(0)
   const [likedIds, setLikedIds] = useState<string[]>([])
   const [rejectedIds, setRejectedIds] = useState<string[]>([])
+  const [likedDishIds, setLikedDishIds] = useState<string[]>([])
+  // Ajustes hechos sobre el borrador: ciudades que siguen en el viaje, días fijados
+  // a mano (el último tocado al final) y lugares de los días quitados.
+  const [tripCities, setTripCities] = useState<string[]>([])
+  const [fixes, setFixes] = useState<{ city: string; days: number }[]>([])
+  const [excluded, setExcluded] = useState<string[]>([])
   const [saving, setSaving] = useState(false)
 
   const startDate = parseDate(dateText)
   const dateBad = dateText.trim() !== '' && !startDate
 
-  // Cada gusto tiene sus fotos propias; si faltan, la de un lugar que lo represente.
-  const tasteCards: DeckCard[] = useMemo(() => TASTES.map(key => {
-    let photos = TASTE_PHOTOS[key].map(deckPhoto)
-    if (photos.length === 0) {
-      const sample = catalog.places
-        .filter(p => p.photoUrl && !p.passing && p.tastes.includes(key))
-        .sort((a, b) => a.rank - b.rank || a.tastes.length - b.tastes.length || a.slug.localeCompare(b.slug))[0]
-      photos = sample ? photosOf(sample).slice(0, 1) : []
+  // Una carta por ciudad, en orden de ruta, con las portadas de sus imprescindibles.
+  const cityCards: DeckCard[] = useMemo(() => orderCities(CITIES.map(c => c.key)).map(key => {
+    const c = cityOf(key)!
+    const from = (c.dayTripFrom ?? []).map(b => cityOf(b)?.name ?? b)
+    const photos = catalog.places
+      .filter(p => p.city === key && !p.passing && p.photoUrl)
+      .sort((x, y) => x.rank - y.rank || (x.slug < y.slug ? -1 : 1))
+      .slice(0, 4)
+      .flatMap(p => photosOf(p).slice(0, 1))
+    return {
+      id: key,
+      title: c.name,
+      kicker: from.length > 0 ? `EXCURSIÓN DE UN DÍA · DESDE ${from.join(' O ').toUpperCase()}` : `${dayWord(c.minNights)} COMO MÍNIMO`,
+      body: c.blurb,
+      photos,
     }
-    return { id: key, title: TASTE_TEXT[key].title, kicker: null, body: TASTE_TEXT[key].body, photos }
-  }), [catalog.places])
+  }).filter(c => catalog.places.some(p => p.city === c.id && !p.passing)), [catalog.places])
 
-  // El mazo se fija al terminar los gustos: no cambia mientras se desliza. Las
-  // paradas de paso no se preguntan: las coloca el borrador si quedan de camino.
-  const deck = useMemo(() => pickDeck(catalog.places.filter(p => !p.passing), tastes, { size: deckSize(days) }), [catalog.places, tastes, days])
-  const placeCards: DeckCard[] = useMemo(() => deck.map(p => ({
-    id: p.id,
-    title: p.name,
-    kicker: [cityOf(p.city)?.name ?? p.city, p.area].filter(Boolean).join(' · ').toUpperCase(),
-    body: p.why,
-    photos: photosOf(p),
-  })), [deck])
+  // Ciudades donde se duerme entre las elegidas: una excursión no cuenta si su base también va.
+  const basesOf = (keys: string[]) => keys.filter(k => !(cityOf(k)?.dayTripFrom ?? []).some(b => keys.includes(b))).length
+  const fit = maxBasesFor(days)
 
-  const liked = deck.filter(p => likedIds.includes(p.id))
+  // Los mazos se fijan al terminar de elegir ciudades: uno por ciudad, en orden
+  // de ruta. Las paradas de paso no se preguntan: las coloca el borrador.
+  const ordered = useMemo(() => orderCities(chosen), [chosen])
+  const cityDecks = useMemo(() => ordered.map(city => buildCityDeck({ city, places: catalog.places, dishes: catalog.dishes, tastes, days, cityCount: ordered.length })), [ordered, catalog.places, catalog.dishes, tastes, days])
+  const city = ordered[cityIdx]
+  const cityName = city ? cityOf(city)?.name ?? city : ''
+  const cards: DeckCard[] = useMemo(() => (cityDecks[cityIdx] ?? []).map(c => c.kind === 'place' ? {
+    id: c.place.id,
+    title: c.place.name,
+    kicker: [cityOf(c.place.city)?.name ?? c.place.city, c.place.area].filter(Boolean).join(' · ').toUpperCase(),
+    body: c.place.why,
+    photos: photosOf(c.place),
+  } : {
+    id: DISH_ID + c.dish.id,
+    title: c.dish.name,
+    kicker: `${DISH_KIND[c.dish.kind]} · ${(cityOf(c.dish.city)?.name ?? c.dish.city).toUpperCase()}`,
+    body: c.dish.why,
+    photos: c.dish.photoUrl ? [deckPhoto({ url: c.dish.photoUrl, author: c.dish.photoAuthor, license: c.dish.photoLicense, source: c.dish.photoSource })] : [],
+  }), [cityDecks, cityIdx])
+  const onDish = (cards[cardAt]?.id ?? '').startsWith(DISH_ID)
+
   const draft = useMemo(() => {
     if (step !== 'borrador') return null
+    const liked = catalog.places.filter(p => likedIds.includes(p.id))
     // Para rellenar: lo que no se eligió pero tampoco se rechazó, lo más afín primero.
     const extras = catalog.places
       .filter(p => !likedIds.includes(p.id) && !rejectedIds.includes(p.id))
-      .sort((a, b) => placeScore(b, tastes) - placeScore(a, tastes) || a.rank - b.rank || (a.slug < b.slug ? -1 : a.slug > b.slug ? 1 : 0))
-    return buildDraft({ liked: deck.filter(p => likedIds.includes(p.id)), extras, days, pace, startDate })
-  }, [step, catalog.places, deck, likedIds, rejectedIds, tastes, days, pace, startDate])
+      .sort((x, y) => placeScore(y, tastes) - placeScore(x, tastes) || x.rank - y.rank || (x.slug < y.slug ? -1 : x.slug > y.slug ? 1 : 0))
+    // Siempre queda una ciudad sin fijar, de donde salen o adonde van los días:
+    // si el usuario las ha tocado todas, se sueltan las más antiguas.
+    const live = fixes.filter(f => tripCities.includes(f.city))
+    const kept = live.slice(Math.max(0, live.length - Math.max(0, tripCities.length - 1)))
+    const cityDays: Record<string, number> = {}
+    for (const f of kept) cityDays[f.city] = f.days
+    return buildDraft({
+      liked, extras, days, pace, startDate, cities: tripCities, cityDays, excluded,
+      dishes: catalog.dishes.filter((d: CatalogDish) => likedDishIds.includes(d.id)),
+    })
+  }, [step, catalog.places, catalog.dishes, likedIds, rejectedIds, likedDishIds, tastes, days, pace, startDate, tripCities, fixes, excluded])
+
+  const resetPlaces = () => { setCityIdx(0); setCardAt(0); setLikedIds([]); setRejectedIds([]); setLikedDishIds([]) }
+  const openDraft = (cities: string[]) => { setTripCities(cities); setFixes([]); setExcluded([]); setStep('borrador') }
 
   const back = () => {
     const i = STEPS.indexOf(step)
     if (i === 0) { router.back(); return }
-    if (step === 'lugares') { setPlaceAt(0); setLikedIds([]); setRejectedIds([]) }
-    if (step === 'gustos') { setTasteAt(0); setTastes([]) }
+    if (step === 'lugares') resetPlaces()
+    if (step === 'gustos') { setCityCardAt(0); setChosen([]) }
+    if (step === 'ciudades') { setCityCardAt(0); setChosen([]) }
     setStep(STEPS[i - 1])
   }
 
-  const answerTaste = (card: DeckCard, yes: boolean) => {
-    if (yes) setTastes(prev => [...prev, card.id as Taste])
-    if (tasteAt + 1 >= tasteCards.length) setStep('lugares')
-    else setTasteAt(tasteAt + 1)
+  const toggleTaste = (key: Taste) => setTastes(prev => prev.includes(key) ? prev.filter(k => k !== key) : [...prev, key])
+  const answerCity = (card: DeckCard, yes: boolean) => {
+    const next = yes ? [...chosen, card.id] : chosen
+    setChosen(next)
+    if (cityCardAt + 1 < cityCards.length) { setCityCardAt(cityCardAt + 1); return }
+    // Sin ninguna ciudad no hay viaje: se vuelve a empezar la ronda.
+    if (next.length === 0) { setCityCardAt(0); return }
+    setStep('gustos')
   }
-  const answerPlace = (card: DeckCard, yes: boolean) => {
-    if (yes) setLikedIds(prev => [...prev, card.id])
+  const nextCity = () => {
+    if (cityIdx + 1 >= ordered.length) openDraft(ordered)
+    else { setCityIdx(cityIdx + 1); setCardAt(0) }
+  }
+  const answerCard = (card: DeckCard, yes: boolean) => {
+    if (card.id.startsWith(DISH_ID)) { if (yes) setLikedDishIds(prev => [...prev, card.id.slice(DISH_ID.length)]) }
+    else if (yes) setLikedIds(prev => [...prev, card.id])
     else setRejectedIds(prev => [...prev, card.id])
-    if (placeAt + 1 >= placeCards.length) setStep('borrador')
-    else setPlaceAt(placeAt + 1)
+    if (cardAt + 1 >= cards.length) nextCity()
+    else setCardAt(cardAt + 1)
+  }
+  // Quita la ciudad que se está viendo, con todo lo marcado en ella.
+  const dropCity = () => {
+    if (!city) return
+    const rest = ordered.filter(c => c !== city)
+    const gone = new Set(catalog.places.filter(p => p.city === city).map(p => p.id))
+    const goneDishes = new Set(catalog.dishes.filter(d => d.city === city).map(d => d.id))
+    setLikedIds(prev => prev.filter(id => !gone.has(id)))
+    setLikedDishIds(prev => prev.filter(id => !goneDishes.has(id)))
+    setChosen(rest)
+    setCardAt(0)
+    if (rest.length === 0) { resetPlaces(); setCityCardAt(0); setStep('ciudades'); return }
+    if (cityIdx >= rest.length) openDraft(rest)
+  }
+
+  // Borrador: fijar los días de una ciudad, quitarla entera o quitar un día suyo.
+  const fixCity = (key: string, n: number) => setFixes(prev => [...prev.filter(f => f.city !== key), { city: key, days: n }])
+  const removeCity = (key: string) => {
+    setTripCities(prev => prev.filter(c => c !== key))
+    setFixes(prev => prev.filter(f => f.city !== key))
+  }
+  const removeDay = (dayCity: string, cityDaysNow: number, stopIds: string[]) => {
+    setExcluded(prev => [...prev, ...stopIds])
+    if (cityDaysNow <= 1) removeCity(dayCity)
+    else fixCity(dayCity, cityDaysNow - 1)
   }
 
   const save = async () => {
-    if (!draft || saving) return
+    if (!draft || saving || draft.days.length === 0) return
     setSaving(true)
     const tripId = await createDraftTrip(draft, { pace, startDate })
     router.replace({ pathname: '/viaje/[tripId]/plan', params: { tripId } })
@@ -222,43 +299,102 @@ export default function Crear() {
             })}
           </View>
           <View style={{ flex: 1 }} />
-          {primary('Seguir', () => setStep('gustos'))}
+          {primary('Seguir', () => setStep('ciudades'))}
         </View>
       ) : step === 'gustos' ? (
+        <View style={{ flex: 1, paddingHorizontal: 20, gap: 14 }}>
+          {heading('¿Qué te apetece ver?')}
+          <Text style={{ fontFamily: font.sans, fontSize: 14, lineHeight: 20, color: t.body }}>Marca lo que más te tire. Sale primero en cada ciudad; lo demás también aparece.</Text>
+          <ScrollView style={{ flex: 1 }} contentContainerStyle={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingBottom: 8 }}>
+            {TASTES.map(key => {
+              const on = tastes.includes(key)
+              return (
+                <Pressable key={key} accessibilityRole="checkbox" accessibilityState={{ checked: on }} onPress={() => toggleTaste(key)} style={{ width: '48.5%', minHeight: 84, padding: 12, gap: 4, backgroundColor: t.panel, borderLeftWidth: 4, borderLeftColor: on ? t.accent : t.panel }}>
+                  <Text style={{ fontFamily: font.cond700, fontSize: 18, lineHeight: 20, color: on ? t.accentText : t.fg, textTransform: 'uppercase', letterSpacing: 0.36 }}>{TASTE_TEXT[key].title}</Text>
+                  <Text numberOfLines={2} style={{ fontFamily: font.sans, fontSize: 12, lineHeight: 16, color: t.body }}>{TASTE_TEXT[key].body}</Text>
+                </Pressable>
+              )
+            })}
+          </ScrollView>
+          {primary(tastes.length === 0 ? 'Me da igual, seguir' : 'Seguir', () => { resetPlaces(); setStep('lugares') })}
+        </View>
+      ) : step === 'ciudades' ? (
         <View style={{ flex: 1, paddingHorizontal: 20, gap: 12 }}>
-          <View style={{ flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between' }}>
-            {label('¿QUÉ TE APETECE?')}
-            <Text style={{ fontFamily: font.mono, fontSize: 11, color: t.dim }}>{pad2(tasteAt + 1)} / {pad2(tasteCards.length)}</Text>
+          <View style={{ flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: 10 }}>
+            <Text style={{ flex: 1, fontFamily: font.mono600, fontSize: 11, color: basesOf(chosen) > fit ? t.warn : t.dim, letterSpacing: 1.1 }}>
+              {`ELEGIDAS ${pad2(chosen.length)} · EN ${days} DÍAS CABEN ${fit}`}
+            </Text>
+            <Text style={{ fontFamily: font.mono, fontSize: 11, color: t.dim }}>{pad2(cityCardAt + 1)} / {pad2(cityCards.length)}</Text>
           </View>
-          <SwipeDeck cards={tasteCards} index={tasteAt} onAnswer={answerTaste} yes="Me gusta" no="No tanto" />
+          {basesOf(chosen) > fit ? (
+            <Text style={{ fontFamily: font.sans, fontSize: 13, lineHeight: 18, color: t.body }}>Llevas más ciudades de las que caben con calma. Puedes seguir: en el borrador decides cuál quitar.</Text>
+          ) : null}
+          <SwipeDeck cards={cityCards} index={cityCardAt} onAnswer={answerCity} yes="Quiero ir" no="Esta vez no" />
         </View>
       ) : step === 'lugares' ? (
-        <View style={{ flex: 1, paddingHorizontal: 20, gap: 12 }}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
-            {label(`ELEGIDOS ${pad2(likedIds.length)}`)}
-            <Text style={{ flex: 1, fontFamily: font.mono, fontSize: 11, color: t.dim }}>{pad2(placeAt + 1)} / {pad2(placeCards.length)}</Text>
-            <Pressable accessibilityRole="button" accessibilityLabel="Terminar ya y ver el viaje" disabled={likedIds.length === 0} onPress={() => setStep('borrador')} hitSlop={8} style={{ minHeight: 36, justifyContent: 'center', opacity: likedIds.length === 0 ? 0.35 : 1 }}>
-              <Text style={{ fontFamily: font.mono600, fontSize: 11, color: t.accentText, letterSpacing: 0.8 }}>VER MI VIAJE →</Text>
+        <View style={{ flex: 1, paddingHorizontal: 20, gap: 10 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: 10 }}>
+            {label(`CIUDAD ${pad2(cityIdx + 1)} / ${pad2(ordered.length)}`)}
+            <Text style={{ fontFamily: font.mono, fontSize: 11, color: t.dim }}>{pad2(Math.min(cardAt + 1, cards.length))} / {pad2(cards.length)}</Text>
+          </View>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+            <Text accessibilityRole="header" numberOfLines={1} style={{ flex: 1, fontFamily: font.cond700, fontSize: 28, lineHeight: 30, color: t.fg, textTransform: 'uppercase', letterSpacing: 0.3 }}>{cityName}</Text>
+            <Pressable accessibilityRole="button" accessibilityLabel={`Quitar ${cityName} del viaje`} onPress={dropCity} hitSlop={8} style={{ minHeight: 44, justifyContent: 'center' }}>
+              <Text style={{ fontFamily: font.mono600, fontSize: 11, color: t.dim, letterSpacing: 0.8 }}>QUITAR</Text>
+            </Pressable>
+            <Pressable accessibilityRole="button" accessibilityLabel={cityIdx + 1 >= ordered.length ? 'Terminar y ver el viaje' : 'Pasar a la siguiente ciudad'} onPress={nextCity} hitSlop={8} style={{ minHeight: 44, justifyContent: 'center' }}>
+              <Text style={{ fontFamily: font.mono600, fontSize: 11, color: t.accentText, letterSpacing: 0.8 }}>{cityIdx + 1 >= ordered.length ? 'VER MI VIAJE →' : 'SIGUIENTE CIUDAD →'}</Text>
             </Pressable>
           </View>
-          <SwipeDeck cards={placeCards} index={placeAt} onAnswer={answerPlace} yes="Quiero ir" no="Paso" />
+          {cards.length === 0 ? (
+            <View style={{ flex: 1, justifyContent: 'center', gap: 12 }}>
+              <Text style={{ fontFamily: font.sans, fontSize: 15, lineHeight: 22, color: t.body }}>Aún no hay lugares de {cityName} en el catálogo.</Text>
+              {primary('Seguir', nextCity)}
+            </View>
+          ) : (
+            <SwipeDeck cards={cards} index={cardAt} onAnswer={answerCard} yes={onDish ? 'Quiero probarlo' : 'Quiero ir'} no="Paso" />
+          )}
         </View>
       ) : draft ? (
         <View style={{ flex: 1 }}>
           <ScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 16, gap: 18 }}>
-            {heading(liked.length === 0 ? 'No elegiste ningún lugar' : 'Tu viaje')}
-            {liked.length === 0 ? (
-              <Text style={{ fontFamily: font.sans, fontSize: 15, lineHeight: 22, color: t.body }}>Vuelve atrás y marca «Me interesa» en lo que te apetezca ver.</Text>
+            {heading(draft.days.length === 0 ? 'Sin viaje todavía' : 'Tu viaje')}
+            {draft.days.length === 0 ? (
+              <Text style={{ fontFamily: font.sans, fontSize: 15, lineHeight: 22, color: t.body }}>Vuelve atrás y elige al menos una ciudad.</Text>
             ) : (
               <>
-                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-                  {draft.cities.map(c => (
-                    <View key={c.city} style={{ paddingHorizontal: 10, height: 40, justifyContent: 'center', backgroundColor: t.panel, borderLeftWidth: 3, borderLeftColor: t.accent }}>
-                      <Text style={{ fontFamily: font.mono600, fontSize: 12, color: t.fg, letterSpacing: 0.6 }}>
-                        {(cityOf(c.city)?.name ?? c.city).toUpperCase()} · {c.nights === 1 ? '1 NOCHE' : `${c.nights} NOCHES`}
-                      </Text>
-                    </View>
-                  ))}
+                <View style={{ gap: 6 }}>
+                  {label(`CIUDADES · ${dayWord(draft.days.length)} EN TOTAL`)}
+                  {draft.cityDays.map(c => {
+                    const name = cityOf(c.city)?.name ?? c.city
+                    const several = draft.cityDays.length > 1
+                    const box = { width: 44, height: 44, alignItems: 'center' as const, justifyContent: 'center' as const, backgroundColor: t.bg }
+                    return (
+                      <View key={c.city} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 10, paddingRight: 6, paddingVertical: 6, backgroundColor: t.panel, borderLeftWidth: 3, borderLeftColor: c.excursion ? t.line : t.accent }}>
+                        <View style={{ flex: 1 }}>
+                          <Text numberOfLines={1} style={{ fontFamily: font.cond700, fontSize: 18, color: t.fg, textTransform: 'uppercase', letterSpacing: 0.3 }}>{name}</Text>
+                          <Text style={{ fontFamily: font.mono, fontSize: 10, color: t.dim, letterSpacing: 0.8 }}>{c.excursion ? `EXCURSIÓN DESDE ${(cityOf(c.base ?? '')?.name ?? c.base ?? '').toUpperCase()}` : dayWord(c.days)}</Text>
+                        </View>
+                        {several ? (
+                          <>
+                            <Pressable accessibilityRole="button" accessibilityLabel={`Un día menos en ${name}`} disabled={!c.canRemoveDay} onPress={() => fixCity(c.city, c.days - 1)} style={{ ...box, opacity: c.canRemoveDay ? 1 : 0.3 }}>
+                              <Text style={{ fontFamily: font.mono600, fontSize: 20, color: t.fg }}>−</Text>
+                            </Pressable>
+                            <Text accessibilityLabel={`${c.days} días en ${name}`} style={{ width: 26, textAlign: 'center', fontFamily: font.mono600, fontSize: 16, color: t.fg }}>{c.days}</Text>
+                            <Pressable accessibilityRole="button" accessibilityLabel={`Un día más en ${name}`} disabled={!c.canAdd} onPress={() => fixCity(c.city, c.days + 1)} style={{ ...box, opacity: c.canAdd ? 1 : 0.3 }}>
+                              <Text style={{ fontFamily: font.mono600, fontSize: 20, color: t.fg }}>+</Text>
+                            </Pressable>
+                            <Pressable accessibilityRole="button" accessibilityLabel={`Quitar ${name} del viaje`} onPress={() => removeCity(c.city)} style={{ minWidth: 56, height: 44, alignItems: 'center', justifyContent: 'center' }}>
+                              <Text style={{ fontFamily: font.mono600, fontSize: 10, color: t.dim, letterSpacing: 0.8 }}>QUITAR</Text>
+                            </Pressable>
+                          </>
+                        ) : null}
+                      </View>
+                    )
+                  })}
+                  {draft.cityDays.length > 1 ? (
+                    <Text style={{ fontFamily: font.sans, fontSize: 12, lineHeight: 17, color: t.dim }}>El viaje dura lo mismo: los días que quitas a una ciudad pasan a las demás.</Text>
+                  ) : null}
                 </View>
                 {draft.days.some(d => d.stops.length === 0) ? (
                   <View style={{ padding: 12, gap: 4, backgroundColor: t.panel }}>
@@ -268,24 +404,44 @@ export default function Crear() {
                     </Text>
                   </View>
                 ) : null}
-                {draft.days.map(d => (
-                  <View key={d.number} style={{ gap: 6 }}>
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                      <Text style={{ fontFamily: font.mono600, fontSize: 11, color: t.dim, letterSpacing: 1 }}>DÍA {pad2(d.number)}{d.date ? ` · ${formatDayDate(d.date)}` : ''}</Text>
-                      <View style={{ flex: 1, height: 1, backgroundColor: t.line }} />
-                    </View>
-                    <Text style={{ fontFamily: font.cond700, fontSize: 20, color: t.fg, textTransform: 'uppercase', letterSpacing: 0.3 }}>{d.title}</Text>
-                    {d.stops.length === 0 ? (
-                      <Text style={{ fontFamily: font.sans, fontSize: 13, color: t.dim }}>Día libre.</Text>
-                    ) : d.stops.map((s, i) => (
-                      <View key={s.place.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                        <Text style={{ width: 20, fontFamily: font.mono, fontSize: 11, color: t.dim }}>{pad2(i + 1)}</Text>
-                        <Text numberOfLines={1} style={{ flex: 1, fontFamily: font.cond600, fontSize: 16, color: s.suggested ? t.dim : t.body, textTransform: 'uppercase' }}>{s.place.name}</Text>
-                        {s.suggested ? <Text style={{ fontFamily: font.mono, fontSize: 9, color: t.dim, letterSpacing: 0.8 }}>{s.place.passing ? 'DE PASO' : 'SUGERIDO'}</Text> : null}
+                {draft.days.map(d => {
+                  const inCity = draft.cityDays.find(c => c.city === d.city)?.days ?? 1
+                  return (
+                    <View key={d.number} style={{ gap: 6 }}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                        <Text style={{ fontFamily: font.mono600, fontSize: 11, color: t.dim, letterSpacing: 1 }}>DÍA {pad2(d.number)}{d.date ? ` · ${formatDayDate(d.date)}` : ''}</Text>
+                        <View style={{ flex: 1, height: 1, backgroundColor: t.line }} />
+                        {draft.cityDays.length > 1 ? (
+                          <Pressable accessibilityRole="button" accessibilityLabel={`Quitar el día ${d.number}`} onPress={() => removeDay(d.city, inCity, d.stops.map(x => x.place.id))} hitSlop={10} style={{ minHeight: 32, justifyContent: 'center' }}>
+                            <Text style={{ fontFamily: font.mono600, fontSize: 10, color: t.dim, letterSpacing: 0.8 }}>QUITAR DÍA</Text>
+                          </Pressable>
+                        ) : null}
                       </View>
-                    ))}
+                      <Text style={{ fontFamily: font.cond700, fontSize: 20, color: t.fg, textTransform: 'uppercase', letterSpacing: 0.3 }}>{d.title}</Text>
+                      {d.stops.length === 0 ? (
+                        <Text style={{ fontFamily: font.sans, fontSize: 13, color: t.dim }}>Día libre.</Text>
+                      ) : d.stops.map((x, i) => (
+                        <View key={x.place.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                          <Text style={{ width: 20, fontFamily: font.mono, fontSize: 11, color: t.dim }}>{pad2(i + 1)}</Text>
+                          <Text numberOfLines={1} style={{ flex: 1, fontFamily: font.cond600, fontSize: 16, color: x.suggested ? t.dim : t.body, textTransform: 'uppercase' }}>{x.place.name}</Text>
+                          {x.suggested ? <Text style={{ fontFamily: font.mono, fontSize: 9, color: t.dim, letterSpacing: 0.8 }}>{x.place.passing ? 'DE PASO' : 'SUGERIDO'}</Text> : null}
+                        </View>
+                      ))}
+                      {d.eat.length > 0 ? (
+                        <View style={{ flexDirection: 'row', gap: 10, paddingVertical: 6, paddingHorizontal: 10, backgroundColor: t.panel }}>
+                          <Text style={{ fontFamily: font.mono600, fontSize: 10, color: t.accentText, letterSpacing: 0.8, lineHeight: 19 }}>PROBAR</Text>
+                          <Text style={{ flex: 1, fontFamily: font.sans, fontSize: 13, lineHeight: 19, color: t.body }}>{d.eat.map(e => e.name).join(', ')}</Text>
+                        </View>
+                      ) : null}
+                    </View>
+                  )
+                })}
+                {draft.dishesLeft.length > 0 ? (
+                  <View style={{ padding: 12, gap: 4, backgroundColor: t.panel }}>
+                    {label(`PLATOS SIN DÍA · ${pad2(draft.dishesLeft.length)}`)}
+                    <Text style={{ fontFamily: font.sans, fontSize: 13, lineHeight: 19, color: t.body }}>{draft.dishesLeft.map(e => e.name).join(', ')}. Su ciudad no está en el viaje o ya tiene los días llenos de comida.</Text>
                   </View>
-                ))}
+                ) : null}
                 {draft.wishlist.length > 0 ? (
                   <View style={{ padding: 12, gap: 4, backgroundColor: t.panel }}>
                     {label(`NO CABEN · ${pad2(draft.wishlist.length)}`)}
@@ -298,7 +454,7 @@ export default function Crear() {
             )}
           </ScrollView>
           <View style={{ paddingHorizontal: 20, paddingTop: 10, borderTopWidth: 1, borderTopColor: t.line, gap: 8 }}>
-            {primary(saving ? 'Guardando…' : 'Abrir mi viaje', () => { void save() }, saving || liked.length === 0)}
+            {primary(saving ? 'Guardando…' : 'Abrir mi viaje', () => { void save() }, saving || draft.days.length === 0)}
             <Text style={{ fontFamily: font.sans, fontSize: 12, lineHeight: 17, color: t.dim, textAlign: 'center' }}>Se guarda en este móvil. Podrás cambiarlo todo después.</Text>
           </View>
         </View>

@@ -33,3 +33,12 @@ export type CatalogPlace = {
   // cuando queda de camino entre dos paradas.
   passing?: boolean
 }
+
+export type DishKind = 'plato' | 'dulce' | 'bebida'
+
+// Plato, dulce o bebida típica de una ciudad. No es un sitio: no tiene coordenadas.
+export type CatalogDish = {
+  id: string; slug: string; city: string; name: string; nameJa: string | null
+  kind: DishKind; why: string; rank: 1 | 2 | 3
+  photoUrl: string | null; photoAuthor: string | null; photoLicense: string | null; photoSource: string | null
+}
