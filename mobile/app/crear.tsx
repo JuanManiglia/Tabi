@@ -325,16 +325,38 @@ export default function Crear() {
     else historyGroups.push({ title, items: [c] })
   }
 
+  // Replanificando: salir al viaje sin guardar. Si hay cambios, se pregunta antes.
+  const leave = () => {
+    const exit = () => (router.canGoBack() ? router.back() : replanId ? openPlan(replanId) : router.replace('/viajes'))
+    if (!stored || JSON.stringify(recipe) === JSON.stringify(stored.recipe)) { exit(); return }
+    Alert.alert('¿Salir sin guardar?', 'Los cambios que has hecho aquí no se aplican al viaje.', [
+      { text: 'Seguir aquí', style: 'cancel' },
+      { text: 'Salir', style: 'destructive', onPress: exit },
+    ], { cancelable: true })
+  }
+
   const stepNo = STEPS.indexOf(step) + 1
   const empty = !catalog.loading && catalog.places.length === 0
 
   return (
     <View style={{ flex: 1, backgroundColor: t.bg, paddingTop: insets.top + 6, paddingBottom: insets.bottom + 12 }}>
       <View style={{ paddingHorizontal: 20, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Atrás" onPress={back} style={{ minHeight: 44, justifyContent: 'center' }}>
-          <Text style={{ fontFamily: font.mono600, fontSize: 13, color: t.fg, letterSpacing: 0.52 }}>← ATRÁS</Text>
-        </Pressable>
-        <Text style={{ fontFamily: font.mono600, fontSize: 11, color: t.dim, letterSpacing: 0.9 }}>PASO {pad2(stepNo)} / {pad2(STEPS.length)}</Text>
+        {replanId && step === 'borrador' ? (
+          <Pressable accessibilityRole="button" accessibilityLabel="Salir y volver al viaje" onPress={leave} style={{ minHeight: 44, justifyContent: 'center' }}>
+            <Text style={{ fontFamily: font.mono600, fontSize: 13, color: t.fg, letterSpacing: 0.52 }}>← VIAJE</Text>
+          </Pressable>
+        ) : (
+          <Pressable accessibilityRole="button" accessibilityLabel="Atrás" onPress={back} style={{ minHeight: 44, justifyContent: 'center' }}>
+            <Text style={{ fontFamily: font.mono600, fontSize: 13, color: t.fg, letterSpacing: 0.52 }}>← ATRÁS</Text>
+          </Pressable>
+        )}
+        {replanId && step !== 'borrador' ? (
+          <Pressable accessibilityRole="button" accessibilityLabel="Salir y volver al viaje" onPress={leave} hitSlop={8} style={{ minHeight: 44, justifyContent: 'center' }}>
+            <Text style={{ fontFamily: font.mono600, fontSize: 11, color: t.accentText, letterSpacing: 0.9 }}>SALIR</Text>
+          </Pressable>
+        ) : (
+          <Text style={{ fontFamily: font.mono600, fontSize: 11, color: t.dim, letterSpacing: 0.9 }}>PASO {pad2(stepNo)} / {pad2(STEPS.length)}</Text>
+        )}
       </View>
       <View style={{ flexDirection: 'row', gap: 4, paddingHorizontal: 20, marginTop: 4, marginBottom: 18 }}>
         {STEPS.map((s, i) => <View key={s} style={{ flex: 1, height: 4, backgroundColor: i < stepNo ? t.accent : t.line }} />)}
@@ -478,6 +500,7 @@ export default function Crear() {
                 <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
                   {small('DESHACER', () => undo(changes[changes.length - 1].id), { disabled: changes.length === 0, a11y: 'Deshacer el último cambio' })}
                   {small(`HISTORIAL · ${pad2(changes.length)}`, () => setSheet({ kind: 'history' }), { disabled: changes.length === 0, a11y: `Historial, ${changes.length} cambios` })}
+                  {replanId ? small('CAMBIAR LUGARES', back, { a11y: 'Volver a los lugares y ciudades' }) : null}
                   {small('REPASAR CON IA', () => { void runReview() }, { accent: true, disabled: !session, a11y: session ? 'Repasar el viaje con IA' : 'Repasar con IA: necesita tu cuenta' })}
                 </View>
                 {!session ? (
