@@ -379,7 +379,9 @@ export default function Crear() {
           {primary('Reintentar', catalog.reload)}
         </View>
       ) : step === 'dias' ? (
-        <View style={{ flex: 1, paddingHorizontal: 20, gap: 22 }}>
+        <View style={{ flex: 1, paddingHorizontal: 20, gap: 12 }}>
+          {/* Con letra grande o pantalla pequeña el contenido no cabe: se desplaza y el botón sigue a la vista */}
+          <ScrollView style={{ flex: 1 }} keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 22, paddingBottom: 8 }}>
           {heading('¿Cuántos días?')}
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
             <Pressable accessibilityRole="button" accessibilityLabel="Un día menos" onPress={() => setDays(d => Math.max(2, d - 1))} style={{ width: 64, height: 64, alignItems: 'center', justifyContent: 'center', backgroundColor: t.panel }}>
@@ -415,11 +417,12 @@ export default function Crear() {
               {dateBad ? 'Esa fecha no existe. Escríbela como 12/11/2027.' : startDate ? `Llegas el ${formatDayDate(startDate) ?? ''}.` : 'Si aún no la sabes, déjalo vacío: la pones después.'}
             </Text>
           </View>
-          <View style={{ flex: 1 }} />
+          </ScrollView>
           {primary('Seguir', () => setStep('ritmo'), dateBad)}
         </View>
       ) : step === 'ritmo' ? (
-        <View style={{ flex: 1, paddingHorizontal: 20, gap: 14 }}>
+        <View style={{ flex: 1, paddingHorizontal: 20, gap: 12 }}>
+          <ScrollView style={{ flex: 1 }} contentContainerStyle={{ gap: 14, paddingBottom: 8 }}>
           {heading('¿A qué ritmo?')}
           <View accessibilityRole="radiogroup" style={{ gap: 8, marginTop: 8 }}>
             {PACES.map(p => {
@@ -432,7 +435,7 @@ export default function Crear() {
               )
             })}
           </View>
-          <View style={{ flex: 1 }} />
+          </ScrollView>
           {primary('Seguir', () => setStep('ciudades'))}
         </View>
       ) : step === 'gustos' ? (
