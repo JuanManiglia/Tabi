@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { AppState, Linking, Modal, Pressable, ScrollView, Text, View } from 'react-native'
 import { Image } from 'expo-image'
+import { photoSource } from '../../../data/photos'
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { font, useTheme } from '../../../theme'
@@ -425,7 +426,7 @@ export default function Hoy() {
             <Pressable accessibilityRole="button" accessibilityLabel={`Abrir ${next.title}`} onPress={() => openLugar(next.id)}>
               {next.photoUrl ? (
                 <View style={{ height: 170, backgroundColor: t.photo }}>
-                  <Image source={next.photoUrl} contentFit="cover" transition={250} style={{ flex: 1 }} accessible={false} />
+                  <Image source={photoSource(next.photoUrl)} contentFit="cover" transition={250} style={{ flex: 1 }} accessible={false} />
                   <Scrim height={90} color={t.panel} />
                 </View>
               ) : null}
@@ -595,7 +596,7 @@ export default function Hoy() {
                     </View>
                   ) : s.photoUrl ? (
                     <View style={{ justifyContent: 'center', paddingLeft: 10 }}>
-                      <Image source={s.photoUrl} contentFit="cover" transition={150} style={{ width: 46, height: 46, opacity: done ? 0.45 : 1 }} accessible={false} />
+                      <Image source={photoSource(s.photoUrl)} contentFit="cover" transition={150} style={{ width: 46, height: 46, opacity: done ? 0.45 : 1 }} accessible={false} />
                     </View>
                   ) : null}
                 </Pressable>

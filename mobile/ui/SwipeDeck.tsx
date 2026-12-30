@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Animated, Easing, Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native'
 import type { NativeScrollEvent, NativeSyntheticEvent } from 'react-native'
 import { Image } from 'expo-image'
+import { PHOTO_HEADERS, photoSource, photoUri } from '../data/photos'
 import { font, useTheme } from '../theme'
 
 export type DeckPhoto = { url: string; credit: string | null }
@@ -49,7 +50,8 @@ export function SwipeDeck({ cards, index, onAnswer, yes = 'Me interesa', no = 'P
     const mine = (cards[index]?.photos ?? []).slice(1).map(p => p.url)
     const ahead = cards.slice(index + 1, index + 3).flatMap(c => c.photos.map(p => p.url))
     const urls = [...mine, ...ahead]
-    if (urls.length > 0) void Image.prefetch(urls)
+    // Las de Wikimedia necesitan el identificador propio; a las demás no les estorba.
+    if (urls.length > 0) void Image.prefetch(urls.map(photoUri), { headers: PHOTO_HEADERS })
   }, [index, cards, slots])
 
   const answer = (liked: boolean) => {
@@ -120,7 +122,7 @@ export function SwipeDeck({ cards, index, onAnswer, yes = 'Me interesa', no = 'P
             >
               {c.photos.map(p => (
                 <Pressable key={p.url} onPress={e => tap(c, e.nativeEvent.pageX)} style={{ width: photoW, height: '100%' }} accessible={false}>
-                  <Image source={p.url} contentFit="cover" transition={120} style={{ flex: 1 }} accessible={false} />
+                  <Image source={photoSource(p.url)} contentFit="cover" transition={120} style={{ flex: 1 }} accessible={false} />
                 </Pressable>
               ))}
             </ScrollView>

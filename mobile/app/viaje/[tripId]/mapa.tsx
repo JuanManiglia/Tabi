@@ -3,6 +3,7 @@ import { Modal, Pressable, ScrollView, Text, View, useWindowDimensions } from 'r
 import MapView, { Marker, Polyline } from 'react-native-maps'
 import * as Location from 'expo-location'
 import { Image } from 'expo-image'
+import { photoSource } from '../../../data/photos'
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { font, useTheme } from '../../../theme'
@@ -315,7 +316,7 @@ export default function Mapa() {
                     <Text numberOfLines={2} style={{ fontFamily: font.cond700, fontSize: 18, lineHeight: 20, color: s.visited ? t.done : t.fg, textTransform: 'uppercase', letterSpacing: 0.18 }}>{s.title}</Text>
                     <Text style={{ fontFamily: font.mono, fontSize: 10, color: isSel ? t.accentText : t.dim, letterSpacing: 0.7 }}>{isSel ? 'VER FICHA →' : 'VER EN EL MAPA'}</Text>
                   </View>
-                  {s.photoUrl ? <Image source={s.photoUrl} contentFit="cover" transition={150} style={{ width: 86, opacity: s.visited ? 0.5 : 1 }} accessible={false} /> : null}
+                  {s.photoUrl ? <Image source={photoSource(s.photoUrl)} contentFit="cover" transition={150} style={{ width: 86, opacity: s.visited ? 0.5 : 1 }} accessible={false} /> : null}
                 </Tap>
               )
             })}

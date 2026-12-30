@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Pressable, ScrollView, Text, View } from 'react-native'
 import { Image } from 'expo-image'
+import { photoSource } from '../../../data/photos'
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { font, useTheme } from '../../../theme'
@@ -142,7 +143,7 @@ export default function Plan() {
                   )}
                   {thumbs.length > 0 ? (
                     <View style={{ flexDirection: 'row', gap: 4 }}>
-                      {thumbs.map(s => <Image key={s.id} source={s.photoUrl} contentFit="cover" transition={150} style={{ width: 44, height: 44, opacity: complete ? 0.5 : 1 }} accessible={false} />)}
+                      {thumbs.map(s => <Image key={s.id} source={photoSource(s.photoUrl)} contentFit="cover" transition={150} style={{ width: 44, height: 44, opacity: complete ? 0.5 : 1 }} accessible={false} />)}
                     </View>
                   ) : null}
                 </View>

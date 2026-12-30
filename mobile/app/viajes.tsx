@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Alert, Pressable, RefreshControl, Text, View, useWindowDimensions } from 'react-native'
 import Animated from 'react-native-reanimated'
 import { Image } from 'expo-image'
+import { photoSource } from '../data/photos'
 import { Redirect, useRouter } from 'expo-router'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { font, useTheme } from '../theme'
@@ -187,7 +188,7 @@ export default function Viajes() {
               {item.status}{item.days ? ` · ${item.days} ${item.days === 1 ? 'DÍA' : 'DÍAS'}` : ''}
             </Text>
           </View>
-          {src ? <Image source={src} contentFit="cover" transition={200} style={{ width: 92, opacity: dimmed ? 0.5 : 1 }} accessible={false} /> : null}
+          {src ? <Image source={photoSource(src)} contentFit="cover" transition={200} style={{ width: 92, opacity: dimmed ? 0.5 : 1 }} accessible={false} /> : null}
         </Tap>
       </Enter>
     )
@@ -224,7 +225,7 @@ export default function Viajes() {
             <View style={{ height: heroH, backgroundColor: t.panel, overflow: 'hidden' }}>
               {heroSrc ? (
                 <Animated.View style={[{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }, imageStyle]}>
-                  <Image source={heroSrc} contentFit="cover" transition={300} style={{ flex: 1 }} accessible={false} />
+                  <Image source={photoSource(heroSrc)} contentFit="cover" transition={300} style={{ flex: 1 }} accessible={false} />
                 </Animated.View>
               ) : (
                 // Sin portada: 旅 (tabi, "viaje") como marca de agua.

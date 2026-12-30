@@ -3,6 +3,7 @@ import { Linking, PanResponder, Pressable, ScrollView, Text, View, useWindowDime
 import MapView, { Marker } from 'react-native-maps'
 import Animated from 'react-native-reanimated'
 import { Image } from 'expo-image'
+import { photoSource } from '../../../data/photos'
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { alpha, font, useTheme } from '../../../theme'
@@ -56,7 +57,7 @@ function Gallery({ photos, width, height, counterTop, children }: { photos: stri
         accessibilityLabel={`Fotos del lugar, ${photos.length}`}
       >
         {slides.map((src, i) => (
-          <Image key={`${i}-${src}`} source={src} contentFit="cover" transition={200} style={{ width, height, backgroundColor: t.photo }} accessible={false} />
+          <Image key={`${i}-${src}`} source={photoSource(src)} contentFit="cover" transition={200} style={{ width, height, backgroundColor: t.photo }} accessible={false} />
         ))}
       </ScrollView>
       {children}
