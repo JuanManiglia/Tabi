@@ -14,6 +14,7 @@ export type ChangeBody =
   | { kind: 'removeStop'; city: string; placeId: string }
   | { kind: 'moveStop'; city: string; placeId: string; day: number }     // día dentro de la ciudad, desde 1
   | { kind: 'addStop'; city: string; placeId: string; day: number }
+  | { kind: 'keepStop'; city: string; placeId: string; day: number }    // una sugerencia que pasa a ser elegida
 export type Change = ChangeBody & { id: string; at: number; by: 'user' | 'ai'; why?: string }
 
 export type Recipe = {
@@ -48,6 +49,7 @@ export function applyRecipe(recipe: Recipe, catalog: { places: CatalogPlace[]; d
   const pins = new Map<string, number>()
   const added = new Set<string>()
   const skipped = new Set<string>()
+  const kept = new Map<string, number>() // sugerencia que se queda → día dentro de su ciudad
   const lastPin = new Map<string, string>() // lugar → último cambio que lo fijó
 
   const inTrip = (city: string) => cities.indexOf(city) >= 0
@@ -58,6 +60,7 @@ export function applyRecipe(recipe: Recipe, catalog: { places: CatalogPlace[]; d
   const exclude = (id: string) => {
     excluded.add(id)
     pins.delete(id)
+    kept.delete(id)
   }
 
   // Aplica un cambio al estado; false si no es válido (y entonces no toca nada)
@@ -85,6 +88,7 @@ export function applyRecipe(recipe: Recipe, catalog: { places: CatalogPlace[]; d
         if (!byId.has(c.placeId)) return false
         removed.add(c.placeId)
         pins.delete(c.placeId)
+        kept.delete(c.placeId)
         return true
       case 'moveStop':
       case 'addStop': {
@@ -97,6 +101,15 @@ export function applyRecipe(recipe: Recipe, catalog: { places: CatalogPlace[]; d
           added.add(c.placeId)
         }
         pins.set(c.placeId, c.day)
+        kept.delete(c.placeId) // manda el día nuevo
+        lastPin.set(c.placeId, c.id)
+        return true
+      }
+      case 'keepStop': {
+        const place = byId.get(c.placeId)
+        if (!place || place.city !== c.city || !inTrip(c.city) || !isCount(c.day)) return false
+        if (excluded.has(c.placeId) || removed.has(c.placeId)) return false
+        kept.set(c.placeId, c.day)
         lastPin.set(c.placeId, c.id)
         return true
       }
@@ -117,15 +130,15 @@ export function applyRecipe(recipe: Recipe, catalog: { places: CatalogPlace[]; d
     if (!excluded.has(id) && !removed.has(id) && inTrip(byId.get(id)!.city)) livePins[id] = day
   })
 
+  const rejected = new Set(recipe.rejectedIds)
   const likedIds = new Set(recipe.likedIds)
   added.forEach(id => likedIds.add(id))
-  const rejected = new Set(recipe.rejectedIds)
   const likedDishes = new Set(recipe.likedDishIds)
   const extras = catalog.places
     .filter(p => !likedIds.has(p.id) && !rejected.has(p.id))
     .sort((a, b) => placeScore(b, recipe.tastes) - placeScore(a, recipe.tastes) || a.rank - b.rank || cmpStr(a.slug, b.slug))
 
-  const draft = buildDraft({
+  const build = (pinned: Record<string, number>) => buildDraft({
     liked: catalog.places.filter(p => likedIds.has(p.id)),
     extras,
     days: total,
@@ -135,9 +148,22 @@ export function applyRecipe(recipe: Recipe, catalog: { places: CatalogPlace[]; d
     cityDays,
     excluded: Array.from(excluded),
     removed: Array.from(removed),
-    pins: livePins,
+    pins: pinned,
     dishes: catalog.dishes.filter(d => likedDishes.has(d.id)),
   })
+  let draft = build(livePins)
+
+  // Quedarse una sugerencia no mueve nada: el reparto se hace igual y solo pierde
+  // la marca. Si un cambio posterior la saca de su día, entonces se fija en él.
+  const lost: Record<string, number> = {}
+  kept.forEach((day, id) => {
+    const city = byId.get(id)!.city
+    if (!inTrip(city)) return
+    const there = draft.days.filter(d => d.city === city)[day - 1]
+    if (!there || !there.stops.some(s => s.place.id === id)) lost[id] = day
+  })
+  if (Object.keys(lost).length > 0) draft = build({ ...livePins, ...lost })
+  for (const day of draft.days) day.stops = day.stops.map(s => (kept.has(s.place.id) ? { place: s.place, suggested: false } : s))
 
   for (const id of draft.pinsIgnored) {
     const change = lastPin.get(id)
@@ -148,7 +174,7 @@ export function applyRecipe(recipe: Recipe, catalog: { places: CatalogPlace[]; d
   for (const day of draft.days) for (const s of day.stops) dayOf.set(s.place.id, day.number)
   const where: Record<string, number | null> = {}
   for (const c of recipe.changes) {
-    where[c.id] = (c.kind === 'moveStop' || c.kind === 'addStop') && !skipped.has(c.id)
+    where[c.id] = (c.kind === 'moveStop' || c.kind === 'addStop' || c.kind === 'keepStop') && !skipped.has(c.id)
       ? dayOf.get(c.placeId) ?? null
       : null
   }
@@ -170,6 +196,7 @@ export function changeLabel(change: ChangeBody, catalog: { places: CatalogPlace[
     case 'removeStop': return `Quitaste ${placeName(change.placeId)}`
     case 'moveStop': return `${placeName(change.placeId)} al día ${change.day} de ${cityName(change.city)}`
     case 'addStop': return `Añadiste ${placeName(change.placeId)} al día ${change.day} de ${cityName(change.city)}`
+    case 'keepStop': return `Te quedas con ${placeName(change.placeId)}`
   }
 }
 

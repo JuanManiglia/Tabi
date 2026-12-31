@@ -32,6 +32,9 @@ const CAPACITY: Record<Pace, { minutes: number; stops: number }> = {
   intenso: { minutes: 480, stops: 6 },
 }
 
+// Paradas normales que admite un día según el ritmo (las de paso no cuentan)
+export const maxStops = (pace: Pace): number => CAPACITY[pace].stops
+
 // Un extra normal solo se sugiere si está a esta distancia de alguna parada del día
 export const NEAR_KM = 2.5
 // Dos lugares elegidos solo comparten día si están a esta distancia de la semilla:

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Animated, Easing, Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native'
+import { Animated, Easing, Pressable, ScrollView, Text, Vibration, View, useWindowDimensions } from 'react-native'
 import type { NativeScrollEvent, NativeSyntheticEvent } from 'react-native'
 import { Image } from 'expo-image'
 import { PHOTO_HEADERS, photoSource, photoUri } from '../data/photos'
@@ -13,6 +13,7 @@ export type DeckCard = {
   kicker: string | null // línea pequeña sobre el título: 'KIOTO · GION'
   body: string | null
   photos: DeckPhoto[] // la primera es la portada; con más de una hay carrusel
+  badges?: string[] // fichas sobre la foto: 'IMPRESCINDIBLE', '2 H'
 }
 
 // Mazo de tarjetas. Deslizar a los lados pasa las fotos de la tarjeta (también
@@ -57,6 +58,7 @@ export function SwipeDeck({ cards, index, onAnswer, yes = 'Me interesa', no = 'P
   const answer = (liked: boolean) => {
     if (!card || busy.current) return
     busy.current = true
+    try { Vibration.vibrate(10) } catch { /* sin vibrador: se sigue igual */ }
     Animated.timing(pos, {
       toValue: { x: (liked ? 1 : -1) * win.width * 1.3, y: 0 },
       duration: 260,
@@ -134,6 +136,16 @@ export function SwipeDeck({ cards, index, onAnswer, yes = 'Me interesa', no = 'P
               ))}
             </View>
           ) : null}
+          {c.badges && c.badges.length > 0 ? (
+            // Por encima del crédito de la foto, que va pegado abajo a la derecha
+            <View pointerEvents="none" style={{ position: 'absolute', left: 8, right: 8, bottom: photo?.credit ? 22 : 8, flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+              {c.badges.map(b => (
+                <View key={b} style={{ backgroundColor: 'rgba(0,0,0,0.6)', paddingHorizontal: 8, paddingVertical: 5 }}>
+                  <Text style={{ fontFamily: font.mono600, fontSize: 10, color: b === 'IMPRESCINDIBLE' ? t.accent : '#F2F0EA', letterSpacing: 0.8 }}>{b}</Text>
+                </View>
+              ))}
+            </View>
+          ) : null}
           {photo?.credit ? (
             <View pointerEvents="none" style={{ position: 'absolute', right: 0, bottom: 0, maxWidth: '80%', backgroundColor: 'rgba(0,0,0,0.55)', paddingHorizontal: 6, paddingVertical: 3 }}>
               <Text numberOfLines={1} style={{ fontFamily: font.mono, fontSize: 8, color: '#F2F0EA', letterSpacing: 0.3 }}>{photo.credit}</Text>
@@ -174,7 +186,7 @@ export function SwipeDeck({ cards, index, onAnswer, yes = 'Me interesa', no = 'P
         ) : null}
         <Animated.View
           key={card.id}
-          accessibilityLabel={`${card.kicker ? `${card.kicker}. ` : ''}${card.title}. ${card.body ?? ''}${many ? ` ${card.photos.length} fotos: desliza a los lados para verlas.` : ''} Decide con los botones de abajo.`}
+          accessibilityLabel={`${card.kicker ? `${card.kicker}. ` : ''}${card.title}. ${card.badges?.length ? `${card.badges.join(', ')}. ` : ''}${card.body ?? ''}${many ? ` ${card.photos.length} fotos: desliza a los lados para verlas.` : ''} Decide con los botones de abajo.`}
           style={[fill, { transform: [{ translateX: pos.x }, { translateY: pos.y }, { rotate }] }]}
         >
           {face(card, true)}

@@ -245,3 +245,40 @@ describe('quitar una parada deja su hueco vacío', () => {
     expect(dayInCity(back, 'tokio', id)).toBe(1)
   })
 })
+
+describe('quedarse una sugerencia («ME LA QUEDO»)', () => {
+  const snapshot = (r: Draft) => r.days.map(d => d.stops.map(s => `${s.place.id}${s.suggested ? '?' : ''}`))
+  const keepEvery = (base: Recipe) => {
+    const before = applyRecipe(base, catalog).draft
+    let kept = 0
+    for (const day of before.days) {
+      for (const s of day.stops.filter(x => x.suggested)) {
+        const cityDay = before.days.filter(d => d.city === day.city).findIndex(d => d.number === day.number) + 1
+        const keep = change('k', { kind: 'keepStop', city: day.city, placeId: s.place.id, day: cityDay })
+        const after = applyRecipe({ ...base, changes: [keep] }, catalog)
+        // La misma parada, en el mismo día, ya sin marca; el resto del viaje igual
+        expect(after.skipped).toEqual([])
+        expect(snapshot(after.draft).map(d => [...d].sort())).toEqual(
+          snapshot(before).map(d => d.map(x => (x === `${s.place.id}?` ? s.place.id : x)).sort()),
+        )
+        kept++
+      }
+    }
+    expect(kept).toBeGreaterThan(0)
+  }
+
+  it('en una ciudad con lugares elegidos', () => keepEvery(recipe()))
+  it('en una ciudad sin nada marcado (sugerencias de arranque)', () => keepEvery(recipe([], { likedIds: many('tokio', 3).map(p => p.id) })))
+
+  it('sigue elegida tras otros cambios y se puede quitar', () => {
+    const before = run().draft
+    const day = before.days.find(d => d.stops.some(s => s.suggested))!
+    const id = day.stops.find(s => s.suggested)!.place.id
+    const cityDay = before.days.filter(d => d.city === day.city).findIndex(d => d.number === day.number) + 1
+    const keep = change('k', { kind: 'keepStop', city: day.city, placeId: id, day: cityDay })
+    const longer = run(keep, change('t', { kind: 'tripDays', days: 12 })).draft
+    expect(longer.days.flatMap(d => d.stops).find(s => s.place.id === id)?.suggested).toBe(false)
+    expect(stopIds(run(keep, change('r', { kind: 'removeStop', city: day.city, placeId: id })).draft)).not.toContain(id)
+    expect(changeLabel(keep, { places })).toBe(`Te quedas con ${id}`)
+  })
+})

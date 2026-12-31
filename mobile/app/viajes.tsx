@@ -11,42 +11,22 @@ import { signOut, unsentBeforeSignOut, useSession } from '../data/auth'
 import { deleteTrip, listTrips } from '../data/remote'
 import { removeRecipe, uploadDrafts } from '../data/draft'
 import type { TripSummary } from '../data/remote'
-import { formatRange, pad2 } from '../data/places'
+import { formatRange, localDateString, pad2 } from '../data/places'
+import { pickFeaturedTrip, tripTiming } from '@/lib/trips/featured'
+import type { TripTiming } from '@/lib/trips/featured'
 
 const MONTHS = ['ENE', 'FEB', 'MAR', 'ABR', 'MAY', 'JUN', 'JUL', 'AGO', 'SEP', 'OCT', 'NOV', 'DIC']
-const DAY_MS = 86_400_000
-
-// Fechas 'YYYY-MM-DD' como día civil local, sin desfase de zona horaria.
-function toDay(iso: string | null): number | null {
-  if (!iso) return null
-  const [y, m, d] = iso.slice(0, 10).split('-').map(Number)
-  if (!y || !m || !d) return null
-  return Math.round(new Date(y, m - 1, d).getTime() / DAY_MS)
-}
-
-type Phase = 'now' | 'next' | 'past' | 'undated'
 type Item = {
-  trip: TripSummary; phase: Phase; days: number | null; status: string; start: number | null
-  // Cifra grande del destacado y su leyenda.
-  figure: string | null; figureLabel: string
+  trip: TripSummary; timing: TripTiming; days: number | null; status: string
 }
 
-function describe(trip: TripSummary, today: number): Item {
-  const start = toDay(trip.start_date)
-  const end = toDay(trip.end_date) ?? start
-  const days = start != null && end != null ? end - start + 1 : null
-  const base = { trip, days, start }
-  if (start == null || end == null) return { ...base, phase: 'undated', status: 'SIN FECHAS', figure: null, figureLabel: '' }
-  if (today > end) return { ...base, phase: 'past', status: 'HECHO', figure: null, figureLabel: '' }
-  if (today >= start) {
-    const n = today - start + 1
-    return { ...base, phase: 'now', status: `EN CURSO · DÍA ${n} DE ${days}`, figure: pad2(n), figureLabel: `DÍA DE ${days}` }
-  }
-  const left = start - today
-  return {
-    ...base, phase: 'next', status: left === 1 ? 'SALE MAÑANA' : `FALTAN ${left} DÍAS`,
-    figure: String(left).padStart(2, '0'), figureLabel: left === 1 ? 'DÍA PARA SALIR' : 'DÍAS PARA SALIR',
-  }
+function describe(trip: TripSummary, today: string): Item {
+  const timing = tripTiming(trip, today)
+  const status = timing.phase === 'undated' ? 'SIN FECHAS'
+    : timing.phase === 'past' ? 'HECHO'
+    : timing.phase === 'now' ? `EN CURSO · DÍA ${timing.dayNumber} DE ${timing.totalDays}`
+    : timing.daysLeft === 1 ? 'SALE MAÑANA' : `FALTAN ${timing.daysLeft} DÍAS`
+  return { trip, timing, days: timing.totalDays, status }
 }
 
 function cover(trip: TripSummary): string | null {
@@ -131,17 +111,16 @@ export default function Viajes() {
 
   if (!loading && !session) return <Redirect href="/login" />
 
-  const now = new Date()
-  const today = Math.round(new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime() / DAY_MS)
+  const today = localDateString()
   const items = (data?.trips ?? []).map(trip => describe(trip, today))
   // Destacado: el viaje en curso; si no hay, el siguiente en salir.
-  const upcoming = items
-    .filter(i => i.phase === 'now' || i.phase === 'next')
-    .sort((a, b) => (a.start ?? 0) - (b.start ?? 0))
-  const hero = upcoming[0] ?? null
-  const later = upcoming.slice(1)
-  const undated = items.filter(i => i.phase === 'undated')
-  const past = items.filter(i => i.phase === 'past').sort((a, b) => (b.start ?? 0) - (a.start ?? 0))
+  const featured = pickFeaturedTrip(data?.trips ?? [], today)
+  const hero = items.find(i => i.trip === featured) ?? null
+  const rest = items.filter(i => i !== hero)
+  const byStart = (a: Item, b: Item) => (a.trip.start_date ?? '').localeCompare(b.trip.start_date ?? '')
+  const later = rest.filter(i => i.timing.phase === 'now' || i.timing.phase === 'next').sort(byStart)
+  const undated = rest.filter(i => i.timing.phase === 'undated')
+  const past = rest.filter(i => i.timing.phase === 'past').sort((a, b) => byStart(b, a))
 
   const section = (label: string, count: number) => (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 20, paddingTop: 30, paddingBottom: 12 }}>
@@ -196,6 +175,13 @@ export default function Viajes() {
 
   const heroSrc = hero ? cover(hero.trip) : null
   const heroRange = hero ? formatRange(hero.trip.start_date, hero.trip.end_date) : null
+  // Cifra grande del destacado y su leyenda.
+  const timing = hero?.timing
+  const figure = timing?.phase === 'now' ? pad2(timing.dayNumber) : timing?.phase === 'next' ? pad2(timing.daysLeft) : null
+  const figureLabel = timing?.phase === 'now' ? `DÍA ${timing.dayNumber} DE ${timing.totalDays}`
+    : timing?.phase === 'next' ? (timing.daysLeft === 1 ? 'DÍA PARA SALIR' : 'DÍAS PARA SALIR') : ''
+  // Letra del sistema grande: la cifra y su leyenda van una debajo de otra.
+  const stacked = win.fontScale > 1.25
   const heroH = Math.round(Math.min(Math.max(win.height * 0.52, 340), 520))
   const topBarH = insets.top + 62
 
@@ -221,7 +207,14 @@ export default function Viajes() {
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={t.dim} progressViewOffset={insets.top} />}
       >
         {hero ? (
-          <>
+          // Toda la tarjeta abre el viaje, como su fila. Para el lector de pantalla
+          // no es un botón: taparía los dos de dentro.
+          <Pressable
+            accessible={false}
+            onPress={() => open(hero.trip.id)}
+            onLongPress={() => askRemove(hero.trip)}
+            disabled={removing === hero.trip.id}
+          >
             <View style={{ height: heroH, backgroundColor: t.panel, overflow: 'hidden' }}>
               {heroSrc ? (
                 <Animated.View style={[{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }, imageStyle]}>
@@ -236,14 +229,14 @@ export default function Viajes() {
             </View>
 
             <Enter style={{ marginTop: -168, paddingHorizontal: 20, gap: 14 }}>
-              <Chip text={hero.phase === 'now' ? 'EN CURSO' : 'PRÓXIMA SALIDA'} bg={t.accent} fg={t.onAccent} />
+              <Chip text={hero.timing.phase === 'now' ? 'EN CURSO' : 'TU PRÓXIMO VIAJE'} bg={t.accent} fg={t.onAccent} />
               <Text accessibilityRole="header" numberOfLines={3} style={{ fontFamily: font.cond700, fontSize: 50, lineHeight: 49, color: t.fg, textTransform: 'uppercase', letterSpacing: 0.25 }}>{hero.trip.title}</Text>
-              <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 14 }}>
-                {hero.figure ? <Flap value={hero.figure} size={46} label={hero.status} /> : null}
-                <View style={{ flex: 1, gap: 5, paddingBottom: 3 }}>
-                  <Text style={{ fontFamily: font.mono600, fontSize: 12, color: t.accentText, letterSpacing: 0.84 }}>{hero.figureLabel}</Text>
-                  <Text numberOfLines={1} style={{ fontFamily: font.mono, fontSize: 12, color: t.body, letterSpacing: 0.36 }}>
-                    {(heroRange ?? '').toUpperCase()}{hero.phase === 'next' && hero.days ? ` · ${hero.days} D` : ''}
+              <View style={{ flexDirection: stacked ? 'column' : 'row', alignItems: stacked ? 'flex-start' : 'flex-end', gap: stacked ? 8 : 14 }}>
+                {figure ? <Flap value={figure} size={46} label={hero.status} /> : null}
+                <View style={{ flex: stacked ? undefined : 1, gap: 5, paddingBottom: 3 }}>
+                  <Text style={{ fontFamily: font.mono600, fontSize: 12, color: t.accentText, letterSpacing: 0.84 }}>{figureLabel}</Text>
+                  <Text numberOfLines={stacked ? 2 : 1} style={{ fontFamily: font.mono, fontSize: 12, color: t.body, letterSpacing: 0.36 }}>
+                    {(heroRange ?? '').toUpperCase()}{hero.timing.phase === 'next' && hero.days ? ` · ${hero.days} D` : ''}
                   </Text>
                 </View>
               </View>
@@ -251,10 +244,10 @@ export default function Viajes() {
                 accessibilityRole="button"
                 accessibilityLabel={`Abrir ${hero.trip.title}`}
                 onPress={() => open(hero.trip.id)}
-                style={{ height: 56, backgroundColor: t.accent, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 18, marginTop: 4 }}
+                style={{ minHeight: 56, backgroundColor: t.accent, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 18, marginTop: 4 }}
               >
                 <Text style={{ fontFamily: font.cond700, fontSize: 19, color: t.onAccent, textTransform: 'uppercase', letterSpacing: 0.76 }}>
-                  {hero.phase === 'now' ? 'Abrir hoy' : 'Abrir viaje'}
+                  {hero.timing.phase === 'now' ? 'Abrir hoy' : 'Abrir viaje'}
                 </Text>
                 <Text style={{ fontFamily: font.mono600, fontSize: 18, color: t.onAccent }}>→</Text>
               </Tap>
@@ -268,7 +261,7 @@ export default function Viajes() {
                 <Text style={{ fontFamily: font.mono, fontSize: 11, color: t.dim, letterSpacing: 0.66 }}>{removing === hero.trip.id ? 'ELIMINANDO…' : 'ELIMINAR VIAJE'}</Text>
               </Pressable>
             </Enter>
-          </>
+          </Pressable>
         ) : (
           <View style={{ paddingTop: topBarH + 8, paddingHorizontal: 20, paddingBottom: 6 }}>
             <Text accessibilityRole="header" style={{ fontFamily: font.cond700, fontSize: 50, lineHeight: 50, color: t.fg, textTransform: 'uppercase', letterSpacing: 0.25 }}>Viajes</Text>
@@ -288,10 +281,16 @@ export default function Viajes() {
           </View>
         ) : null}
 
-        {later.length > 0 ? <>{section('DESPUÉS', later.length)}{later.map(i => row(i, false))}</> : null}
-        {undated.length > 0 ? <>{section('SIN FECHAS', undated.length)}{undated.map(i => row(i, false))}</> : null}
-        {past.length > 0 ? <>{section('HECHOS', past.length)}{past.map(i => row(i, true))}</> : null}
-        {later.length + undated.length + past.length > 0 ? (
+        {hero ? (
+          // Con tarjeta, el resto va en una sola lista: cada fila ya dice su estado.
+          rest.length > 0 ? <>{section('OTROS VIAJES', rest.length)}{[...later, ...undated].map(i => row(i, false))}{past.map(i => row(i, true))}</> : null
+        ) : (
+          <>
+            {undated.length > 0 ? <>{section('SIN FECHAS', undated.length)}{undated.map(i => row(i, false))}</> : null}
+            {past.length > 0 ? <>{section('HECHOS', past.length)}{past.map(i => row(i, true))}</> : null}
+          </>
+        )}
+        {rest.length > 0 ? (
           <Text style={{ paddingHorizontal: 20, paddingTop: 10, fontFamily: font.mono, fontSize: 10, color: t.dim, letterSpacing: 0.6 }}>MANTÉN PULSADO UN VIAJE PARA ELIMINARLO</Text>
         ) : null}
         {topBar}

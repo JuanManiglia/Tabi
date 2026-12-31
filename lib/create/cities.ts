@@ -51,3 +51,14 @@ export const CITIES: CityMeta[] = [
 export function cityOf(key: string): CityMeta | undefined {
   return CITIES.find(c => c.key === key)
 }
+
+// Días que suman las ciudades elegidas con su mínimo o su ideal. Una excursión
+// cuya base también está elegida cuenta un solo día.
+export function chosenDays(keys: string[], field: 'minNights' | 'idealDays'): number {
+  return keys.reduce((sum, key) => {
+    const c = cityOf(key)
+    if (!c) return sum
+    const excursion = (c.dayTripFrom ?? []).some(base => keys.indexOf(base) >= 0)
+    return sum + (excursion ? 1 : c[field])
+  }, 0)
+}

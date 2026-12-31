@@ -88,7 +88,8 @@ function FlapCell({ ch, index, size, still }: { ch: string; index: number; size:
   const fg = t.isDark ? t.fg : t.bg
   return (
     <View style={{ width: Math.round(size * 0.74), height: Math.round(size * 1.3), backgroundColor: bg, alignItems: 'center', justifyContent: 'center' }}>
-      <Text style={{ fontFamily: font.mono600, fontSize: size, lineHeight: Math.round(size * 1.2), color: fg }}>{rolling ?? ch}</Text>
+      {/* Casilla de tamaño fijo: la cifra ya es grande y no escala con la letra del sistema */}
+      <Text allowFontScaling={false} style={{ fontFamily: font.mono600, fontSize: size, lineHeight: Math.round(size * 1.2), color: fg }}>{rolling ?? ch}</Text>
       <View style={{ position: 'absolute', left: 0, right: 0, top: '50%', height: 1.5, backgroundColor: t.bg, opacity: 0.9 }} />
     </View>
   )

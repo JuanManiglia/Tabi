@@ -199,7 +199,8 @@ export default function Mapa() {
             const isNext = s === next
             // Pendientes en oscuro con borde; solo la siguiente y las hechas llevan color.
             const bg = s.visited ? t.ok : isNext ? t.accent : '#0F1012'
-            const fg = s.visited || isNext ? '#0F1012' : '#F2F0EA'
+            // Sobre el verde va el color de fondo del tema: en claro el verde es oscuro.
+            const fg = s.visited ? t.bg : isNext ? '#0F1012' : '#F2F0EA'
             // Bajo la lluvia: borde ámbar, sin perder el color de siguiente o pendiente.
             const isWet = wetIds.has(s.id)
             const edge = isWet ? t.warn : s.visited || isNext ? '#0F1012' : '#F2F0EA'

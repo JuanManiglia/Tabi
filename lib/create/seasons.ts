@@ -7,6 +7,12 @@ import { cityOf } from './cities'
 
 const MONTHS = ['ENE', 'FEB', 'MAR', 'ABR', 'MAY', 'JUN', 'JUL', 'AGO', 'SEP', 'OCT', 'NOV', 'DIC']
 
+export const MONTH_NAMES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre']
+
+// Meses (1–12) buenos y difíciles para Japón en general; cada ciudad tiene los suyos
+export const JAPAN_GOOD_MONTHS = [3, 4, 5, 10, 11]
+export const JAPAN_HARD_MONTHS = [6, 7, 8]
+
 // Meses seguidos como tramos: [3,4,5,10,11] → 'MAR–MAY · OCT–NOV'. Un tramo puede
 // cruzar el fin de año: [10,11,12,1,2] → 'OCT–FEB'.
 export function monthRanges(months: number[]): string {
