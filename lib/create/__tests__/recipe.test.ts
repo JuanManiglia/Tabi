@@ -222,3 +222,26 @@ describe('ciudades que no entran y extendToFit', () => {
     expect(fit.changes).toEqual([])
   })
 })
+
+describe('quitar una parada deja su hueco vacío', () => {
+  const byDay = (r: Draft) => r.days.map(d => d.stops.map(s => s.place.id))
+
+  it('el resto del viaje no cambia y no entra nada en su lugar', () => {
+    const before = run().draft
+    for (const gone of [before.days[0].stops[0], before.days.flatMap(d => d.stops).find(s => s.suggested)].filter(Boolean)) {
+      const id = gone!.place.id
+      const after = run(change('a', { kind: 'removeStop', city: gone!.place.city, placeId: id })).draft
+      expect(byDay(after)).toEqual(byDay(before).map(day => day.filter(x => x !== id)))
+      expect(after.wishlist.map(p => p.id)).not.toContain(id)
+    }
+  })
+
+  it('volver a añadirla la devuelve, y moverla una vez quitada no aplica', () => {
+    const before = run().draft
+    const id = before.days[0].stops[0].place.id
+    const off = change('a', { kind: 'removeStop', city: 'tokio', placeId: id })
+    expect(run(off, change('b', { kind: 'moveStop', city: 'tokio', placeId: id, day: 2 })).skipped).toEqual(['b'])
+    const back = run(off, change('c', { kind: 'addStop', city: 'tokio', placeId: id, day: 1 })).draft
+    expect(dayInCity(back, 'tokio', id)).toBe(1)
+  })
+})

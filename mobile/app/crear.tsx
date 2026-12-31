@@ -129,7 +129,7 @@ export default function Crear() {
     const from = (c.dayTripFrom ?? []).map(b => cityOf(b)?.name ?? b)
     const photos = catalog.places
       .filter(p => p.city === key && !p.passing && p.photoUrl)
-      .sort((x, y) => x.rank - y.rank || (x.slug < y.slug ? -1 : 1))
+      .sort((x, y) => Number(y.slug === c.cover) - Number(x.slug === c.cover) || x.rank - y.rank || (x.slug < y.slug ? -1 : 1))
       .slice(0, 4)
       .flatMap(p => photosOf(p).slice(0, 1))
     return {
@@ -318,7 +318,7 @@ export default function Crear() {
   )
 
   const small = (text: string, onPress: () => void, opts: { disabled?: boolean; accent?: boolean; a11y?: string } = {}) => (
-    <Pressable accessibilityRole="button" accessibilityLabel={opts.a11y ?? text} disabled={opts.disabled} onPress={onPress} hitSlop={6} style={{ minHeight: 40, paddingHorizontal: 10, justifyContent: 'center', backgroundColor: t.panel, opacity: opts.disabled ? 0.35 : 1 }}>
+    <Pressable accessibilityRole="button" accessibilityLabel={opts.a11y ?? text} disabled={opts.disabled} onPress={onPress} style={{ minHeight: 48, paddingHorizontal: 12, justifyContent: 'center', backgroundColor: t.panel, opacity: opts.disabled ? 0.35 : 1 }}>
       <Text style={{ fontFamily: font.mono600, fontSize: 10, color: opts.accent ? t.accentText : t.fg, letterSpacing: 0.8 }}>{text}</Text>
     </Pressable>
   )
@@ -407,7 +407,7 @@ export default function Crear() {
           </View>
           <View style={{ flexDirection: 'row', gap: 6 }}>
             {[7, 10, 14, 21].map(n => (
-              <Pressable key={n} accessibilityRole="radio" accessibilityState={{ selected: days === n }} onPress={() => setDays(n)} style={{ flex: 1, height: 44, alignItems: 'center', justifyContent: 'center', backgroundColor: days === n ? t.accent : t.panel }}>
+              <Pressable key={n} accessibilityRole="radio" accessibilityState={{ selected: days === n }} onPress={() => setDays(n)} style={{ flex: 1, minHeight: 48, alignItems: 'center', justifyContent: 'center', backgroundColor: days === n ? t.accent : t.panel }}>
                 <Text style={{ fontFamily: font.mono600, fontSize: 13, color: days === n ? t.onAccent : t.fg }}>{n}</Text>
               </Pressable>
             ))}
@@ -637,7 +637,7 @@ export default function Crear() {
                         <Text style={{ fontFamily: font.mono600, fontSize: 11, color: t.dim, letterSpacing: 1 }}>DÍA {pad2(d.number)}{d.date ? ` · ${formatDayDate(d.date)}` : ''}</Text>
                         <View style={{ flex: 1, height: 1, backgroundColor: t.line }} />
                         {draft.cityDays.length > 1 ? (
-                          <Pressable accessibilityRole="button" accessibilityLabel={`Quitar el día ${d.number}`} onPress={() => removeDay(d.city, inCity, d.stops.map(x => x.place.id))} hitSlop={10} style={{ minHeight: 32, justifyContent: 'center' }}>
+                          <Pressable accessibilityRole="button" accessibilityLabel={`Quitar el día ${d.number}`} onPress={() => removeDay(d.city, inCity, d.stops.map(x => x.place.id))} style={{ minHeight: 48, paddingLeft: 10, justifyContent: 'center' }}>
                             <Text style={{ fontFamily: font.mono600, fontSize: 10, color: t.dim, letterSpacing: 0.8 }}>QUITAR DÍA</Text>
                           </Pressable>
                         ) : null}
@@ -646,7 +646,7 @@ export default function Crear() {
                       {d.stops.length === 0 ? (
                         <Text style={{ fontFamily: font.sans, fontSize: 13, color: t.dim }}>Día libre.</Text>
                       ) : d.stops.map((x, i) => (
-                        <Pressable key={x.place.id} accessibilityRole="button" accessibilityLabel={`${x.place.name}. Quitar o mover`} onPress={() => setSheet({ kind: 'stop', placeId: x.place.id, city: d.city, cityDay, name: x.place.name })} style={{ minHeight: 36, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                        <Pressable key={x.place.id} accessibilityRole="button" accessibilityLabel={`${x.place.name}. Quitar o mover`} onPress={() => setSheet({ kind: 'stop', placeId: x.place.id, city: d.city, cityDay, name: x.place.name })} style={{ minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
                           <Text style={{ width: 20, fontFamily: font.mono, fontSize: 11, color: t.dim }}>{pad2(i + 1)}</Text>
                           <Text numberOfLines={2} style={{ flex: 1, fontFamily: font.cond600, fontSize: 16, color: x.suggested ? t.dim : t.body, textTransform: 'uppercase' }}>{x.place.name}</Text>
                           {x.suggested ? <Text style={{ fontFamily: font.mono, fontSize: 9, color: t.dim, letterSpacing: 0.8 }}>{x.place.passing ? 'DE PASO' : 'SUGERIDO'}</Text> : null}
@@ -710,8 +710,10 @@ export default function Crear() {
                 {sheet?.kind === 'stop' || sheet?.kind === 'left' ? (
                   <>
                     <Text accessibilityRole="header" style={{ fontFamily: font.cond700, fontSize: 24, lineHeight: 26, color: t.fg, textTransform: 'uppercase' }}>{sheet.name}</Text>
-                    {label(sheet.kind === 'stop' ? `MOVER A OTRO DÍA DE ${nameOfCity(sheet.city).toUpperCase()}` : `AÑADIR A UN DÍA DE ${nameOfCity(sheet.city).toUpperCase()}`)}
-                    {cityDaysOf(sheet.city).map((d, i) => {
+                    {sheet.kind === 'stop' && cityDaysOf(sheet.city).length < 2
+                      ? <Text style={{ fontFamily: font.sans, fontSize: 13, lineHeight: 19, color: t.body }}>{nameOfCity(sheet.city)} solo tiene un día en el viaje, así que no hay otro al que moverla. Dale más días a la ciudad arriba, en «Ciudades».</Text>
+                      : label(sheet.kind === 'stop' ? `MOVER A OTRO DÍA DE ${nameOfCity(sheet.city).toUpperCase()}` : `AÑADIR A UN DÍA DE ${nameOfCity(sheet.city).toUpperCase()}`)}
+                    {(sheet.kind === 'stop' && cityDaysOf(sheet.city).length < 2 ? [] : cityDaysOf(sheet.city)).map((d, i) => {
                       const here = sheet.kind === 'stop' && sheet.cityDay === i + 1
                       return (
                         <Pressable

@@ -44,6 +44,7 @@ export function applyRecipe(recipe: Recipe, catalog: { places: CatalogPlace[]; d
   let cities = recipe.cities.slice()
   let fixes: { city: string; days: number }[] = []
   const excluded = new Set<string>()
+  const removed = new Set<string>() // paradas quitadas una a una: dejan hueco
   const pins = new Map<string, number>()
   const added = new Set<string>()
   const skipped = new Set<string>()
@@ -82,15 +83,17 @@ export function applyRecipe(recipe: Recipe, catalog: { places: CatalogPlace[]; d
         return true
       case 'removeStop':
         if (!byId.has(c.placeId)) return false
-        exclude(c.placeId)
+        removed.add(c.placeId)
+        pins.delete(c.placeId)
         return true
       case 'moveStop':
       case 'addStop': {
         const place = byId.get(c.placeId)
         if (!place || place.city !== c.city || !inTrip(c.city) || !isCount(c.day)) return false
-        if (c.kind === 'moveStop' && excluded.has(c.placeId)) return false
+        if (c.kind === 'moveStop' && (excluded.has(c.placeId) || removed.has(c.placeId))) return false
         if (c.kind === 'addStop') {
           excluded.delete(c.placeId)
+          removed.delete(c.placeId)
           added.add(c.placeId)
         }
         pins.set(c.placeId, c.day)
@@ -111,7 +114,7 @@ export function applyRecipe(recipe: Recipe, catalog: { places: CatalogPlace[]; d
 
   const livePins: Record<string, number> = {}
   pins.forEach((day, id) => {
-    if (!excluded.has(id) && inTrip(byId.get(id)!.city)) livePins[id] = day
+    if (!excluded.has(id) && !removed.has(id) && inTrip(byId.get(id)!.city)) livePins[id] = day
   })
 
   const likedIds = new Set(recipe.likedIds)
@@ -131,6 +134,7 @@ export function applyRecipe(recipe: Recipe, catalog: { places: CatalogPlace[]; d
     cities: orderCities(cities),
     cityDays,
     excluded: Array.from(excluded),
+    removed: Array.from(removed),
     pins: livePins,
     dishes: catalog.dishes.filter(d => likedDishes.has(d.id)),
   })

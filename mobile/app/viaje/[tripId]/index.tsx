@@ -525,9 +525,9 @@ export default function Hoy() {
               <View accessible accessibilityLabel={`Salida del hotel ${b.title} a las ${b.time ?? ''}${text ? `. Traslado a la primera parada: ${text}` : ''}`}>
                 {baseRow(b.time ?? '--:--', 'SALES DE', b.title, gone, 'top')}
                 {text && !gone ? (
-                  <View style={{ marginLeft: 84, paddingBottom: 6, flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                  <View style={{ marginLeft: 84, paddingBottom: 6, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
                     <Text style={{ fontFamily: font.mono, fontSize: 10, color: t.dim, letterSpacing: 0.7 }}>↓ {text}</Text>
-                    {link ? <Text accessibilityRole="link" onPress={() => { void Linking.openURL(link) }} style={{ fontFamily: font.mono600, fontSize: 10, color: t.accentText, letterSpacing: 0.7 }}>VER EN MAPS ↗</Text> : null}
+                    {link ? <Text accessibilityRole="link" onPress={() => { void Linking.openURL(link) }} style={{ paddingVertical: 14, fontFamily: font.mono600, fontSize: 10, color: t.accentText, letterSpacing: 0.7 }}>VER EN MAPS ↗</Text> : null}
                   </View>
                 ) : null}
               </View>
@@ -602,7 +602,7 @@ export default function Hoy() {
                 </Pressable>
                 {travel && !done ? (
                   legLink ? (
-                    <Pressable accessibilityRole="link" accessibilityLabel={`Traslado a la siguiente parada: ${travel}. Ver el trayecto en Google Maps`} onPress={() => { void Linking.openURL(legLink) }} hitSlop={{ top: 8, bottom: 8 }} style={{ marginLeft: 84, paddingBottom: 6, flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                    <Pressable accessibilityRole="link" accessibilityLabel={`Traslado a la siguiente parada: ${travel}. Ver el trayecto en Google Maps`} onPress={() => { void Linking.openURL(legLink) }} style={{ marginLeft: 84, minHeight: 44, paddingBottom: 6, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
                       <Text style={{ fontFamily: font.mono, fontSize: 10, color: t.dim, letterSpacing: 0.7 }}>↓ {travel}</Text>
                       <Text style={{ fontFamily: font.mono600, fontSize: 10, color: t.accentText, letterSpacing: 0.7 }}>VER EN MAPS ↗</Text>
                     </Pressable>

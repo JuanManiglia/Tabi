@@ -166,7 +166,7 @@ function pinFits(pins: Pins, id: string, n: number): boolean {
 // y los liked que no cupieron.
 function planCity(
   places: CatalogPlace[], normalExtras: CatalogPlace[], passingExtras: CatalogPlace[], n: number, pace: Pace, pins: Pins,
-  late: Set<string>,
+  late: Set<string>, ghosts: Set<string>,
 ): { days: DraftStop[][]; left: CatalogPlace[] } {
   const cap = CAPACITY[pace]
   const sorted = [...places].sort(byRankThenSlug)
@@ -347,7 +347,10 @@ function planCity(
   // callejones de farolillos) va al final: no se visita a primera hora.
   const night = (s: Cell) => s.place.tastes.indexOf('noche') >= 0
   const nightLast = (route: Cell[]) => route.filter(s => !night(s)).concat(route.filter(night))
-  return { days: days.map(d => nightLast(orderStops(d))), left }
+  // Lo quitado a mano ha ocupado su sitio durante todo el reparto y sale ahora:
+  // el hueco se queda vacío y el resto del día no cambia.
+  const real = (id: string) => !ghosts.has(id)
+  return { days: days.map(d => nightLast(orderStops(d.filter(s => real(s.place.id))))), left: left.filter(p => real(p.id)) }
 }
 
 // Cuántas ciudades donde dormir admite un viaje: cada cambio de base cuesta medio
@@ -414,6 +417,7 @@ export function buildDraft(input: {
   cities?: string[]                      // ciudades elegidas por el usuario
   cityDays?: Record<string, number>      // días fijados a mano para una ciudad (base o excursión)
   excluded?: string[]                    // ids de lugares que no deben aparecer
+  removed?: string[]                     // paradas quitadas a mano: dejan su hueco vacío, sin rellenarlo
   dishes?: CatalogDish[]                 // platos que le gustaron
   pins?: Record<string, number>          // id de lugar → día dentro de su ciudad (desde 1)
 }): Draft {
@@ -421,9 +425,10 @@ export function buildDraft(input: {
   const dishes = input.dishes ?? []
   const pins = input.pins ?? {}
   const excluded = new Set(input.excluded ?? [])
+  const ghosts = new Set((input.removed ?? []).filter(id => !excluded.has(id)))
   // Pins que no se han podido respetar; los de lugares excluidos no cuentan
   const ignoredPins = (honored: Set<string>) =>
-    Object.keys(pins).filter(id => !excluded.has(id) && !honored.has(id)).sort(cmpStr)
+    Object.keys(pins).filter(id => !excluded.has(id) && !ghosts.has(id) && !honored.has(id)).sort(cmpStr)
 
   // Sin días no hay nada que repartir
   if (!(total >= 1)) return emptyDraft([], dishes.slice(), 0, ignoredPins(new Set<string>()))
@@ -464,7 +469,7 @@ export function buildDraft(input: {
     else { liked.push(e); late.add(e.id) }
   }
   // Las sugerencias sembradas no las eligió el usuario: no van a su wishlist
-  const finishWishlist = () => wishlist.filter(p => !seedIds.has(p.id)).sort(byRankThenSlug)
+  const finishWishlist = () => wishlist.filter(p => !seedIds.has(p.id) && !ghosts.has(p.id)).sort(byRankThenSlug)
   if (liked.length === 0) return emptyDraft(finishWishlist(), dishes.slice(), total, ignoredPins(new Set<string>()))
 
   const byCity = new Map<string, CatalogPlace[]>()
@@ -689,7 +694,7 @@ export function buildDraft(input: {
     const base = kept[gi].base
     for (const u of units) {
       const planWith = (n: number) =>
-        planCity(u.places, normalExtras.get(u.city) ?? [], passingExtras.get(u.city) ?? [], n, input.pace, pins, late)
+        planCity(u.places, normalExtras.get(u.city) ?? [], passingExtras.get(u.city) ?? [], n, input.pace, pins, late, ghosts)
       // Lo elegido por el usuario que no cabe (las sembradas no cuentan)
       const chosenLeft = (list: CatalogPlace[]) => list.filter(p => !seedIds.has(p.id))
       const plan = planWith(u.days)
