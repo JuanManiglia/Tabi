@@ -168,7 +168,8 @@ export function TabBar({ active, bottom, onPress }: { active: TabKey; bottom: nu
             onPress={go}
             style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 2, backgroundColor: selected ? t.fg : undefined }}
           >
-            <Text style={{ fontFamily: font.cond700, fontSize: 14, textTransform: 'uppercase', letterSpacing: 0.84, color: selected ? t.bg : off ? t.done : t.fg }}>{tab.label}</Text>
+            {/* La barra tiene alto fijo: la letra crece hasta un tope y nunca se parte */}
+            <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7} maxFontSizeMultiplier={1.4} style={{ fontFamily: font.cond700, fontSize: 14, textTransform: 'uppercase', letterSpacing: 0.84, color: selected ? t.bg : off ? t.done : t.fg }}>{tab.label}</Text>
             {off ? <Text style={{ fontFamily: font.mono, fontSize: 8, letterSpacing: 0.8, color: t.done }}>PRONTO</Text> : null}
           </Pressable>
         )

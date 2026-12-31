@@ -498,13 +498,13 @@ export default function Hoy() {
         ) : null}
 
         {places.length > 0 ? (
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 20, paddingTop: 26, paddingBottom: 8 }}>
-            <Pressable accessibilityRole="button" accessibilityLabel={`Hora de salida del día: ${pad2(Math.floor(startMin / 60))}:${pad2(startMin % 60)}. Cambiar`} onPress={openStart} hitSlop={8} style={{ height: 32, paddingHorizontal: 10, justifyContent: 'center', borderWidth: 1, borderColor: t.accent }}>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 10, paddingHorizontal: 20, paddingTop: 26, paddingBottom: 8 }}>
+            <Pressable accessibilityRole="button" accessibilityLabel={`Hora de salida del día: ${pad2(Math.floor(startMin / 60))}:${pad2(startMin % 60)}. Cambiar`} onPress={openStart} hitSlop={8} style={{ minHeight: 32, paddingVertical: 4, paddingHorizontal: 10, justifyContent: 'center', borderWidth: 1, borderColor: t.accent }}>
               <Text style={{ fontFamily: font.mono600, fontSize: 11, color: t.accentText, letterSpacing: 0.88 }}>SALIDA {pad2(Math.floor(startMin / 60))}:{pad2(startMin % 60)}</Text>
             </Pressable>
             {plan.endMin != null ? <Text style={{ fontFamily: font.mono, fontSize: 11, color: t.dim, letterSpacing: 0.66 }}>FIN ~{pad2(Math.floor(Math.min(plan.endMin, 1439) / 60))}:{pad2(Math.min(plan.endMin, 1439) % 60)}</Text> : null}
-            <View style={{ flex: 1, height: 1, backgroundColor: t.line }} />
-            <Pressable accessibilityRole="button" accessibilityState={{ selected: editing }} onPress={() => setEditing(v => !v)} hitSlop={10} style={{ height: 32, paddingHorizontal: 12, justifyContent: 'center', backgroundColor: editing ? t.accent : t.panel }}>
+            <View style={{ flex: 1, minWidth: 8, height: 1, backgroundColor: t.line }} />
+            <Pressable accessibilityRole="button" accessibilityState={{ selected: editing }} onPress={() => setEditing(v => !v)} hitSlop={10} style={{ minHeight: 32, paddingVertical: 4, paddingHorizontal: 12, justifyContent: 'center', backgroundColor: editing ? t.accent : t.panel }}>
               <Text style={{ fontFamily: font.mono600, fontSize: 11, color: editing ? t.onAccent : t.fg, letterSpacing: 0.88 }}>{editing ? 'LISTO' : 'EDITAR'}</Text>
             </Pressable>
           </View>

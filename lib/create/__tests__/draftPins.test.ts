@@ -113,4 +113,17 @@ describe('buildDraft · lugares fijados a un día', () => {
     expect(r.pinsIgnored).toEqual(['x'])
     expect(Object.keys(r)).not.toContain('pinsIgnored')
   })
+
+  it('mover una parada no arrastra a las demás de su día', () => {
+    // Dos zonas lejanas: tres paradas en cada una, un día por zona
+    const este = [0, 1, 2].map(i => place(`este${i}`, 'tokio', { rank: 1, lat: 35.71 + i * 0.002, lng: 139.79 }))
+    const oeste = [0, 1, 2].map(i => place(`oeste${i}`, 'tokio', { lat: 35.69 + i * 0.002, lng: 139.70 }))
+    const liked = [...este, ...oeste]
+    const antes = buildDraft({ liked, days: 2, pace })
+    expect(dayIn(antes, 'tokio', 'este0')).toBe(1)
+    const r = buildDraft({ liked, days: 2, pace, pins: { este0: 2 } })
+    expect(dayIn(r, 'tokio', 'este0')).toBe(2)
+    for (const p of liked) if (p.id !== 'este0') expect(dayIn(r, 'tokio', p.id)).toBe(dayIn(antes, 'tokio', p.id))
+    expect(r.pinsIgnored).toEqual([])
+  })
 })

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { buildDraft, type Draft } from '../draft'
-import { applyRecipe, changeLabel, extendChanges, type Change, type ChangeBody, type Recipe } from '../recipe'
+import { applyRecipe, changeLabel, extendChanges, extendToFit, type Change, type ChangeBody, type Recipe } from '../recipe'
 import type { CatalogPlace } from '../types'
 
 const COORDS: Record<string, [number, number]> = { tokio: [35.68, 139.76], kioto: [35.01, 135.77], osaka: [34.69, 135.5] }
@@ -178,5 +178,47 @@ describe('extendChanges', () => {
       expect(after.skipped).toEqual([])
       expect(after.draft.needTotal).toBe(after.draft.days.length)
     }
+  })
+})
+
+describe('ciudades que no entran y extendToFit', () => {
+  const few = recipe([], { days: 2 })
+
+  it('con menos días que ciudades avisa de cuál se queda fuera y la cuenta en lo que falta', () => {
+    const r = applyRecipe(few, catalog).draft
+    expect(r.dropped).toHaveLength(1)
+    expect(r.cityDays.map(c => c.city)).not.toContain(r.dropped[0])
+    const needs = r.cityDays.reduce((n, c) => n + c.needDays, 0)
+    expect(r.needTotal).toBe(r.days.length + needs + 1)
+  })
+
+  it('si cabe todo no hay nada fuera ni nada que alargar', () => {
+    const r = recipe([], { days: 20 })
+    expect(applyRecipe(r, catalog).draft.dropped).toEqual([])
+    expect(extendToFit(r, catalog)).toBeNull()
+  })
+
+  it('alargar una sola vez deja todo dentro', () => {
+    for (let days = 2; days <= 6; days++) {
+      const r = recipe([], { days })
+      const fit = extendToFit(r, catalog)!
+      const changes = fit.changes.map((b, i) => change(`x${i}`, b))
+      const after = applyRecipe({ ...r, changes }, catalog)
+      expect(after.skipped).toEqual([])
+      expect(after.draft.days).toHaveLength(fit.days)
+      expect(after.draft.dropped).toEqual([])
+      expect(after.draft.needTotal).toBe(fit.days)
+      expect(extendToFit({ ...r, changes }, catalog)).toBeNull()
+      // Un solo cambio de cada tipo: el historial no se llena de pasos intermedios
+      expect(fit.changes.filter(b => b.kind === 'tripDays')).toHaveLength(1)
+    }
+  })
+
+  it('si haría falta pasar del máximo dice cuántos días y no propone cambios', () => {
+    const lots = [...many('tokio', 200)]
+    const big = { places: lots, dishes: [] }
+    const fit = extendToFit(recipe([], { days: 3, cities: ['tokio'], likedIds: lots.map(p => p.id) }), big)!
+    expect(fit.days).toBeGreaterThan(30)
+    expect(fit.changes).toEqual([])
   })
 })

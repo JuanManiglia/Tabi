@@ -580,3 +580,16 @@ describe('buildDraft · pureza con extras', () => {
     expect(JSON.stringify(a)).toBe(JSON.stringify(b))
   })
 })
+
+describe('buildDraft · lo de noche va al final del día', () => {
+  it('un bar no abre la jornada aunque sea la parada más alejada', () => {
+    const liked = [
+      place('bar', 'tokio', { tastes: ['noche'], lat: 35.70, lng: 139.76 }),
+      place('templo', 'tokio', { lat: 35.68, lng: 139.76 }),
+      place('museo', 'tokio', { lat: 35.685, lng: 139.76 }),
+    ]
+    const r = buildDraft({ liked, days: 1, pace: 'equilibrado' })
+    expect(slugs(r.days[0])).toHaveLength(3)
+    expect(slugs(r.days[0])[2]).toBe('bar')
+  })
+})

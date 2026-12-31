@@ -135,7 +135,7 @@ export default function Plan() {
                         {dayStops.map(s => <View key={s.id} style={{ flex: 1, height: 4, backgroundColor: s.visited ? t.ok : t.line }} />)}
                       </View>
                       <Text numberOfLines={1} style={{ fontFamily: font.mono, fontSize: 11, color: complete ? t.ok : t.dim, letterSpacing: 0.44 }}>
-                        {complete ? 'COMPLETO' : `${pad2(done)} / ${pad2(dayStops.length)} HECHAS`} · {dayStops[0].time}{dayStops.length > 1 ? ` → ${dayStops[dayStops.length - 1].time}` : ''}
+                        {complete ? 'COMPLETO' : `${pad2(done)} / ${pad2(dayStops.length)} HECHAS`}{/* Sin horas puestas no se enseña un hueco vacío */}{dayStops[0].time !== '--:--' ? ` · ${dayStops[0].time}${dayStops.length > 1 && dayStops[dayStops.length - 1].time !== '--:--' ? ` → ${dayStops[dayStops.length - 1].time}` : ''}` : ''}
                       </Text>
                     </>
                   ) : (

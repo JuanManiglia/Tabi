@@ -151,8 +151,8 @@ export function SwipeDeck({ cards, index, onAnswer, yes = 'Me interesa', no = 'P
           ) : null}
         </View>
         <View style={{ padding: 16, gap: 6, minHeight: 118 }}>
-          {c.kicker ? <Text numberOfLines={1} style={{ fontFamily: font.mono600, fontSize: 11, color: t.dim, letterSpacing: 1 }}>{c.kicker}</Text> : null}
-          <Text numberOfLines={2} style={{ fontFamily: font.cond700, fontSize: 28, lineHeight: 30, color: t.fg, textTransform: 'uppercase', letterSpacing: 0.28 }}>{c.title}</Text>
+          {c.kicker ? <Text numberOfLines={2} style={{ fontFamily: font.mono600, fontSize: 11, color: t.dim, letterSpacing: 1 }}>{c.kicker}</Text> : null}
+          <Text numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.6} style={{ fontFamily: font.cond700, fontSize: 28, lineHeight: 30, color: t.fg, textTransform: 'uppercase', letterSpacing: 0.28 }}>{c.title}</Text>
           {c.body ? <Text numberOfLines={3} style={{ fontFamily: font.sans, fontSize: 14, lineHeight: 20, color: t.body }}>{c.body}</Text> : null}
         </View>
       </View>
@@ -181,11 +181,11 @@ export function SwipeDeck({ cards, index, onAnswer, yes = 'Me interesa', no = 'P
         </Animated.View>
       </View>
       <View style={{ flexDirection: 'row', gap: 8 }}>
-        <Pressable accessibilityRole="button" onPress={() => answer(false)} style={{ flex: 1, height: 56, alignItems: 'center', justifyContent: 'center', borderWidth: 1.5, borderColor: t.fg }}>
-          <Text style={{ fontFamily: font.cond700, fontSize: 17, color: t.fg, textTransform: 'uppercase', letterSpacing: 0.68 }}>← {no}</Text>
+        <Pressable accessibilityRole="button" onPress={() => answer(false)} style={{ flex: 1, minHeight: 56, paddingVertical: 8, paddingHorizontal: 6, alignItems: 'center', justifyContent: 'center', borderWidth: 1.5, borderColor: t.fg }}>
+          <Text style={{ fontFamily: font.cond700, fontSize: 17, color: t.fg, textTransform: 'uppercase', letterSpacing: 0.68, textAlign: 'center' }}>← {no}</Text>
         </Pressable>
-        <Pressable accessibilityRole="button" onPress={() => answer(true)} style={{ flex: 1.3, height: 56, alignItems: 'center', justifyContent: 'center', backgroundColor: t.accent }}>
-          <Text style={{ fontFamily: font.cond700, fontSize: 17, color: t.onAccent, textTransform: 'uppercase', letterSpacing: 0.68 }}>{yes} →</Text>
+        <Pressable accessibilityRole="button" onPress={() => answer(true)} style={{ flex: 1.3, minHeight: 56, paddingVertical: 8, paddingHorizontal: 6, alignItems: 'center', justifyContent: 'center', backgroundColor: t.accent }}>
+          <Text style={{ fontFamily: font.cond700, fontSize: 17, color: t.onAccent, textTransform: 'uppercase', letterSpacing: 0.68, textAlign: 'center' }}>{yes} →</Text>
         </Pressable>
       </View>
     </View>

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Alert, Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-native'
+import { Alert, Modal, Pressable, ScrollView, Text, TextInput, View, useWindowDimensions } from 'react-native'
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { font, useTheme } from '../theme'
@@ -16,7 +16,8 @@ import { formatDayDate, pad2 } from '../data/places'
 import { CITIES, cityOf } from '@/lib/create/cities'
 import { buildCityDeck, orderCities } from '@/lib/create/deck'
 import { maxBasesFor } from '@/lib/create/draft'
-import { applyRecipe, changeLabel, extendChanges } from '@/lib/create/recipe'
+import { applyRecipe, changeLabel, extendToFit } from '@/lib/create/recipe'
+import { citySeason, monthRanges, tripPeriods } from '@/lib/create/seasons'
 import type { Change, ChangeBody, Recipe } from '@/lib/create/recipe'
 import type { Proposal } from '@/lib/create/review'
 import { newId } from '@/lib/places/search'
@@ -68,7 +69,7 @@ const PACES: { key: Pace; title: string; body: string }[] = [
   { key: 'intenso', title: 'Intenso', body: 'Hasta 6 paradas al día. Verlo todo, descansar a la vuelta.' },
 ]
 
-const deckPhoto = (p: CatalogPhoto): DeckPhoto => ({ url: p.url, credit: p.author || p.license ? [p.author, p.license].filter(Boolean).join(' · ') : null })
+const deckPhoto = (p: CatalogPhoto): DeckPhoto => ({ url: p.url, credit: p.author || p.license ? [p.author, p.license].filter((x, i, all) => Boolean(x) && all.indexOf(x) === i).join(' · ') : null })
 const photosOf = (p: CatalogPlace): DeckPhoto[] => (p.photos ?? []).map(deckPhoto)
 
 // 'DD/MM/AAAA' → 'YYYY-MM-DD', o null si no es una fecha real.
@@ -87,6 +88,8 @@ export default function Crear() {
   const t = useTheme()
   const router = useRouter()
   const insets = useSafeAreaInsets()
+  // Con la letra del sistema muy ampliada, lo que va en fila pasa a ir apilado
+  const bigText = useWindowDimensions().fontScale > 1.25
   const catalog = useCatalog()
 
   const [step, setStep] = useState<Step>('dias')
@@ -116,6 +119,8 @@ export default function Crear() {
   const [saving, setSaving] = useState(false)
 
   const startDate = parseDate(dateText)
+  // Periodos del año que pisa el viaje (cerezos, lluvias, festivos...); sin fecha, ninguno
+  const periods = useMemo(() => tripPeriods(parseDate(dateText), days), [dateText, days])
   const dateBad = dateText.trim() !== '' && !startDate
 
   // Una carta por ciudad, en orden de ruta, con las portadas de sus imprescindibles.
@@ -130,7 +135,7 @@ export default function Crear() {
     return {
       id: key,
       title: c.name,
-      kicker: from.length > 0 ? `EXCURSIÓN DE UN DÍA · DESDE ${from.join(' O ').toUpperCase()}` : `${dayWord(c.minNights)} COMO MÍNIMO`,
+      kicker: `${from.length > 0 ? `EXCURSIÓN DE UN DÍA · DESDE ${from.join(' O ').toUpperCase()}` : c.idealDays > c.minNights ? `MÍNIMO ${dayWord(c.minNights)} · IDEAL ${c.idealDays}` : `${dayWord(c.minNights)} COMO MÍNIMO`} · MEJOR ${monthRanges(c.bestMonths)}`,
       body: c.blurb,
       photos,
     }
@@ -169,6 +174,11 @@ export default function Crear() {
     [step, recipe, catalog.places, catalog.dishes],
   )
   const draft = applied?.draft ?? null
+  // Lo que haría falta para que entre todo; null si ya cabe
+  const stretch = useMemo(
+    () => (draft && draft.needTotal > draft.days.length ? extendToFit(recipe, { places: catalog.places, dishes: catalog.dishes }) : null),
+    [draft, recipe, catalog.places, catalog.dishes],
+  )
 
   useEffect(() => {
     if (!replanId) return
@@ -302,8 +312,8 @@ export default function Crear() {
   const label = (text: string) => <Text style={{ fontFamily: font.mono600, fontSize: 11, color: t.dim, letterSpacing: 1.1 }}>{text}</Text>
   const heading = (text: string) => <Text accessibilityRole="header" style={{ fontFamily: font.cond700, fontSize: 34, lineHeight: 36, color: t.fg, textTransform: 'uppercase', letterSpacing: 0.34 }}>{text}</Text>
   const primary = (text: string, onPress: () => void, disabled = false) => (
-    <Tap accessibilityRole="button" disabled={disabled} onPress={onPress} style={{ height: 56, alignItems: 'center', justifyContent: 'center', backgroundColor: t.accent, opacity: disabled ? 0.4 : 1 }}>
-      <Text style={{ fontFamily: font.cond700, fontSize: 17, color: t.onAccent, textTransform: 'uppercase', letterSpacing: 0.68 }}>{text}</Text>
+    <Tap accessibilityRole="button" disabled={disabled} onPress={onPress} style={{ minHeight: 56, paddingVertical: 8, paddingHorizontal: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: t.accent, opacity: disabled ? 0.4 : 1 }}>
+      <Text style={{ fontFamily: font.cond700, fontSize: 17, color: t.onAccent, textTransform: 'uppercase', letterSpacing: 0.68, textAlign: 'center' }}>{text}</Text>
     </Tap>
   )
 
@@ -416,6 +426,12 @@ export default function Crear() {
             <Text style={{ fontFamily: font.sans, fontSize: 13, lineHeight: 19, color: dateBad ? t.warn : t.body }}>
               {dateBad ? 'Esa fecha no existe. Escríbela como 12/11/2027.' : startDate ? `Llegas el ${formatDayDate(startDate) ?? ''}.` : 'Si aún no la sabes, déjalo vacío: la pones después.'}
             </Text>
+            {periods.map(p => (
+              <View key={p.key} style={{ padding: 10, gap: 2, backgroundColor: t.panel, borderLeftWidth: 3, borderLeftColor: t.line }}>
+                <Text style={{ fontFamily: font.mono600, fontSize: 11, color: t.fg, letterSpacing: 0.8 }}>{p.title.toUpperCase()}</Text>
+                <Text style={{ fontFamily: font.sans, fontSize: 13, lineHeight: 19, color: t.body }}>{p.note}</Text>
+              </View>
+            ))}
           </View>
           </ScrollView>
           {primary('Seguir', () => setStep('ritmo'), dateBad)}
@@ -435,6 +451,7 @@ export default function Crear() {
               )
             })}
           </View>
+          <Text style={{ fontFamily: font.sans, fontSize: 13, lineHeight: 19, color: t.dim }}>Aparte, algún día lleva una o dos paradas cortas que quedan de camino: no cuentan en ese número.</Text>
           </ScrollView>
           {primary('Seguir', () => setStep('ciudades'))}
         </View>
@@ -446,9 +463,9 @@ export default function Crear() {
             {TASTES.map(key => {
               const on = tastes.includes(key)
               return (
-                <Pressable key={key} accessibilityRole="checkbox" accessibilityState={{ checked: on }} onPress={() => toggleTaste(key)} style={{ width: '48.5%', minHeight: 84, padding: 12, gap: 4, backgroundColor: t.panel, borderLeftWidth: 4, borderLeftColor: on ? t.accent : t.panel }}>
+                <Pressable key={key} accessibilityRole="checkbox" accessibilityState={{ checked: on }} onPress={() => toggleTaste(key)} style={{ width: bigText ? '100%' : '48.5%', minHeight: 84, padding: 12, gap: 4, backgroundColor: t.panel, borderLeftWidth: 4, borderLeftColor: on ? t.accent : t.panel }}>
                   <Text style={{ fontFamily: font.cond700, fontSize: 18, lineHeight: 20, color: on ? t.accentText : t.fg, textTransform: 'uppercase', letterSpacing: 0.36 }}>{TASTE_TEXT[key].title}</Text>
-                  <Text numberOfLines={2} style={{ fontFamily: font.sans, fontSize: 12, lineHeight: 16, color: t.body }}>{TASTE_TEXT[key].body}</Text>
+                  <Text numberOfLines={bigText ? 3 : 2} style={{ fontFamily: font.sans, fontSize: 12, lineHeight: 16, color: t.body }}>{TASTE_TEXT[key].body}</Text>
                 </Pressable>
               )
             })}
@@ -463,7 +480,9 @@ export default function Crear() {
             </Text>
             <Text style={{ fontFamily: font.mono, fontSize: 11, color: t.dim }}>{pad2(cityCardAt + 1)} / {pad2(cityCards.length)}</Text>
           </View>
-          {basesOf(chosen) > fit ? (
+          {chosen.length > days ? (
+            <Text style={{ fontFamily: font.sans, fontSize: 13, lineHeight: 18, color: t.warn }}>Llevas más ciudades que días: alguna se quedará fuera. En el borrador podrás alargar el viaje o quitar las que sobren.</Text>
+          ) : basesOf(chosen) > fit ? (
             <Text style={{ fontFamily: font.sans, fontSize: 13, lineHeight: 18, color: t.body }}>Llevas más ciudades de las que caben con calma. Puedes seguir: en el borrador decides cuál quitar.</Text>
           ) : null}
           <SwipeDeck cards={cityCards} index={cityCardAt} onAnswer={answerCity} yes="Quiero ir" no="Esta vez no" />
@@ -474,14 +493,16 @@ export default function Crear() {
             {label(`CIUDAD ${pad2(cityIdx + 1)} / ${pad2(ordered.length)}`)}
             <Text style={{ fontFamily: font.mono, fontSize: 11, color: t.dim }}>{pad2(Math.min(cardAt + 1, cards.length))} / {pad2(cards.length)}</Text>
           </View>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-            <Text accessibilityRole="header" numberOfLines={1} style={{ flex: 1, fontFamily: font.cond700, fontSize: 28, lineHeight: 30, color: t.fg, textTransform: 'uppercase', letterSpacing: 0.3 }}>{cityName}</Text>
-            <Pressable accessibilityRole="button" accessibilityLabel={`Quitar ${cityName} del viaje`} onPress={dropCity} hitSlop={8} style={{ minHeight: 44, justifyContent: 'center' }}>
-              <Text style={{ fontFamily: font.mono600, fontSize: 11, color: t.dim, letterSpacing: 0.8 }}>QUITAR</Text>
-            </Pressable>
-            <Pressable accessibilityRole="button" accessibilityLabel={cityIdx + 1 >= ordered.length ? 'Terminar y ver el viaje' : 'Pasar a la siguiente ciudad'} onPress={nextCity} hitSlop={8} style={{ minHeight: 44, justifyContent: 'center' }}>
-              <Text style={{ fontFamily: font.mono600, fontSize: 11, color: t.accentText, letterSpacing: 0.8 }}>{cityIdx + 1 >= ordered.length ? 'VER MI VIAJE →' : 'SIGUIENTE CIUDAD →'}</Text>
-            </Pressable>
+          <View style={{ flexDirection: bigText ? 'column' : 'row', alignItems: bigText ? 'stretch' : 'center', gap: 8 }}>
+            <Text accessibilityRole="header" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6} style={{ flex: bigText ? undefined : 1, fontFamily: font.cond700, fontSize: 28, lineHeight: 30, color: t.fg, textTransform: 'uppercase', letterSpacing: 0.3 }}>{cityName}</Text>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+              <Pressable accessibilityRole="button" accessibilityLabel={`Quitar ${cityName} del viaje`} onPress={dropCity} hitSlop={6} style={{ minHeight: 44, paddingHorizontal: 10, justifyContent: 'center', borderWidth: 1, borderColor: t.line }}>
+                <Text style={{ fontFamily: font.mono600, fontSize: 11, color: t.dim, letterSpacing: 0.8 }}>QUITAR</Text>
+              </Pressable>
+              <Pressable accessibilityRole="button" accessibilityLabel={cityIdx + 1 >= ordered.length ? 'Terminar y ver el viaje' : 'Pasar a la siguiente ciudad'} onPress={nextCity} hitSlop={6} style={{ minHeight: 44, paddingHorizontal: 10, justifyContent: 'center', backgroundColor: t.panel }}>
+                <Text style={{ fontFamily: font.mono600, fontSize: 11, color: t.accentText, letterSpacing: 0.8 }}>{cityIdx + 1 >= ordered.length ? 'VER MI VIAJE →' : 'SIGUIENTE →'}</Text>
+              </Pressable>
+            </View>
           </View>
           {cards.length === 0 ? (
             <View style={{ flex: 1, justifyContent: 'center', gap: 12 }}>
@@ -489,7 +510,7 @@ export default function Crear() {
               {primary('Seguir', nextCity)}
             </View>
           ) : (
-            <SwipeDeck cards={cards} index={cardAt} onAnswer={answerCard} yes={onDish ? 'Quiero probarlo' : 'Quiero ir'} no="Paso" />
+            <SwipeDeck cards={cards} index={cardAt} onAnswer={answerCard} yes={onDish ? 'Quiero probarlo' : 'Quiero ir'} no="Esta vez no" />
           )}
         </View>
       ) : draft && applied ? (
@@ -509,15 +530,34 @@ export default function Crear() {
                 {!session ? (
                   <Text style={{ marginTop: -10, fontFamily: font.sans, fontSize: 12, lineHeight: 17, color: t.dim }}>El repaso con IA pide cuenta: guarda el viaje, entra y vuelve con "Replanificar".</Text>
                 ) : null}
-                {draft.needTotal > draft.days.length ? (
+                {stretch ? (
                   <View style={{ padding: 12, gap: 8, backgroundColor: t.panel, borderLeftWidth: 3, borderLeftColor: t.warn }}>
-                    <Text style={{ fontFamily: font.mono600, fontSize: 11, color: t.warn, letterSpacing: 1 }}>PARA VERLO TODO NECESITAS {dayWord(draft.needTotal)} · TIENES {draft.days.length}</Text>
-                    <Text style={{ fontFamily: font.sans, fontSize: 13, lineHeight: 19, color: t.body }}>Abajo ves en qué ciudades falta sitio. Puedes pasar días de una a otra, quitar lugares o alargar el viaje.</Text>
-                    {draft.needTotal <= 30 ? (
-                      <Tap accessibilityRole="button" onPress={() => push(extendChanges(draft))} style={{ height: 44, alignItems: 'center', justifyContent: 'center', backgroundColor: t.bg }}>
-                        <Text style={{ fontFamily: font.cond700, fontSize: 15, color: t.fg, textTransform: 'uppercase', letterSpacing: 0.6 }}>Alargar el viaje a {draft.needTotal} días</Text>
+                    <Text style={{ fontFamily: font.mono600, fontSize: 11, lineHeight: 16, color: t.warn, letterSpacing: 1 }}>
+                      {stretch.changes.length > 0 ? `PARA VERLO TODO NECESITAS ${dayWord(stretch.days)} · TIENES ${draft.days.length}` : `LO ELEGIDO NO CABE EN 30 DÍAS · TIENES ${draft.days.length}`}
+                    </Text>
+                    {draft.dropped.length > 0 ? (
+                      <Text style={{ fontFamily: font.sans, fontSize: 13, lineHeight: 19, color: t.fg }}>
+                        {draft.dropped.length === 1 ? 'Se queda fuera' : 'Se quedan fuera'} {draft.dropped.map(nameOfCity).join(', ')}: en {dayWord(draft.days.length).toLowerCase()} no hay un día para cada ciudad.
+                      </Text>
+                    ) : null}
+                    <Text style={{ fontFamily: font.sans, fontSize: 13, lineHeight: 19, color: t.body }}>
+                      {stretch.changes.length > 0 ? 'Abajo ves en qué ciudades falta sitio. Puedes pasar días de una a otra, quitar lugares o ciudades, o alargar el viaje.' : 'Quita lugares o alguna ciudad: abajo ves dónde falta sitio.'}
+                    </Text>
+                    {stretch.changes.length > 0 ? (
+                      <Tap accessibilityRole="button" onPress={() => push(stretch.changes)} style={{ minHeight: 44, paddingVertical: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: t.bg }}>
+                        <Text style={{ fontFamily: font.cond700, fontSize: 15, color: t.fg, textTransform: 'uppercase', letterSpacing: 0.6, textAlign: 'center' }}>Alargar el viaje a {stretch.days} días</Text>
                       </Tap>
                     ) : null}
+                  </View>
+                ) : null}
+                {periods.length > 0 ? (
+                  <View style={{ padding: 12, gap: 8, backgroundColor: t.panel }}>
+                    {label('EN ESAS FECHAS')}
+                    {periods.map(p => (
+                      <Text key={p.key} style={{ fontFamily: font.sans, fontSize: 13, lineHeight: 19, color: t.body }}>
+                        <Text style={{ fontFamily: font.mono600, fontSize: 11, color: t.fg, letterSpacing: 0.6 }}>{p.title.toUpperCase()} · </Text>{p.note}
+                      </Text>
+                    ))}
                   </View>
                 ) : null}
                 <View style={{ gap: 6 }}>
@@ -526,29 +566,43 @@ export default function Crear() {
                     const name = nameOfCity(c.city)
                     const several = draft.cityDays.length > 1
                     const short = c.left.length > 0
+                    const meta = cityOf(c.city)
+                    // Menos días de los que la ciudad pide, y cómo es el mes en que cae
+                    const few = !c.excursion && meta != null && c.days < meta.minNights
+                    const tight = !c.excursion && meta != null && !few && c.days < meta.idealDays
+                    const when = draft.days.find(d => d.city === c.city)?.date ?? null
+                    const season = when ? citySeason(c.city, Number(when.slice(5, 7))) : null
                     const box = { width: 44, height: 44, alignItems: 'center' as const, justifyContent: 'center' as const, backgroundColor: t.bg }
                     return (
                       <View key={c.city} style={{ paddingLeft: 10, paddingRight: 6, paddingVertical: 6, gap: 4, backgroundColor: t.panel, borderLeftWidth: 3, borderLeftColor: short ? t.warn : c.excursion ? t.line : t.accent }}>
-                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                          <View style={{ flex: 1 }}>
+                        <View style={{ flexDirection: bigText ? 'column' : 'row', alignItems: bigText ? 'flex-start' : 'center', gap: 8 }}>
+                          <View style={{ flex: bigText ? undefined : 1 }}>
                             <Text numberOfLines={1} style={{ fontFamily: font.cond700, fontSize: 18, color: t.fg, textTransform: 'uppercase', letterSpacing: 0.3 }}>{name}</Text>
-                            <Text style={{ fontFamily: font.mono, fontSize: 10, color: t.dim, letterSpacing: 0.8 }}>{c.excursion ? `EXCURSIÓN DESDE ${nameOfCity(c.base ?? '').toUpperCase()}` : dayWord(c.days)}</Text>
+                            <Text style={{ fontFamily: font.mono, fontSize: 10, color: t.dim, letterSpacing: 0.8 }}>{c.excursion ? `EXCURSIÓN DESDE ${nameOfCity(c.base ?? '').toUpperCase()}` : tight ? `${dayWord(c.days)} · IDEAL ${meta?.idealDays}` : dayWord(c.days)}{season?.kind === 'best' ? ' · BUEN MES' : ''}</Text>
                           </View>
                           {several ? (
-                            <>
+                            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                               <Pressable accessibilityRole="button" accessibilityLabel={`Un día menos en ${name}`} disabled={!c.canRemoveDay} onPress={() => fixCity(c.city, c.days - 1)} style={{ ...box, opacity: c.canRemoveDay ? 1 : 0.3 }}>
                                 <Text style={{ fontFamily: font.mono600, fontSize: 20, color: t.fg }}>−</Text>
                               </Pressable>
-                              <Text accessibilityLabel={`${c.days} días en ${name}`} style={{ width: 26, textAlign: 'center', fontFamily: font.mono600, fontSize: 16, color: t.fg }}>{c.days}</Text>
+                              <Text accessibilityLabel={`${c.days} días en ${name}`} style={{ minWidth: 26, textAlign: 'center', fontFamily: font.mono600, fontSize: 16, color: t.fg }}>{c.days}</Text>
                               <Pressable accessibilityRole="button" accessibilityLabel={`Un día más en ${name}`} disabled={!c.canAdd} onPress={() => fixCity(c.city, c.days + 1)} style={{ ...box, opacity: c.canAdd ? 1 : 0.3 }}>
                                 <Text style={{ fontFamily: font.mono600, fontSize: 20, color: t.fg }}>+</Text>
                               </Pressable>
                               <Pressable accessibilityRole="button" accessibilityLabel={`Quitar ${name} del viaje`} onPress={() => removeCity(c.city)} style={{ minWidth: 56, height: 44, alignItems: 'center', justifyContent: 'center' }}>
                                 <Text style={{ fontFamily: font.mono600, fontSize: 10, color: t.dim, letterSpacing: 0.8 }}>QUITAR</Text>
                               </Pressable>
-                            </>
+                            </View>
                           ) : null}
                         </View>
+                        {few ? (
+                          <Text style={{ fontFamily: font.mono600, fontSize: 10, lineHeight: 15, color: t.warn, letterSpacing: 0.6 }}>
+                            SE QUEDA CORTA · MÍNIMO RECOMENDADO {dayWord(meta?.minNights ?? 1)}, IDEAL {meta?.idealDays}
+                          </Text>
+                        ) : null}
+                        {season?.kind === 'hard' ? (
+                          <Text style={{ fontFamily: font.sans, fontSize: 12, lineHeight: 17, color: t.body }}>Mes difícil aquí. {season.note}</Text>
+                        ) : null}
                         {short ? (
                           <Text style={{ fontFamily: font.mono600, fontSize: 10, lineHeight: 15, color: t.warn, letterSpacing: 0.6 }}>
                             {c.left.length === 1 ? 'FALTA 1 LUGAR' : `FALTAN ${c.left.length} LUGARES`} · CON {c.needDays === 1 ? '1 DÍA' : `${c.needDays} DÍAS`} MÁS {c.left.length === 1 ? 'CABE' : 'CABEN'}
@@ -568,6 +622,11 @@ export default function Crear() {
                       Con lo que has elegido no se llenan todos los días. Quedan libres al final de cada ciudad: para descansar, repetir o añadir lo tuyo.
                     </Text>
                   </View>
+                ) : null}
+                {draft.days.some(d => d.stops.some(x => x.suggested)) ? (
+                  <Text style={{ fontFamily: font.sans, fontSize: 12, lineHeight: 17, color: t.dim }}>
+                    SUGERIDO: no lo elegiste, lo propone Tabi para completar el día. DE PASO: parada corta que queda de camino. Toca cualquiera para quitarla o moverla.
+                  </Text>
                 ) : null}
                 {draft.days.map(d => {
                   const inCity = draft.cityDays.find(c => c.city === d.city)?.days ?? 1
@@ -589,7 +648,7 @@ export default function Crear() {
                       ) : d.stops.map((x, i) => (
                         <Pressable key={x.place.id} accessibilityRole="button" accessibilityLabel={`${x.place.name}. Quitar o mover`} onPress={() => setSheet({ kind: 'stop', placeId: x.place.id, city: d.city, cityDay, name: x.place.name })} style={{ minHeight: 36, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
                           <Text style={{ width: 20, fontFamily: font.mono, fontSize: 11, color: t.dim }}>{pad2(i + 1)}</Text>
-                          <Text numberOfLines={1} style={{ flex: 1, fontFamily: font.cond600, fontSize: 16, color: x.suggested ? t.dim : t.body, textTransform: 'uppercase' }}>{x.place.name}</Text>
+                          <Text numberOfLines={2} style={{ flex: 1, fontFamily: font.cond600, fontSize: 16, color: x.suggested ? t.dim : t.body, textTransform: 'uppercase' }}>{x.place.name}</Text>
                           {x.suggested ? <Text style={{ fontFamily: font.mono, fontSize: 9, color: t.dim, letterSpacing: 0.8 }}>{x.place.passing ? 'DE PASO' : 'SUGERIDO'}</Text> : null}
                           <Text style={{ fontFamily: font.mono600, fontSize: 14, color: t.dim }}>···</Text>
                         </Pressable>

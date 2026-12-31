@@ -110,7 +110,8 @@ function buildRows(draft: Draft, tripId: string): { trip_days: Row[]; places: Ro
 }
 
 const titleOf = (draft: Draft) => {
-  const names = draft.cities.map(c => cityOf(c.city)?.name ?? c.city)
+  // Todas las ciudades del viaje, también las excursiones de un día
+  const names = draft.cityDays.map(c => cityOf(c.city)?.name ?? c.city)
   return names.length === 0 ? 'Japón' : names.length <= 3 ? names.join(' · ') : `Japón · ${names.length} ciudades`
 }
 const coverOf = (draft: Draft) => draft.days.flatMap(d => d.stops).map(s => s.place.photoUrl).find(Boolean) ?? null

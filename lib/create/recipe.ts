@@ -178,3 +178,28 @@ export function extendChanges(draft: Draft): ChangeBody[] {
     .map((c): ChangeBody => ({ kind: 'cityDays', city: c.city, days: c.days + c.needDays }))
   return [{ kind: 'tripDays', days: draft.needTotal }, ...cityChanges]
 }
+
+// Alargar hasta que quepa todo de verdad. Al dar días entran ciudades que antes
+// no cabían y piden los suyos, así que un solo paso se queda corto: se repite
+// hasta que no falte nada. Devuelve null si ya cabe todo; si haría falta pasar
+// del máximo, los días que harían falta y ningún cambio.
+export function extendToFit(
+  recipe: Recipe, catalog: { places: CatalogPlace[]; dishes: CatalogDish[] },
+): { days: number; changes: ChangeBody[] } | null {
+  let bodies: ChangeBody[] = []
+  let days = 0
+  for (let guard = 0; guard < MAX_TRIP_DAYS; guard++) {
+    const trial = bodies.map((b, i) => ({ ...b, id: `fit${i}`, at: 0, by: 'user' }) as Change)
+    const draft = applyRecipe({ ...recipe, changes: recipe.changes.concat(trial) }, catalog).draft
+    const step = extendChanges(draft)
+    if (step.length === 0) break
+    days = draft.needTotal
+    if (days > MAX_TRIP_DAYS) return { days, changes: [] }
+    bodies = bodies.concat(step)
+  }
+  if (bodies.length === 0) return null
+  // De cada tipo de cambio solo vale el último
+  const keyOf = (b: ChangeBody) => (b.kind === 'cityDays' ? `c:${b.city}` : b.kind)
+  const changes = bodies.filter((b, i) => !bodies.slice(i + 1).some(x => keyOf(x) === keyOf(b)))
+  return { days, changes }
+}
