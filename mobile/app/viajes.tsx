@@ -175,7 +175,7 @@ export default function Viajes() {
               {item.status}{item.days ? ` · ${item.days} ${item.days === 1 ? 'DÍA' : 'DÍAS'}` : ''}
             </Text>
           </View>
-          {src ? <Image source={photoSource(src)} contentFit="cover" transition={200} style={{ width: 92, opacity: dimmed ? 0.5 : 1 }} accessible={false} /> : null}
+          {src ? <Image source={photoSource(src, 250)} contentFit="cover" transition={200} style={{ width: 92, opacity: dimmed ? 0.5 : 1 }} accessible={false} /> : null}
         </Tap>
       </Enter>
     )

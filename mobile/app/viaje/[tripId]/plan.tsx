@@ -162,7 +162,7 @@ export default function Plan() {
                   )}
                   {thumbs.length > 0 ? (
                     <View style={{ flexDirection: 'row', gap: 4 }}>
-                      {thumbs.map(s => <Image key={s.id} source={photoSource(s.photoUrl)} contentFit="cover" transition={150} style={{ width: 44, height: 44, opacity: complete ? 0.5 : 1 }} accessible={false} />)}
+                      {thumbs.map(s => <Image key={s.id} source={photoSource(s.photoUrl, 250)} contentFit="cover" transition={150} style={{ width: 44, height: 44, opacity: complete ? 0.5 : 1 }} accessible={false} />)}
                     </View>
                   ) : null}
                 </View>

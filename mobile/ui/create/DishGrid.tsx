@@ -54,7 +54,7 @@ export function DishGrid({ cities, chosen, onToggle, onPeek, header, big }: {
       >
         {d.photoUrl ? (
           <>
-            <Image source={photoSource(d.photoUrl)} recyclingKey={d.id} contentFit="cover" transition={120} style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }} accessible={false} />
+            <Image source={photoSource(d.photoUrl, 330)} recyclingKey={d.id} contentFit="cover" transition={120} style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }} accessible={false} />
             <View style={{ paddingHorizontal: 7, paddingBottom: 6, paddingTop: 28, experimental_backgroundImage: 'linear-gradient(to top, rgba(0,0,0,0.88) 0%, rgba(0,0,0,0.6) 55%, rgba(0,0,0,0) 100%)' }}>
               <Text style={{ fontFamily: font.mono600, fontSize: 9, color: '#DAD7D0', letterSpacing: 0.7 }}>{DISH_KIND[d.kind]}</Text>
               <Text numberOfLines={3} style={{ fontFamily: font.cond700, fontSize: 14, lineHeight: 16, color: '#F2F0EA', textTransform: 'uppercase', letterSpacing: 0.3 }}>{d.name}</Text>

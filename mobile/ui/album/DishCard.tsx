@@ -25,10 +25,22 @@ export function DishCard({ card, width, big, onPress }: { card: AlbumCard; width
         accessibilityRole="button"
         accessibilityLabel={label}
         onPress={onPress}
-        style={{ width, minHeight: 140, borderWidth: 1, borderStyle: 'dashed', borderColor: t.line, alignItems: 'center', justifyContent: 'center', gap: 10, padding: 6 }}
+        style={{ width, minHeight: 140, borderWidth: 1, borderStyle: 'dashed', borderColor: t.line }}
       >
-        <Text style={{ fontFamily: font.mono600, fontSize: 22, lineHeight: 26, color: t.dim }}>{two(number)}</Text>
-        <Text numberOfLines={3} style={{ fontFamily: font.mono600, fontSize: 9, lineHeight: 12, color: t.dim, textAlign: 'center', textTransform: 'uppercase', letterSpacing: 0.72 }}>{dish.name}</Text>
+        {/* Sin probar: la foto apagada, para que se sepa qué es antes de abrirlo */}
+        {photo ? (
+          <View style={{ height: 86, backgroundColor: t.photo }}>
+            <Image source={photoSource(photo, 330)} contentFit="cover" transition={200} onError={() => setBroken(photo)} style={{ flex: 1, opacity: 0.4 }} accessible={false} />
+            <Text style={{ position: 'absolute', top: 4, left: 5, fontFamily: font.mono600, fontSize: 13, lineHeight: 16, color: '#F2F0EA' }}>{two(number)}</Text>
+          </View>
+        ) : (
+          <View style={{ height: 86, alignItems: 'center', justifyContent: 'center' }}>
+            <Text style={{ fontFamily: font.mono600, fontSize: 22, lineHeight: 26, color: t.dim }}>{two(number)}</Text>
+          </View>
+        )}
+        <View style={{ flex: 1, justifyContent: 'center', paddingHorizontal: 5, paddingVertical: 6 }}>
+          <Text numberOfLines={3} style={{ fontFamily: font.mono600, fontSize: 9, lineHeight: 12, color: t.dim, textAlign: 'center', textTransform: 'uppercase', letterSpacing: 0.72 }}>{dish.name}</Text>
+        </View>
       </Tap>
     )
   }
@@ -36,7 +48,7 @@ export function DishCard({ card, width, big, onPress }: { card: AlbumCard; width
   return (
     <Tap accessibilityRole="button" accessibilityLabel={label} onPress={onPress} style={{ width, minHeight: 140, backgroundColor: t.panel }}>
       {photo ? (
-        <Image source={photoSource(photo)} contentFit="cover" transition={200} onError={() => setBroken(photo)} style={{ width: '100%', height: 100 }} accessible={false} />
+        <Image source={photoSource(photo, 330)} contentFit="cover" transition={200} onError={() => setBroken(photo)} style={{ width: '100%', height: 100 }} accessible={false} />
       ) : (
         <View style={{ height: 100, backgroundColor: t.photo, alignItems: 'center', justifyContent: 'center', padding: 8 }}>
           <Text numberOfLines={3} style={{ fontFamily: font.cond700, fontSize: 15, lineHeight: 18, color: t.photoText, textAlign: 'center', textTransform: 'uppercase' }}>{dish.name}</Text>

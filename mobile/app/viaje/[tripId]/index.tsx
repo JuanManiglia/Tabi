@@ -606,7 +606,7 @@ export default function Hoy() {
                     </View>
                   ) : s.photoUrl ? (
                     <View style={{ justifyContent: 'center', paddingLeft: 10 }}>
-                      <Image source={photoSource(s.photoUrl)} contentFit="cover" transition={150} style={{ width: 46, height: 46, opacity: done ? 0.45 : 1 }} accessible={false} />
+                      <Image source={photoSource(s.photoUrl, 250)} contentFit="cover" transition={150} style={{ width: 46, height: 46, opacity: done ? 0.45 : 1 }} accessible={false} />
                     </View>
                   ) : null}
                 </Pressable>

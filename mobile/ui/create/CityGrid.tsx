@@ -28,7 +28,7 @@ export function CityGrid({ tiles, chosen, onToggle, big }: { tiles: CityTile[]; 
             style={{ width: big ? '100%' : '48.8%', minHeight: 150, justifyContent: 'flex-end', backgroundColor: t.photo, borderWidth: 3, borderColor: on ? t.accent : 'transparent', overflow: 'hidden' }}
           >
             {c.photo ? (
-              <Image source={photoSource(c.photo)} contentFit="cover" transition={120} style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, opacity: on ? 1 : 0.55 }} accessible={false} />
+              <Image source={photoSource(c.photo, 500)} contentFit="cover" transition={120} style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, opacity: on ? 1 : 0.55 }} accessible={false} />
             ) : null}
             <View style={{ padding: 8, paddingTop: 44, gap: 2, experimental_backgroundImage: 'linear-gradient(to top, rgba(0,0,0,0.85) 0%, rgba(0,0,0,0.6) 55%, rgba(0,0,0,0) 100%)' }}>
               <Text style={{ fontFamily: font.mono600, fontSize: 10, color: '#F2F0EA', letterSpacing: 0.8 }}>{c.meta}</Text>

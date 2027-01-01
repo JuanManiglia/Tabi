@@ -23,7 +23,7 @@ export function CityRow({ name, meta, photo, days, tone, controls, few, hardNote
   return (
     <View style={{ flexDirection: big ? 'column' : 'row', alignItems: 'flex-start', gap: 10, paddingRight: 6, backgroundColor: t.panel, borderLeftWidth: 3, borderLeftColor: tone === 'short' ? t.warn : tone === 'excursion' ? t.line : t.accent }}>
       <View style={{ width: 64, height: 64, backgroundColor: t.photo }}>
-        {photo ? <Image source={photoSource(photo)} contentFit="cover" style={{ flex: 1 }} accessible={false} /> : null}
+        {photo ? <Image source={photoSource(photo, 250)} contentFit="cover" style={{ flex: 1 }} accessible={false} /> : null}
       </View>
       <View style={{ flex: big ? undefined : 1, alignSelf: 'stretch', paddingVertical: 6, paddingLeft: big ? 10 : 0, gap: 4 }}>
         <View>
