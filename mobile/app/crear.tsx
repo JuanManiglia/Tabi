@@ -14,6 +14,10 @@ import { CityMeter } from '../ui/create/CityMeter'
 import { CityRow } from '../ui/create/CityRow'
 import { DayCard } from '../ui/create/DayCard'
 import { DeckProgress } from '../ui/create/DeckProgress'
+import { DishGrid } from '../ui/create/DishGrid'
+import type { DishCity } from '../ui/create/DishGrid'
+import { DishSheet } from '../ui/create/DishSheet'
+import type { DishAction } from '../ui/create/DishSheet'
 import { DraftMap } from '../ui/create/DraftMap'
 import { MonthStrip } from '../ui/create/MonthStrip'
 import { RouteStrip } from '../ui/create/RouteStrip'
@@ -31,7 +35,7 @@ import { reviewDraft } from '../data/review'
 import { DEMO_TRIP_ID, refresh, useTrip } from '../data/tripStore'
 import { formatDayDate, pad2 } from '../data/places'
 import { CITIES, chosenDays, cityOf } from '@/lib/create/cities'
-import { buildCityDeck, orderCities } from '@/lib/create/deck'
+import { buildCityDeck, cityDishes, orderCities } from '@/lib/create/deck'
 import { maxBasesFor, maxStops } from '@/lib/create/draft'
 import { applyRecipe, changeLabel, extendToFit } from '@/lib/create/recipe'
 import { MONTH_NAMES, citySeason, tripPeriods } from '@/lib/create/seasons'
@@ -39,19 +43,17 @@ import type { Change, ChangeBody, Recipe } from '@/lib/create/recipe'
 import type { Proposal } from '@/lib/create/review'
 import { newId } from '@/lib/places/search'
 import { TASTES } from '@/lib/create/types'
-import type { CatalogPhoto, CatalogPlace, Pace, Taste } from '@/lib/create/types'
+import type { CatalogDish, CatalogPhoto, CatalogPlace, Pace, Taste } from '@/lib/create/types'
 
 // Crear un viaje deslizando: días y ritmo, ciudades, gustos, lugares (ciudad por
-// ciudad, con sus platos) y borrador. Todo pasa en el móvil y sin cuenta; al
-// final el borrador se guarda como viaje local.
+// ciudad), comida y borrador. Todo pasa en el móvil y sin cuenta; al final el
+// borrador se guarda como viaje local.
 
-type Step = 'dias' | 'ritmo' | 'gustos' | 'ciudades' | 'lugares' | 'borrador'
-const STEPS: Step[] = ['dias', 'ritmo', 'ciudades', 'gustos', 'lugares', 'borrador']
-const STEP_NAMES: Record<Step, string> = { dias: 'DÍAS', ritmo: 'RITMO', ciudades: 'CIUDADES', gustos: 'GUSTOS', lugares: 'LUGARES', borrador: 'BORRADOR' }
+type Step = 'dias' | 'ritmo' | 'gustos' | 'ciudades' | 'lugares' | 'comida' | 'borrador'
+const STEPS: Step[] = ['dias', 'ritmo', 'ciudades', 'gustos', 'lugares', 'comida', 'borrador']
+const STEP_NAMES: Record<Step, string> = { dias: 'DÍAS', ritmo: 'RITMO', ciudades: 'CIUDADES', gustos: 'GUSTOS', lugares: 'LUGARES', comida: 'COMIDA', borrador: 'BORRADOR' }
 const TOAST_MS = 6000
 
-const DISH_KIND = { plato: 'PLATO TÍPICO', dulce: 'DULCE TÍPICO', bebida: 'BEBIDA TÍPICA' } as const
-const DISH_ID = 'plato:'
 const dayWord = (n: number) => (n === 1 ? '1 DÍA' : `${n} DÍAS`)
 
 // Hoja inferior abierta sobre el borrador
@@ -122,6 +124,12 @@ export default function Crear() {
   const [likedIds, setLikedIds] = useState<string[]>([])
   const [rejectedIds, setRejectedIds] = useState<string[]>([])
   const [likedDishIds, setLikedDishIds] = useState<string[]>([])
+  // Sugerencias de comida rechazadas, en orden, y sugeridas que se quedó
+  const [rejectedDishIds, setRejectedDishIds] = useState<string[]>([])
+  const [keptDishIds, setKeptDishIds] = useState<string[]>([])
+  // Plato con la hoja abierta: desde la cuadrícula o desde un día del borrador
+  const [peek, setPeek] = useState<CatalogDish | null>(null)
+  const [dishOpen, setDishOpen] = useState<{ dish: CatalogDish; suggested: boolean } | null>(null)
   // Cambios hechos sobre el borrador, en orden. El viaje se recalcula siempre
   // desde las respuestas más esta lista: deshacer uno es quitarlo de aquí.
   const [changes, setChanges] = useState<Change[]>([])
@@ -172,28 +180,29 @@ export default function Crear() {
   // Los mazos se fijan al terminar de elegir ciudades: uno por ciudad, en orden
   // de ruta. Las paradas de paso no se preguntan: las coloca el borrador.
   const ordered = useMemo(() => orderCities(chosen), [chosen])
-  const cityDecks = useMemo(() => ordered.map(city => buildCityDeck({ city, places: catalog.places, dishes: catalog.dishes, tastes, days, cityCount: ordered.length })), [ordered, catalog.places, catalog.dishes, tastes, days])
+  const cityDecks = useMemo(() => ordered.map(city => buildCityDeck({ city, places: catalog.places, tastes, days, cityCount: ordered.length })), [ordered, catalog.places, tastes, days])
   const city = ordered[cityIdx]
   const cityName = city ? cityOf(city)?.name ?? city : ''
-  const cards: DeckCard[] = useMemo(() => (cityDecks[cityIdx] ?? []).map(c => c.kind === 'place' ? {
-    id: c.place.id,
-    title: c.place.name,
-    kicker: [cityOf(c.place.city)?.name ?? c.place.city, c.place.area].filter(Boolean).join(' · ').toUpperCase(),
-    body: c.place.why,
-    photos: photosOf(c.place),
-    badges: [c.place.rank === 1 ? 'IMPRESCINDIBLE' : null, c.place.stayMin > 0 ? stayLabel(c.place.stayMin) : null].filter((x): x is string => x != null),
-  } : {
-    id: DISH_ID + c.dish.id,
-    title: c.dish.name,
-    kicker: `${DISH_KIND[c.dish.kind]} · ${(cityOf(c.dish.city)?.name ?? c.dish.city).toUpperCase()}`,
-    body: c.dish.why,
-    photos: c.dish.photoUrl ? [deckPhoto({ url: c.dish.photoUrl, author: c.dish.photoAuthor, license: c.dish.photoLicense, source: c.dish.photoSource })] : [],
-  }), [cityDecks, cityIdx])
-  const onDish = (cards[cardAt]?.id ?? '').startsWith(DISH_ID)
+  const cards: DeckCard[] = useMemo(() => (cityDecks[cityIdx] ?? []).map(p => ({
+    id: p.id,
+    title: p.name,
+    kicker: [cityOf(p.city)?.name ?? p.city, p.area].filter(Boolean).join(' · ').toUpperCase(),
+    body: p.why,
+    photos: photosOf(p),
+    badges: [p.rank === 1 ? 'IMPRESCINDIBLE' : null, p.stayMin > 0 ? stayLabel(p.stayMin) : null].filter((x): x is string => x != null),
+  })), [cityDecks, cityIdx])
+  // Platos de las ciudades elegidas, en orden de ruta
+  const dishCities: DishCity[] = useMemo(
+    () => ordered.map(key => ({ city: key, name: cityOf(key)?.name ?? key, dishes: cityDishes(catalog.dishes, key) })).filter(c => c.dishes.length > 0),
+    [ordered, catalog.dishes],
+  )
 
   const recipe: Recipe = useMemo(() => ({
     v: 1, days, pace, startDate, tastes, cities: ordered, likedIds, rejectedIds, likedDishIds, changes,
-  }), [days, pace, startDate, tastes, ordered, likedIds, rejectedIds, likedDishIds, changes])
+    // Solo si tienen algo: una receta antigua sin ellos no debe parecer cambiada
+    ...(rejectedDishIds.length > 0 ? { rejectedDishIds } : {}),
+    ...(keptDishIds.length > 0 ? { keptDishIds } : {}),
+  }), [days, pace, startDate, tastes, ordered, likedIds, rejectedIds, likedDishIds, changes, rejectedDishIds, keptDishIds])
   const applied = useMemo(
     () => (step === 'borrador' ? applyRecipe(recipe, { places: catalog.places, dishes: catalog.dishes }) : null),
     [step, recipe, catalog.places, catalog.dishes],
@@ -222,6 +231,8 @@ export default function Crear() {
         setLikedIds(r.likedIds)
         setRejectedIds(r.rejectedIds)
         setLikedDishIds(r.likedDishIds)
+        setRejectedDishIds(r.rejectedDishIds ?? [])
+        setKeptDishIds(r.keptDishIds ?? [])
         setChanges(r.changes)
         setStored(found)
         setStep('borrador')
@@ -238,8 +249,23 @@ export default function Crear() {
     return () => clearTimeout(id)
   }, [toast, sheet])
 
-  const resetPlaces = () => { setCityIdx(0); setCardAt(0); setLikedIds([]); setRejectedIds([]); setLikedDishIds([]) }
+  const resetPlaces = () => { setCityIdx(0); setCardAt(0); setLikedIds([]); setRejectedIds([]); setLikedDishIds([]); setRejectedDishIds([]); setKeptDishIds([]) }
   const openDraft = () => setStep('borrador')
+  const openFood = () => setStep('comida')
+  // Elegir un plato borra el "no, gracias" que tuviera
+  const toggleDish = (id: string) => {
+    setLikedDishIds(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id])
+    setRejectedDishIds(prev => prev.filter(x => x !== id))
+  }
+  const keepDish = (id: string) => {
+    setLikedDishIds(prev => [...prev.filter(x => x !== id), id])
+    setKeptDishIds(prev => [...prev.filter(x => x !== id), id])
+  }
+  const rejectDish = (id: string) => {
+    setLikedDishIds(prev => prev.filter(x => x !== id))
+    setKeptDishIds(prev => prev.filter(x => x !== id))
+    setRejectedDishIds(prev => [...prev.filter(x => x !== id), id])
+  }
 
   const back = () => {
     const i = STEPS.indexOf(step)
@@ -251,17 +277,14 @@ export default function Crear() {
   const toggleTaste = (key: Taste) => setTastes(prev => prev.includes(key) ? prev.filter(k => k !== key) : [...prev, key])
   const toggleCity = (key: string) => setChosen(prev => prev.includes(key) ? prev.filter(k => k !== key) : [...prev, key])
   const nextCity = () => {
-    if (cityIdx + 1 >= ordered.length) openDraft()
+    if (cityIdx + 1 >= ordered.length) openFood()
     else { setCityIdx(cityIdx + 1); setCardAt(0) }
   }
   const answerCard = (card: DeckCard, yes: boolean) => {
     // Al volver desde el borrador una carta puede repetirse: vale la última respuesta
     const set = (on: boolean, id: string) => (prev: string[]) => (on ? [...prev.filter(x => x !== id), id] : prev.filter(x => x !== id))
-    if (card.id.startsWith(DISH_ID)) setLikedDishIds(set(yes, card.id.slice(DISH_ID.length)))
-    else {
-      setLikedIds(set(yes, card.id))
-      setRejectedIds(set(!yes, card.id))
-    }
+    setLikedIds(set(yes, card.id))
+    setRejectedIds(set(!yes, card.id))
     if (cardAt + 1 >= cards.length) nextCity()
     else setCardAt(cardAt + 1)
   }
@@ -276,7 +299,7 @@ export default function Crear() {
     setChosen(rest)
     setCardAt(0)
     if (rest.length === 0) { resetPlaces(); setStep('ciudades'); return }
-    if (cityIdx >= rest.length) openDraft()
+    if (cityIdx >= rest.length) openFood()
   }
 
   // Borrador: cada ajuste es un cambio más de la lista.
@@ -394,7 +417,7 @@ export default function Crear() {
     ...periods.map(p => ({ key: p.key, text: p.title.toUpperCase(), tone: 'plain' as const, label: `${p.title}. Ver qué pasa en esas fechas`, onPress: () => scrollTo('periods') })),
     { key: 'review', text: 'REPASAR CON IA', tone: 'accent' as const, label: session ? 'Repasar el viaje con IA' : 'Repasar con IA: necesita tu cuenta', disabled: !session, onPress: () => { void runReview() } },
   ]
-  const summary = (onPress?: () => void) => <SummaryBar days={days} cities={chosen.length} places={likedIds.length} onPress={onPress} big={bigText} />
+  const summary = (onPress?: () => void) => <SummaryBar days={days} cities={chosen.length} places={likedIds.length} dishes={likedDishIds.length} onPress={onPress} big={bigText} />
   const likedHere = likedIds.filter(id => catalog.places.some(p => p.id === id && p.city === city)).length
   const coverOf = (key: string) => cityTiles.find(c => c.key === key)?.photo ?? null
   // La parada o el lugar sobre el que está abierta la hoja
@@ -402,6 +425,17 @@ export default function Crear() {
   const pickedPlace = picked ? catalog.places.find(p => p.id === picked.placeId) ?? null : null
   const pickedStop = picked?.kind === 'stop' ? draft?.days.flatMap(d => d.stops).find(x => x.place.id === picked.placeId) ?? null : null
   const toastLive = toast != null && toast.ids.some(id => changes.some(c => c.id === id))
+
+  const dishCount = dishCities.reduce((n, c) => n + c.dishes.filter(d => likedDishIds.includes(d.id)).length, 0)
+  const dishActions: DishAction[] = !dishOpen ? [] : (() => {
+    const id = dishOpen.dish.id
+    const then = (run: (id: string) => void) => () => { run(id); setDishOpen(null) }
+    return dishOpen.suggested
+      ? [{ text: 'Me la quedo', tone: 'ok' as const, onPress: then(keepDish) }, { text: 'No, gracias', tone: 'plain' as const, onPress: then(rejectDish) }]
+      : [{ text: 'Quitar de mi viaje', tone: 'warn' as const, onPress: then(rejectDish) }]
+  })()
+  // La explicación de «sugerido» va en el primer día que tiene alguno
+  const noteDay = draft?.days.find(d => (d.eatSuggested?.length ?? 0) > 0)?.number ?? null
 
   const stepNo = STEPS.indexOf(step) + 1
   const empty = !catalog.loading && catalog.places.length === 0
@@ -577,9 +611,28 @@ export default function Crear() {
               {primary('Seguir', nextCity)}
             </View>
           ) : (
-            <SwipeDeck cards={cards} index={cardAt} onAnswer={answerCard} yes={onDish ? 'Quiero probarlo' : 'Quiero ir'} no="Esta vez no" />
+            <SwipeDeck cards={cards} index={cardAt} onAnswer={answerCard} yes="Quiero ir" no="Esta vez no" />
           )}
           {summary(openDraft)}
+        </View>
+      ) : step === 'comida' ? (
+        <View style={{ flex: 1, gap: 8 }}>
+          <DishGrid
+            cities={dishCities}
+            chosen={likedDishIds}
+            onToggle={toggleDish}
+            onPeek={setPeek}
+            header={<Text accessibilityRole="header" style={{ fontFamily: font.cond700, fontSize: 30, lineHeight: 34, color: t.fg, textTransform: 'uppercase', letterSpacing: 0.34 }}>¿Qué quieres probar?</Text>}
+            big={bigText}
+          />
+          <View style={{ paddingHorizontal: 20, paddingTop: 8, borderTopWidth: 1, borderTopColor: t.line, gap: 8 }}>
+            <Text style={{ fontFamily: font.mono600, fontSize: 10, lineHeight: 14, color: t.dim, letterSpacing: 0.4, textAlign: 'center' }}>
+              {dishCount === 1 ? '1 ELEGIDA' : `${dishCount} ELEGIDAS`} · TABI COMPLETA EL RESTO CON LO MÁS TÍPICO
+            </Text>
+            {primary('Ver mi viaje', openDraft)}
+            {summary()}
+          </View>
+          <DishSheet dish={peek} onClose={() => setPeek(null)} />
         </View>
       ) : saving ? (
         <View style={{ flex: 1, paddingHorizontal: 20, justifyContent: 'center' }}>
@@ -606,7 +659,8 @@ export default function Crear() {
                 <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
                   {small('DESHACER', () => undo(changes[changes.length - 1].id), { disabled: changes.length === 0, a11y: 'Deshacer el último cambio' })}
                   {small(`HISTORIAL · ${pad2(changes.length)}`, () => setSheet({ kind: 'history' }), { disabled: changes.length === 0, a11y: `Historial, ${changes.length} cambios` })}
-                  {replanId ? small('CAMBIAR LUGARES', back, { a11y: 'Volver a los lugares y ciudades' }) : null}
+                  {replanId ? small('CAMBIAR LUGARES', () => setStep('lugares'), { a11y: 'Volver a los lugares y ciudades' }) : null}
+                  {small('CAMBIAR COMIDAS', openFood, { a11y: 'Volver a elegir qué quieres probar' })}
                   {draft.cityDays.length > 1 ? small(showMap ? 'OCULTAR MAPA' : 'VER MAPA DE RUTA', () => setShowMap(v => !v), { a11y: showMap ? 'Ocultar el mapa de ruta' : 'Ver el mapa de ruta y los trayectos' }) : null}
                 </View>
                 {showMap && draft.cityDays.length > 1 ? <DraftMap draft={draft} places={catalog.places} /> : null}
@@ -691,7 +745,10 @@ export default function Crear() {
                         date={d.date ? formatDayDate(d.date) : null}
                         title={d.title}
                         stops={d.stops}
-                        eat={d.eat.map(e => e.name)}
+                        eat={d.eat}
+                        eatSuggested={d.eatSuggested ?? []}
+                        eatNote={d.number === noteDay}
+                        onDish={(dish, suggested) => setDishOpen({ dish, suggested })}
                         onRemove={draft.cityDays.length > 1 ? () => removeDay(d.city, inCity, d.stops.map(x => x.place.id)) : null}
                         onOpen={x => setSheet({ kind: 'stop', placeId: x.place.id, city: d.city, cityDay, name: x.place.name })}
                         big={bigText}
@@ -750,6 +807,8 @@ export default function Crear() {
               {replanId ? 'Se rehace el itinerario de este viaje con lo que ves aquí.' : 'Se guarda en este móvil. Podrás cambiarlo todo después.'}
             </Text>
           </View>
+
+          <DishSheet dish={dishOpen?.dish ?? null} suggested={dishOpen?.suggested} actions={dishActions} onClose={() => setDishOpen(null)} />
 
           <Modal visible={sheet != null} transparent animationType="slide" onRequestClose={() => setSheet(null)}>
             <Pressable accessibilityLabel="Cerrar" onPress={() => setSheet(null)} style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.55)' }} />

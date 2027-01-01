@@ -59,9 +59,11 @@ export function newStopRow(input: {
   hit?: PlaceHit | null
   title?: string
   photoBase: string
+  via?: boolean // punto de guía: 0 minutos, la ruta solo pasa
 }): Record<string, unknown> & { id: string } {
   const { hit } = input
-  const base = { id: input.id, trip_id: input.tripId, trip_day_id: input.dayId, sort_order: input.sortOrder }
+  // `is_via` solo se envía cuando es true: la columna puede no existir aún (065).
+  const base = { id: input.id, trip_id: input.tripId, trip_day_id: input.dayId, sort_order: input.sortOrder, ...(input.via ? { is_via: true, duration_min: 0 } : {}) }
   if (hit) {
     return {
       ...base,

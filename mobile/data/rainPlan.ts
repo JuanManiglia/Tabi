@@ -16,7 +16,7 @@ import { allFiles } from './docs'
 import type { TripDocs } from './docs'
 import { useSettings, useVisitHours } from './guides'
 import { notifyGroup } from './live'
-import { localDateString, selectAllStops } from './places'
+import { localDateString, routeOfDay, selectAllStops, withVias } from './places'
 import type { Day, Stop } from './places'
 import { mutate } from './tripStore'
 import { prefetchWeather, useDayWeather, useWeathers, weatherKey } from './weather'
@@ -226,25 +226,37 @@ export function useRainPlan(opts: {
   const applyReplan = () => {
     if (!replan) return
     // Solo cambia el orden: las horas son calculadas y se recolocan solas.
-    const before = new Map(rawPlaces.map(s => [s.id, s.sortOrder]))
+    const route = routeOfDay(view, day?.id ?? null)
+    const before = new Map(route.map(s => [s.id, s.sortOrder]))
+    let changes: { id: string; sortOrder: number }[] = replan.changes
+    // Con puntos de guía se renumera el recorrido entero, sin moverlos de su hueco.
+    if (route.some(s => s.via)) {
+      const next = new Map(replan.changes.map(c => [c.id, c.sortOrder]))
+      const order = [...rawPlaces].sort((a, b) => (next.get(a.id) ?? a.sortOrder) - (next.get(b.id) ?? b.sortOrder))
+      changes = withVias(order, route)
+        .map((s, k) => ({ id: s.id, sortOrder: k }))
+        .filter(c => before.get(c.id) !== c.sortOrder)
+    }
     run(
       'ORDEN CAMBIADO POR LA LLUVIA',
-      replan.changes.map(c => ({ table: 'places', rowId: c.id, patch: { sort_order: c.sortOrder } })),
-      replan.changes.map(c => ({ table: 'places', rowId: c.id, patch: { sort_order: before.get(c.id) ?? 0 } })),
+      changes.map(c => ({ table: 'places', rowId: c.id, patch: { sort_order: c.sortOrder } })),
+      changes.map(c => ({ table: 'places', rowId: c.id, patch: { sort_order: before.get(c.id) ?? 0 } })),
     )
   }
 
   const applySwap = () => {
     if (!day || !swapDay) return
     const other = days.find(d => d.id === swapDay.id)
-    const there = allStops.filter(s => s.dayId === swapDay.id)
+    // Los puntos de guía viajan con su día.
+    const mine = routeOfDay(view, day.id)
+    const there = routeOfDay(view, swapDay.id)
     // Las paradas cambian de día conservando su orden; las fechas no se mueven.
     const forward: Patch[] = [
-      ...rawPlaces.map((s): Patch => ({ table: 'places', rowId: s.id, patch: { trip_day_id: swapDay.id } })),
+      ...mine.map((s): Patch => ({ table: 'places', rowId: s.id, patch: { trip_day_id: swapDay.id } })),
       ...there.map((s): Patch => ({ table: 'places', rowId: s.id, patch: { trip_day_id: day.id } })),
     ]
     const back: Patch[] = [
-      ...rawPlaces.map((s): Patch => ({ table: 'places', rowId: s.id, patch: { trip_day_id: day.id } })),
+      ...mine.map((s): Patch => ({ table: 'places', rowId: s.id, patch: { trip_day_id: day.id } })),
       ...there.map((s): Patch => ({ table: 'places', rowId: s.id, patch: { trip_day_id: swapDay.id } })),
     ]
     // El título describe lo que se hace ese día, así que viaja con las paradas.

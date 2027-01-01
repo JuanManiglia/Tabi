@@ -6,6 +6,8 @@ import { useLocalSearchParams, useRouter } from 'expo-router'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { font, useTheme } from '../../../theme'
 import { Enter, TabBar, Tap } from '../../../ui'
+import { ViaRow } from '../../../ui/map/ViaRow'
+import { ViaSheet } from '../../../ui/map/ViaSheet'
 import { DEMO_TRIP_ID } from '../../../data/demo'
 import { refresh, useTrip } from '../../../data/tripStore'
 import { getTripSummary, subscribeTrip } from '../../../data/remote'
@@ -13,8 +15,9 @@ import { getDraftMeta, loadRecipe } from '../../../data/draft'
 import { isDraftTrip } from '../../../data/tripStore'
 import type { TripSummary } from '../../../data/remote'
 import { useSession } from '../../../data/auth'
+import { CITIES } from '@/lib/create/cities'
 import { setUi } from '../../../data/uiState'
-import { formatDayDate, formatRange, localDateString, pad2, selectAllStops, selectDays } from '../../../data/places'
+import { formatDayDate, formatRange, localDateString, pad2, routeOfDay, selectAllStops, selectDays } from '../../../data/places'
 
 // Pestaña Viaje: el itinerario entero, un bloque por día.
 export default function Plan() {
@@ -28,6 +31,7 @@ export default function Plan() {
   const [trip, setTrip] = useState<TripSummary | null>(null)
   // Solo los viajes creados deslizando en este móvil guardan sus respuestas.
   const [canReplan, setCanReplan] = useState(false)
+  const [viaId, setViaId] = useState<string | null>(null)
 
   useEffect(() => {
     if (isDemo) return
@@ -38,6 +42,8 @@ export default function Plan() {
   }, [tripId, isDemo])
 
   const days = selectDays(view)
+  // Ciudades del catálogo que salen en los títulos de los días: abren el álbum ya filtrado
+  const albumCities = CITIES.filter(c => days.some(d => (d.title ?? d.city ?? '').toLowerCase().indexOf(c.name.toLowerCase()) >= 0)).map(c => c.key).join(',')
   const stops = selectAllStops(view)
   const today = localDateString()
   const doneTotal = stops.filter(s => s.visited).length
@@ -91,6 +97,19 @@ export default function Plan() {
             <Text style={{ fontFamily: font.mono600, fontSize: 14, color: t.accentText }}>→</Text>
           </Tap>
         ) : null}
+
+        <Tap
+          accessibilityRole="button"
+          accessibilityLabel="Álbum de comidas: marca lo que vas probando"
+          onPress={() => router.push(albumCities ? { pathname: '/album', params: { cities: albumCities } } : { pathname: '/album' })}
+          style={{ marginTop: 8, marginHorizontal: 20, minHeight: 52, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: t.panel, borderLeftWidth: 3, borderLeftColor: t.line }}
+        >
+          <View style={{ flex: 1, gap: 2 }}>
+            <Text style={{ fontFamily: font.mono600, fontSize: 12, color: t.fg, letterSpacing: 0.9 }}>ÁLBUM DE COMIDAS</Text>
+            <Text style={{ fontFamily: font.sans, fontSize: 12, lineHeight: 16, color: t.dim }}>Marca lo que vas probando y ponle nota.</Text>
+          </View>
+          <Text style={{ fontFamily: font.mono600, fontSize: 14, color: t.accentText }}>→</Text>
+        </Tap>
 
         {days.length === 0 ? (
           <View style={{ marginTop: 16, marginHorizontal: 20, padding: 18, gap: 6, backgroundColor: t.panel, borderLeftWidth: 3, borderLeftColor: t.line }}>
@@ -148,10 +167,18 @@ export default function Plan() {
                   ) : null}
                 </View>
               </Tap>
+              {/* Puntos de guía del día: fuera de la tarjeta, cada uno abre sus opciones */}
+              {routeOfDay(view, d.id).filter(s => s.via).map(v => (
+                <View key={v.id} style={{ marginHorizontal: 20, marginTop: -6, marginBottom: 8 }}>
+                  <ViaRow via={v} onPress={() => setViaId(v.id)} />
+                </View>
+              ))}
             </Enter>
           )
         })}
       </ScrollView>
+
+      {viaId ? <ViaSheet tripId={tripId} viaId={viaId} onClose={() => setViaId(null)} /> : null}
 
       <TabBar active="viaje" bottom={insets.bottom} onPress={{
         hoy: () => router.replace({ pathname: '/viaje/[tripId]', params: { tripId } }),

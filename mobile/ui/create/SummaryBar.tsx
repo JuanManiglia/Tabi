@@ -2,10 +2,10 @@ import { Pressable, Text, View } from 'react-native'
 import { font, useTheme } from '../../theme'
 
 // Lo que llevas elegido; con `onPress` lleva al borrador.
-export function SummaryBar({ days, cities, places, onPress, big }: { days: number; cities: number; places: number; onPress?: () => void; big: boolean }) {
+export function SummaryBar({ days, cities, places, dishes = 0, onPress, big }: { days: number; cities: number; places: number; dishes?: number; onPress?: () => void; big: boolean }) {
   const t = useTheme()
   const n = (x: number, one: string, many: string) => `${x} ${x === 1 ? one : many}`
-  const text = [n(days, 'DÍA', 'DÍAS'), n(cities, 'CIUDAD', 'CIUDADES'), n(places, 'LUGAR', 'LUGARES')].join(' · ')
+  const text = [n(days, 'DÍA', 'DÍAS'), n(cities, 'CIUDAD', 'CIUDADES'), n(places, 'LUGAR', 'LUGARES'), ...(dishes > 0 ? [n(dishes, 'COMIDA', 'COMIDAS')] : [])].join(' · ')
   const body = (
     <>
       <Text style={{ flex: big ? undefined : 1, fontFamily: font.mono600, fontSize: 11, color: t.fg, letterSpacing: 0.8 }}>{text}</Text>

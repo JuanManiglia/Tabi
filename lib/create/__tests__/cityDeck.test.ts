@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { buildCityDeck, orderCities, type CityCard } from '../deck'
+import { buildCityDeck, cityDishes, orderCities } from '../deck'
 import type { CatalogDish, CatalogPlace, Taste } from '../types'
 
 function place(slug: string, city: string, o: Partial<CatalogPlace> = {}): CatalogPlace {
   return {
     id: slug, slug, city, area: null, name: slug, nameJa: null, category: 'attraction', tastes: ['templos'],
     setting: 'exterior', stayMin: 60, why: 'x', lat: 35, lng: 139, googlePlaceId: null,
-    photoUrl: null, photoAuthor: null, photoLicense: null, photoSource: null, rank: 2, ...o,
+    photoUrl: 'foto.jpg', photoAuthor: null, photoLicense: null, photoSource: null, rank: 2, ...o,
   }
 }
 
@@ -18,10 +18,9 @@ function dish(slug: string, city: string, rank: 1 | 2 | 3 = 2): CatalogDish {
 }
 
 const many = (city: string, n: number) => Array.from({ length: n }, (_, i) => place(`${city}-${String(i).padStart(2, '0')}`, city))
-const dishes = (city: string, n: number) => Array.from({ length: n }, (_, i) => dish(`${city}-d${i}`, city))
-const deck = (city: string, o: { places?: CatalogPlace[]; dishes?: CatalogDish[]; tastes?: Taste[]; days?: number; cityCount?: number } = {}) =>
-  buildCityDeck({ city, places: many(city, 30), dishes: [], tastes: [], days: 3, cityCount: 1, ...o })
-const ids = (cards: CityCard[]) => cards.map(c => (c.kind === 'place' ? c.place.slug : c.dish.slug))
+const deck = (city: string, o: { places?: CatalogPlace[]; tastes?: Taste[]; days?: number; cityCount?: number } = {}) =>
+  buildCityDeck({ city, places: many(city, 30), tastes: [], days: 3, cityCount: 1, ...o })
+const ids = (list: { slug: string }[]) => list.map(p => p.slug)
 
 describe('buildCityDeck', () => {
   it('cuántos lugares salen según las noches mínimas de la ciudad', () => {
@@ -50,26 +49,29 @@ describe('buildCityDeck', () => {
     expect(ids(deck('nara', { places, tastes: ['arte', 'comida'] }))).toEqual(['top', 'gusto', 'b', 'c'])
   })
 
-  it('un plato cada 3 lugares y los sobrantes al final', () => {
-    const cards = deck('nara', { places: many('nara', 4), dishes: dishes('nara', 3) })
-    expect(cards.map(c => c.kind)).toEqual(['place', 'place', 'place', 'dish', 'place', 'dish'])
-  })
-
-  it('4 platos si gusta la comida, 2 si no; por rank y solo de la ciudad', () => {
-    const list = [...dishes('nara', 5), dish('nara-top', 'nara', 1), dish('otro', 'kioto', 1)]
-    const names = (tastes: Taste[]) => deck('nara', { dishes: list, tastes }).filter(c => c.kind === 'dish').map(c => ids([c])[0])
-    expect(names([])).toEqual(['nara-top', 'nara-d0'])
-    expect(names(['comida'])).toEqual(['nara-top', 'nara-d0', 'nara-d1', 'nara-d2'])
+  it('los lugares sin foto van los últimos, sin cambiar el resto del orden', () => {
+    const places = [
+      place('a', 'nara', { photoUrl: null }), place('b', 'nara'), place('c', 'nara', { photoUrl: null }),
+      place('d', 'nara', { photoUrl: null, photos: [{ url: 'x.jpg', author: null, license: null, source: null }] }),
+      place('top', 'nara', { rank: 1, photoUrl: null }),
+    ]
+    expect(ids(deck('nara', { places }))).toEqual(['b', 'd', 'top', 'a', 'c'])
   })
 
   it('es determinista y no muta la entrada', () => {
     const places = many('tokio', 20)
-    const list = dishes('tokio', 4)
-    const before = JSON.stringify({ places, list })
-    const a = deck('tokio', { places, dishes: list })
-    const b = deck('tokio', { places: places.slice().reverse(), dishes: list.slice().reverse() })
+    const before = JSON.stringify(places)
+    const a = deck('tokio', { places })
+    const b = deck('tokio', { places: places.slice().reverse() })
     expect(ids(a)).toEqual(ids(b))
-    expect(JSON.stringify({ places, list })).toBe(before)
+    expect(JSON.stringify(places)).toBe(before)
+  })
+})
+
+describe('cityDishes', () => {
+  it('solo los de la ciudad: primero los que tienen foto y, dentro, los más típicos', () => {
+    const list = [dish('b', 'nara'), dish('top', 'nara', 1), { ...dish('z', 'nara', 3), photoUrl: 'z.jpg' }, dish('otro', 'kioto', 1)]
+    expect(ids(cityDishes(list, 'nara'))).toEqual(['z', 'top', 'b'])
   })
 })
 

@@ -160,14 +160,15 @@ describe('buildDraft · platos', () => {
     expect(r.dishesLeft).toEqual([])
   })
 
-  it('máximo 2 platos y 1 dulce o bebida por día; el resto a dishesLeft', () => {
+  it('máximo 3 platos y 2 dulces o bebidas por día; el resto a dishesLeft', () => {
     const dishes = [
       dish('p1', 'tokio'), dish('p2', 'tokio'), dish('p3', 'tokio'), dish('s1', 'tokio', 'dulce'), dish('s2', 'tokio', 'bebida'),
+      dish('p4', 'tokio'), dish('s3', 'tokio', 'dulce'),
       dish('fuera', 'osaka'),
     ]
     const r = buildDraft({ liked: [place('t', 'tokio')], days: 1, pace, dishes })
-    expect(r.days[0].eat.map(x => x.id).sort()).toEqual(['p1', 'p2', 's1'])
-    expect(r.dishesLeft.map(x => x.id).sort()).toEqual(['fuera', 'p3', 's2'])
+    expect(r.days[0].eat.map(x => x.id).sort()).toEqual(['p1', 'p2', 'p3', 's1', 's2'])
+    expect(r.dishesLeft.map(x => x.id).sort()).toEqual(['fuera', 'p4', 's3'])
   })
 
   it('sin platos, eat y dishesLeft van vacíos; en un borrador vacío quedan todos fuera', () => {

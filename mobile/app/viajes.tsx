@@ -8,6 +8,9 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { font, useTheme } from '../theme'
 import { Chip, Enter, Flap, Scrim, Tap, useParallax } from '../ui'
 import { signOut, unsentBeforeSignOut, useSession } from '../data/auth'
+import { useAlbum } from '../data/album'
+import { useCatalog } from '../data/catalog'
+import { albumStats } from '@/lib/album/album'
 import { deleteTrip, listTrips } from '../data/remote'
 import { removeRecipe, uploadDrafts } from '../data/draft'
 import type { TripSummary } from '../data/remote'
@@ -42,6 +45,8 @@ export default function Viajes() {
   const { session, loading } = useSession()
   const [data, setData] = useState<{ trips: TripSummary[]; fromCache: boolean } | null>(null)
   const [refreshing, setRefreshing] = useState(false)
+  const { dishes } = useCatalog()
+  const album = useAlbum()
 
   // Antes de listar: lo creado sin cuenta en este móvil pasa a ser un viaje más.
   const load = useCallback(async () => {
@@ -110,6 +115,9 @@ export default function Viajes() {
   }
 
   if (!loading && !session) return <Redirect href="/login" />
+
+  // «X / N» solo cuando se saben las dos cifras.
+  const stats = album.ready && dishes.length > 0 ? albumStats(dishes, album.entries) : null
 
   const today = localDateString()
   const items = (data?.trips ?? []).map(trip => describe(trip, today))
@@ -293,6 +301,15 @@ export default function Viajes() {
         {rest.length > 0 ? (
           <Text style={{ paddingHorizontal: 20, paddingTop: 10, fontFamily: font.mono, fontSize: 10, color: t.dim, letterSpacing: 0.6 }}>MANTÉN PULSADO UN VIAJE PARA ELIMINARLO</Text>
         ) : null}
+        <Tap
+          accessibilityRole="button"
+          accessibilityLabel={stats ? `Álbum de comidas, ${stats.tasted} de ${stats.total} probados` : 'Álbum de comidas'}
+          onPress={() => router.push('/album')}
+          style={{ marginHorizontal: 20, marginTop: 24, minHeight: 56, paddingHorizontal: 14, paddingVertical: 10, flexDirection: 'row', alignItems: 'center', gap: 12, borderWidth: 1, borderColor: t.line }}
+        >
+          <Text style={{ flex: 1, fontFamily: font.cond700, fontSize: 17, color: t.fg, textTransform: 'uppercase', letterSpacing: 0.51 }}>Álbum de comidas{stats ? ` · ${stats.tasted} / ${stats.total}` : ''}</Text>
+          <Text style={{ fontFamily: font.mono600, fontSize: 16, color: t.accentText }}>→</Text>
+        </Tap>
         {topBar}
       </Animated.ScrollView>
     </View>

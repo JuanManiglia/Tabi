@@ -49,9 +49,24 @@ export function useDayPlan(day: Day | undefined, stops: Stop[], bookings: Bookin
     // Con el día empezado ya se salió del hotel; a la vuelta aún no se ha llegado.
     visited: id === BASE_START && anyVisited,
   })
+  // Los puntos de guía entran en la cadena con 0 minutos: la ruta pasa por ellos.
+  // Heredan el modo de transporte elegido en la parada de la que se viene, y los
+  // que quedan antes de lo ya visitado cuentan como pasados (en vivo no se
+  // estima desde ellos).
+  const through: Stop[] = []
+  let allDone = anyVisited
+  let mode: string | null = null
+  const passing = (v: Stop) => { through.push({ ...v, pinned: false, durationMin: 0, nextMode: mode, visited: allDone }) }
+  for (const s of stops) {
+    s.viaBefore?.forEach(passing)
+    through.push(s)
+    allDone = allDone && s.visited
+    mode = s.nextMode
+    s.viaAfter?.forEach(passing)
+  }
   const chain = [
     ...(stayAt.start ? [pseudo(BASE_START, stayAt.start)] : []),
-    ...stops,
+    ...through,
     ...(stayAt.end ? [pseudo(BASE_END, stayAt.end)] : []),
   ]
 

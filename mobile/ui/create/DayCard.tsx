@@ -1,20 +1,25 @@
 import { Pressable, Text, View } from 'react-native'
 import { Image } from 'expo-image'
 import type { DraftStop } from '@/lib/create/draft'
+import type { CatalogDish } from '@/lib/create/types'
 import { photoSource } from '../../data/photos'
 import { pad2 } from '../../data/places'
 import { font, useTheme } from '../../theme'
 import { stayLabel } from '../TimeGrid'
+import { EatStrip } from './EatStrip'
 
 // Un día del borrador: cabecera, resumen y una tarjeta por parada.
-export function DayCard({ number, date, title, stops, eat, onRemove, onOpen, big }: {
+export function DayCard({ number, date, title, stops, eat, eatSuggested, eatNote, onRemove, onOpen, onDish, big }: {
   number: number
   date: string | null // ya formateada
   title: string
   stops: DraftStop[]
-  eat: string[]
+  eat: CatalogDish[]
+  eatSuggested: string[]
+  eatNote: boolean
   onRemove: (() => void) | null
   onOpen: (stop: DraftStop) => void
+  onDish: (dish: CatalogDish, suggested: boolean) => void
   big: boolean
 }) {
   const t = useTheme()
@@ -67,12 +72,7 @@ export function DayCard({ number, date, title, stops, eat, onRemove, onOpen, big
           })}
         </>
       )}
-      {eat.length > 0 ? (
-        <View style={{ flexDirection: 'row', gap: 10, paddingVertical: 6, paddingHorizontal: 10, backgroundColor: t.panel }}>
-          <Text style={{ fontFamily: font.mono600, fontSize: 10, color: t.accentText, letterSpacing: 0.8, lineHeight: 19 }}>PROBAR</Text>
-          <Text style={{ flex: 1, fontFamily: font.sans, fontSize: 13, lineHeight: 19, color: t.body }}>{eat.join(', ')}</Text>
-        </View>
-      ) : null}
+      {eat.length > 0 ? <EatStrip eat={eat} suggested={eatSuggested} note={eatNote} onOpen={onDish} big={big} /> : null}
     </View>
   )
 }

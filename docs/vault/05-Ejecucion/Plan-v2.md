@@ -113,6 +113,11 @@ comida del cronograma; lista "por probar" que avisa cuando estás en la región 
 plato. Se presenta como "cerca y bien valorado", no como recomendación curada.
 **Mercados (supuesto sin confirmar por el fundador):** horario real de los puestos,
 día de cierre, qué probar, si solo aceptan efectivo, si se puede comer andando.
+**Álbum de comidas (decidido el 31 dic 2026):** un álbum por usuario, de todo Japón,
+al estilo de un álbum de cromos: marcas los platos que has probado y les pones nota.
+La parte personal ya está construida (tabla `dish_log`). **Pendiente, sin fecha:** la
+parte social — que la nota media de otros viajeros se vea en cada plato y sirva para
+elegir. Se decide al llegar a esta fase.
 
 ### V13 · Clima con plan alternativo
 **Decisión:** previsión por día y horas, avisos la víspera y por la mañana, y

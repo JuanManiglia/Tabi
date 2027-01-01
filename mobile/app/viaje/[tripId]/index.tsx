@@ -8,6 +8,9 @@ import { font, useTheme } from '../../../theme'
 import { Chip, DayStrip, Enter, Scrim, TabBar, Tap } from '../../../ui'
 import { StopEditor } from '../../../ui/StopEditor'
 import { AddStop } from '../../../ui/AddStop'
+import { ViaRow } from '../../../ui/map/ViaRow'
+import { ViaSheet } from '../../../ui/map/ViaSheet'
+import { moveInRoute } from '../../../ui/map/viaActions'
 import { PHOTO_BASE } from '../../../data/search'
 import { newId, newStopRow } from '@/lib/places/search'
 import type { PlaceHit } from '@/lib/places/search'
@@ -24,7 +27,6 @@ import type { VisitFit } from '@/lib/places/card'
 import { prefetchGuides, useVisitHours } from '../../../data/guides'
 import type { Stop } from '../../../data/places'
 import { fixedStopIds } from '@/lib/itinerary/fixed'
-import { retimeSwap } from '@/lib/itinerary/retime'
 import { autoStayMin } from '@/lib/itinerary/dayPlan'
 import { useDayPlan } from '../../../data/dayPlan'
 import { TimeGrid, stayLabel } from '../../../ui/TimeGrid'
@@ -33,7 +35,7 @@ import { getUi, setUi } from '../../../data/uiState'
 import { setFakeRain, setRainPreview, useRainPlan } from '../../../data/rainPlan'
 import { RainPanel, RainUndoBar } from '../../../ui/RainPanel'
 import { centroid, weatherText } from '@/lib/weather/hourly'
-import { formatDayDate, localDateString, legUrl, mapsUrl, pad2, pickDayIndex, selectAllStops, selectDays, stopsOfDay } from '../../../data/places'
+import { formatDayDate, localDateString, legUrl, mapsUrl, pad2, pickDayIndex, routeOfDay, selectAllStops, selectDays, stopsOfDay } from '../../../data/places'
 
 export default function Hoy() {
   const t = useTheme()
@@ -82,6 +84,9 @@ export default function Hoy() {
   const next = places.find(pl => !pl.visited)
   const nextPos = next ? places.indexOf(next) + 1 : 0
   const doneCount = places.filter(pl => pl.visited).length
+  // Lo que se lista: las paradas y, entre ellas, los puntos de guía.
+  const route = routeOfDay(view, day?.id ?? null)
+  const [viaId, setViaId] = useState<string | null>(null)
 
   // Fichas de las paradas del día: se bajan al abrirlo para tenerlas sin cobertura.
   const cardIds = isDemo ? '' : places.map(pl => pl.googlePlaceId).filter(Boolean).join(',')
@@ -188,25 +193,8 @@ export default function Hoy() {
     }
     setStartOpen(false)
   }
-  const moveStop = (i: number, dir: -1 | 1) => {
-    const j = i + dir
-    if (j < 0 || j >= places.length) return
-    // Se renumera el día entero: el orden guardado puede venir repetido o con huecos.
-    const order = [...places]
-    order[i] = places[j]
-    order[j] = places[i]
-    // Las dos que se cruzan recalculan su hora; el resto solo se renumera.
-    const upper = places[Math.min(i, j)]
-    const lower = places[Math.max(i, j)]
-    // Solo se cruzan las horas si las dos son fijas; las calculadas se recolocan solas.
-    const times = upper.pinned && lower.pinned ? retimeSwap(upper, lower) : null
-    order.forEach((s, k) => {
-      const retimed = times ? (s.id === upper.id ? times.upper : s.id === lower.id ? times.lower : null) : null
-      if (retimed || s.sortOrder !== k) patchStop(s.id, { ...(retimed ?? {}), sort_order: k })
-    })
-  }
   const moveToDay = (id: string, dayId: string) => {
-    const target = stopsOfDay(view, dayId)
+    const target = routeOfDay(view, dayId)
     const last = target.reduce((max, s) => Math.max(max, s.sortOrder), -1)
     patchStop(id, { trip_day_id: dayId, sort_order: last + 1 })
   }
@@ -222,7 +210,7 @@ export default function Hoy() {
   const [adding, setAdding] = useState(false)
   const addStop = (input: { hit?: PlaceHit; title?: string }) => {
     if (!day) return
-    const last = places.reduce((max, s) => Math.max(max, s.sortOrder), -1)
+    const last = route.reduce((max, s) => Math.max(max, s.sortOrder), -1)
     const base = newStopRow({ id: newId(), tripId, dayId: day.id, sortOrder: last + 1, hit: input.hit ?? null, title: input.title, photoBase: PHOTO_BASE })
     // Quién la añadió, como hace la web (la demo no tiene usuario).
     const row = !isDemo && session?.user.id ? { ...base, added_by: session.user.id } : base
@@ -533,13 +521,42 @@ export default function Hoy() {
               </View>
             )
           })() : null}
-          {places.map((s, i) => {
+          {route.map((item, k) => {
+            const railTop = k > 0 || !!plan.base.start
+            const railBottom = k < route.length - 1 || !!plan.base.end
+            // Traslado al siguiente punto del recorrido (o de vuelta al hotel).
+            const after = route[k + 1] ?? (plan.base.end ? { lat: plan.base.end.lat, lng: plan.base.end.lng, googlePlaceId: null } : undefined)
+            const row = plan.rows[item.id]
+            const travel = row && row.travelMin != null && after
+              ? `${row.travelReal ? '' : '≈ '}${row.travelMin} MIN ${travelWord(row.mode)}`
+              : null
+            // Tramo sin tiempo real (transporte en Japón): el horario exacto está en Google Maps.
+            const legLink = travel && row && !row.travelReal && after && !isDemo ? legUrl(item, after, row.mode) : null
+            const leg = !travel ? null : legLink ? (
+              <Pressable accessibilityRole="link" accessibilityLabel={`Traslado a la siguiente parada: ${travel}. Ver el trayecto en Google Maps`} onPress={() => { void Linking.openURL(legLink) }} style={{ marginLeft: 84, minHeight: 44, paddingBottom: 6, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
+                <Text style={{ fontFamily: font.mono, fontSize: 10, color: t.dim, letterSpacing: 0.7 }}>↓ {travel}</Text>
+                <Text style={{ fontFamily: font.mono600, fontSize: 10, color: t.accentText, letterSpacing: 0.7 }}>VER EN MAPS ↗</Text>
+              </Pressable>
+            ) : (
+              <Text accessibilityLabel={`Traslado a la siguiente parada: ${travel}`} style={{ marginLeft: 84, paddingBottom: 6, fontFamily: font.mono, fontSize: 10, color: t.dim, letterSpacing: 0.7 }}>↓ {travel}</Text>
+            )
+            if (item.via) {
+              // Ya se pasó si todo lo que iba antes está hecho.
+              const passed = doneCount > 0 && route.slice(0, k).every(x => x.via || x.visited)
+              return (
+                <View key={item.id}>
+                  <ViaRow via={item} rail={{ top: railTop, bottom: railBottom }} onPress={() => setViaId(item.id)} />
+                  {passed ? null : leg}
+                </View>
+              )
+            }
+            const i = places.findIndex(pl => pl.id === item.id)
+            const s = places[i]
             const done = s.visited
             const isNext = s === next
             const wet = !done && (s.tag === 'LLUVIA' || rainyStops.includes(s))
             const food = !done && s.kind === 'food'
             const doneBy = done && s.visitedBy !== meId ? memberName(live.members, s.visitedBy) : null
-            const row = plan.rows[s.id]
             // Minutos de retraso sobre una hora fija, y encaje con el horario oficial del lugar.
             const lateMin = row?.lateAt && row.time ? minOf(row.lateAt) - minOf(row.time) : null
             const { fit, what } = !done && row?.time ? hoursOf(s, minOf(row.time), row.stayMin) : { fit: null, what: null }
@@ -558,13 +575,6 @@ export default function Hoy() {
                 : wet ? 'LLUVIA'
                   : s.tag ?? detail)
             const tagColor = done ? t.ok : trouble || wet ? t.warn : isNext ? t.accentText : t.dim
-            // La última parada también tiene traslado si después se vuelve al hotel.
-            const travel = row && row.travelMin != null && (i < places.length - 1 || plan.base.end)
-              ? `${row.travelReal ? '' : '≈ '}${row.travelMin} MIN ${travelWord(row.mode)}`
-              : null
-            // Tramo sin tiempo real (transporte en Japón): el horario exacto está en Google Maps.
-            const after = places[i + 1] ?? (plan.base.end ? { lat: plan.base.end.lat, lng: plan.base.end.lng, googlePlaceId: null } : undefined)
-            const legLink = travel && row && !row.travelReal && after && !isDemo ? legUrl(s, after, row.mode) : null
             return (
               <Enter key={s.id} index={i + 1}>
                 <Pressable accessibilityRole="button" accessibilityLabel={editing ? `Editar ${s.title}` : `${s.time}. ${s.title}. ${tag}`} onPress={() => (editing ? setEditId(s.id) : openLugar(s.id))} style={{ minHeight: 62, flexDirection: 'row', alignItems: 'stretch' }}>
@@ -573,7 +583,7 @@ export default function Hoy() {
                   </Pressable>
                   {/* Raíl: línea continua con un nodo cuadrado por parada */}
                   <View style={{ width: 22, alignItems: 'center', justifyContent: 'center' }}>
-                    <View style={{ position: 'absolute', top: i === 0 && !plan.base.start ? '50%' : 0, bottom: i === places.length - 1 && !plan.base.end ? '50%' : 0, width: 1.5, backgroundColor: t.line }} />
+                    <View style={{ position: 'absolute', top: railTop ? 0 : '50%', bottom: railBottom ? 0 : '50%', width: 1.5, backgroundColor: t.line }} />
                     <View style={{ width: isNext ? 12 : 9, height: isNext ? 12 : 9, backgroundColor: done ? t.ok : isNext ? t.accent : t.bg, borderWidth: done || isNext ? 0 : 1.5, borderColor: t.dim }} />
                   </View>
                   <View style={{ flex: 1, justifyContent: 'center', paddingLeft: 10, paddingVertical: 10, gap: 3 }}>
@@ -583,9 +593,9 @@ export default function Hoy() {
                   {editing ? (
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, paddingLeft: 8 }}>
                       {([[-1, '↑', 'Subir'], [1, '↓', 'Bajar']] as const).map(([dir, symbol, verb]) => {
-                        const off = dir === -1 ? i === 0 : i === places.length - 1
+                        const off = dir === -1 ? k === 0 : k === route.length - 1
                         return (
-                          <Pressable key={symbol} accessibilityRole="button" accessibilityLabel={`${verb} ${s.title}`} disabled={off} onPress={() => moveStop(i, dir)} style={{ width: 40, height: 44, alignItems: 'center', justifyContent: 'center', backgroundColor: t.panel, opacity: off ? 0.3 : 1 }}>
+                          <Pressable key={symbol} accessibilityRole="button" accessibilityLabel={`${verb} ${s.title}`} disabled={off} onPress={() => moveInRoute(tripId, route, s.id, dir)} style={{ width: 40, height: 44, alignItems: 'center', justifyContent: 'center', backgroundColor: t.panel, opacity: off ? 0.3 : 1 }}>
                             <Text style={{ fontFamily: font.mono600, fontSize: 17, color: t.fg }}>{symbol}</Text>
                           </Pressable>
                         )
@@ -600,16 +610,7 @@ export default function Hoy() {
                     </View>
                   ) : null}
                 </Pressable>
-                {travel && !done ? (
-                  legLink ? (
-                    <Pressable accessibilityRole="link" accessibilityLabel={`Traslado a la siguiente parada: ${travel}. Ver el trayecto en Google Maps`} onPress={() => { void Linking.openURL(legLink) }} style={{ marginLeft: 84, minHeight: 44, paddingBottom: 6, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
-                      <Text style={{ fontFamily: font.mono, fontSize: 10, color: t.dim, letterSpacing: 0.7 }}>↓ {travel}</Text>
-                      <Text style={{ fontFamily: font.mono600, fontSize: 10, color: t.accentText, letterSpacing: 0.7 }}>VER EN MAPS ↗</Text>
-                    </Pressable>
-                  ) : (
-                    <Text accessibilityLabel={`Traslado a la siguiente parada: ${travel}`} style={{ marginLeft: 84, paddingBottom: 6, fontFamily: font.mono, fontSize: 10, color: t.dim, letterSpacing: 0.7 }}>↓ {travel}</Text>
-                  )
-                ) : null}
+                {done ? null : leg}
               </Enter>
             )
           })}
@@ -678,6 +679,8 @@ export default function Hoy() {
         </View>
       </Modal>
 
+      {viaId ? <ViaSheet tripId={tripId} viaId={viaId} onClose={() => setViaId(null)} /> : null}
+
       {editStop ? (
         <StopEditor
           key={editStop.id}
@@ -690,6 +693,8 @@ export default function Hoy() {
           onPatch={patch => patchStop(editStop.id, patch)}
           onMoveDay={dayId => moveToDay(editStop.id, dayId)}
           onDelete={() => deleteStop(editStop.id)}
+          // Con entrada o reserva no se ofrece: un punto de guía no las enseña.
+          canBeVia={editStop.lat != null && editStop.lng != null && !editStop.visited && !fixedIds.has(editStop.id)}
         />
       ) : null}
     </View>

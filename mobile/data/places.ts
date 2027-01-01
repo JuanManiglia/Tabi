@@ -28,6 +28,12 @@ export type Stop = {
   openMin: number | null
   closeMin: number | null
   sortOrder: number
+  // Punto de guía: la ruta pasa por él sin detenerse. No cuenta como parada.
+  via: boolean
+  // Puntos de guía pegados a esta parada en el día (solo en `stopsOfDay`): así el
+  // horario los recorre sin que las pantallas los traten como paradas.
+  viaBefore?: Stop[]
+  viaAfter?: Stop[]
 }
 
 export type Day = {
@@ -56,6 +62,8 @@ const num = (v: unknown): number | null => {
 export function toStop(r: Row): Stop {
   const start = str(r.start_time)
   const photo = str(r.photo_url)
+  // La columna puede no existir todavía en el servidor: sin ella no hay puntos de guía.
+  const via = r.is_via === true
   return {
     id: r.id,
     dayId: str(r.trip_day_id),
@@ -67,8 +75,8 @@ export function toStop(r: Row): Stop {
     walkMin: num(r.walk_min),
     tag: str(r.tag),
     kind: r.category === 'food' || r.kind === 'food' ? 'food' : 'place',
-    visited: r.visited_at != null,
-    visitedBy: r.visited_at != null ? str(r.visited_by) : null,
+    visited: !via && r.visited_at != null,
+    visitedBy: !via && r.visited_at != null ? str(r.visited_by) : null,
     category: str(r.category),
     address: str(r.address),
     notes: str(r.notes),
@@ -81,6 +89,7 @@ export function toStop(r: Row): Stop {
     openMin: num(r.visit_open_min),
     closeMin: num(r.visit_close_min),
     sortOrder: num(r.sort_order) ?? 0,
+    via,
   }
 }
 
@@ -99,15 +108,46 @@ export function selectDays(view: Snapshot): Day[] {
   }))
 }
 
-export function selectAllStops(view: Snapshot): Stop[] {
-  return [...view.places]
+const sortedRows = (view: Snapshot): Stop[] =>
+  [...view.places]
     .sort((a, b) => (num(a.sort_order) ?? 0) - (num(b.sort_order) ?? 0))
     .map(toStop)
+
+// Todas las paradas del viaje (sin los puntos de guía).
+export function selectAllStops(view: Snapshot): Stop[] {
+  return sortedRows(view).filter(s => !s.via)
 }
 
-// Paradas de un día, ya ordenadas por sort_order.
+// Recorrido de un día: paradas y puntos de guía, ordenados por sort_order.
+export function routeOfDay(view: Snapshot, dayId: string | null): Stop[] {
+  return dayId ? sortedRows(view).filter(s => s.dayId === dayId) : []
+}
+
+// El recorrido con las paradas en otro orden: cada punto de guía conserva su hueco.
+export function withVias(stops: Stop[], route: Stop[]): Stop[] {
+  let k = 0
+  const out: Stop[] = []
+  for (const r of route) {
+    if (r.via) out.push(r)
+    else if (k < stops.length) out.push(stops[k++])
+  }
+  return out.concat(stops.slice(k))
+}
+
+// Paradas de un día, ya ordenadas; cada una con los puntos de guía que la preceden
+// (y la última, con los que van detrás).
 export function stopsOfDay(view: Snapshot, dayId: string | null): Stop[] {
-  return dayId ? selectAllStops(view).filter(s => s.dayId === dayId) : []
+  const stops: Stop[] = []
+  let pending: Stop[] = []
+  for (const r of routeOfDay(view, dayId)) {
+    if (r.via) pending.push(r)
+    else {
+      stops.push(pending.length > 0 ? { ...r, viaBefore: pending } : r)
+      pending = []
+    }
+  }
+  if (pending.length > 0 && stops.length > 0) stops[stops.length - 1] = { ...stops[stops.length - 1], viaAfter: pending }
+  return stops
 }
 
 export function localDateString(d: Date = new Date()): string {

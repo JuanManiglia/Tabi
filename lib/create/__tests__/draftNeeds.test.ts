@@ -56,8 +56,8 @@ describe('buildDraft · qué falta en cada ciudad', () => {
   })
 
   it('los platos que no entran salen en su ciudad', () => {
-    const r = buildDraft({ liked: [place('t', 'tokio')], days: 1, pace, dishes: [dish('a', 'tokio'), dish('b', 'tokio'), dish('c', 'tokio')] })
-    expect(r.cityDays[0].dishesLeft.map(d => d.id)).toEqual(['c'])
+    const r = buildDraft({ liked: [place('t', 'tokio')], days: 1, pace, dishes: [dish('a', 'tokio'), dish('b', 'tokio'), dish('c', 'tokio'), dish('d', 'tokio')] })
+    expect(r.cityDays[0].dishesLeft.map(d => d.id)).toEqual(['d'])
   })
 
   it('en un borrador vacío needTotal son los días pedidos y no es enumerable', () => {

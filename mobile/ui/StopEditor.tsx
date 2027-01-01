@@ -9,11 +9,11 @@ import type { DayBand } from '@/lib/places/card'
 import { formatDayDate, pad2 } from '../data/places'
 import type { Day, Stop } from '../data/places'
 
-export type StopPatch = { start_time?: string | null; notes?: string | null; duration_min?: number | null; duration_source?: string | null; visit_open_min?: number | null; visit_close_min?: number | null }
+export type StopPatch = { start_time?: string | null; notes?: string | null; duration_min?: number | null; duration_source?: string | null; visit_open_min?: number | null; visit_close_min?: number | null; is_via?: boolean; end_time?: null }
 
 // Hoja de edición de una parada: hora, duración, notas, mover a otro día y borrar.
 // No guarda nada por sí misma: avisa al padre, que encola los cambios.
-export function StopEditor({ stop, days, estimate, autoStayMin, official, onClose, onPatch, onMoveDay, onDelete }: {
+export function StopEditor({ stop, days, estimate, autoStayMin, official, onClose, onPatch, onMoveDay, onDelete, canBeVia }: {
   stop: Stop
   // Hora calculada de la parada ('HH:MM') y duración según el tipo de lugar.
   estimate: string | null
@@ -25,6 +25,8 @@ export function StopEditor({ stop, days, estimate, autoStayMin, official, onClos
   onPatch: (patch: StopPatch) => void
   onMoveDay: (dayId: string) => void
   onDelete: () => void
+  // Se puede dejar solo como punto de guía (sin parada).
+  canBeVia?: boolean
 }) {
   const t = useTheme()
   const insets = useSafeAreaInsets()
@@ -193,6 +195,20 @@ export function StopEditor({ stop, days, estimate, autoStayMin, official, onClos
                   ))}
                 </ScrollView>
               </View>
+            ) : null}
+
+            {canBeVia ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityHint="La ruta seguirá pasando por aquí, sin parada ni tiempo"
+                onPress={() => {
+                  onPatch({ is_via: true, duration_min: 0, duration_source: null, start_time: null, ...(stop.endTime ? { end_time: null } : {}) })
+                  onClose()
+                }}
+                style={{ minHeight: 50, paddingHorizontal: 12, alignItems: 'center', justifyContent: 'center', borderWidth: 1.5, borderColor: t.line }}
+              >
+                <Text style={{ fontFamily: font.cond700, fontSize: 15, color: t.fg, textTransform: 'uppercase', letterSpacing: 0.9 }}>Dejar solo como punto de guía</Text>
+              </Pressable>
             ) : null}
 
             <Pressable

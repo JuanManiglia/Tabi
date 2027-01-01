@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Modal, Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native'
+import { Modal, Platform, Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native'
 import MapView, { Marker, Polyline } from 'react-native-maps'
 import * as Location from 'expo-location'
 import { Image } from 'expo-image'
@@ -17,7 +17,14 @@ import { refresh, useTrip } from '../../../data/tripStore'
 import { subscribeTrip } from '../../../data/remote'
 import { useSession } from '../../../data/auth'
 import { getUi, setUi } from '../../../data/uiState'
-import { pad2, pickDayIndex, selectDays, stopsOfDay } from '../../../data/places'
+import { pad2, pickDayIndex, routeOfDay, selectDays, stopsOfDay, toStop, withVias } from '../../../data/places'
+import { boxFromCorners, boxTooBig, dedupePois, distanceToPathM, visiblePois } from '@/lib/places/nearby'
+import type { Poi, PoiGroup } from '@/lib/places/nearby'
+import { loadNearby } from '../../../data/nearby'
+import { PoiFilters, PointCard } from '../../../ui/map/NearbyUi'
+import { ViaSheet } from '../../../ui/map/ViaSheet'
+import { addPoint, enrichStop, pointOf } from '../../../ui/map/addPoint'
+import { removeFromRoute } from '../../../ui/map/viaActions'
 import { useDayPlan } from '../../../data/dayPlan'
 import { useTripDocs } from '../../../data/docs'
 
@@ -31,7 +38,7 @@ export default function Mapa() {
   const { tripId } = useLocalSearchParams<{ tripId: string }>()
   const isDemo = tripId === DEMO_TRIP_ID
   const { session } = useSession()
-  const { view } = useTrip(tripId)
+  const { view, dead } = useTrip(tripId)
   // Día y parada enfocada se recuerdan por viaje (ver data/uiState).
   const [dayId, setDayId] = useState<string | null>(() => getUi(tripId).dayId)
   const [selectedId, setSelectedId] = useState<string | null>(() => getUi(tripId).mapStopId)
@@ -74,25 +81,115 @@ export default function Mapa() {
     else rainPlan.applyReplan()
     setShowProposal(true)
   }
+  // Puntos de guía del día que se ve (o del que propone el cambio por lluvia).
+  const shownDayId = proposed && rainPlan.preview === 'swap' && rainPlan.swapDay ? rainPlan.swapDay.id : day?.id ?? null
+  const dayRoute = routeOfDay(view, shownDayId)
+  const vias = dayRoute.filter((s): s is typeof s & { lat: number; lng: number } => s.via && s.lat != null && s.lng != null)
+  // El recorrido que se dibuja: las paradas tal como se enseñan, con los puntos de guía en su hueco.
+  const path = withVias(shown, dayRoute).map(pointOf).filter((p): p is NonNullable<typeof p> => p != null)
+
+  // «Qué hay cerca»: puntos de OpenStreetMap de la zona visible, y el elegido.
+  const [pois, setPois] = useState<Poi[] | null>(null)
+  const [poiGroup, setPoiGroup] = useState<PoiGroup | null>(null)
+  const [picked, setPicked] = useState<Poi | null>(null)
+  const [loadingPois, setLoadingPois] = useState(false)
+  const [cardH, setCardH] = useState(118)
+  const [added, setAdded] = useState<{ id: string; name: string; via: boolean } | null>(null)
+  const [viaId, setViaId] = useState<string | null>(null)
+  const myVias = useRef<string[]>([])
+  // Al añadir o deshacer desde el mapa no se reencuadra: se sigue mirando la misma zona.
+  const keepFrame = useRef(false)
+  const liveView = useRef(view)
+  useEffect(() => { liveView.current = view })
+  // Lo que ya está en el viaje no se ofrece.
+  const nearbyShown = pois ? visiblePois(dedupePois(pois, view.places.map(toStop)), poiGroup) : []
+  const exists = (id: string) => liveView.current.places.some(p => p.id === id)
+
+  useEffect(() => {
+    if (!notice) return
+    const timer = setTimeout(() => setNotice(null), 6000)
+    return () => clearTimeout(timer)
+  }, [notice])
+  useEffect(() => {
+    if (!added) return
+    const timer = setTimeout(() => setAdded(null), 8000)
+    return () => clearTimeout(timer)
+  }, [added])
+  // El servidor rechaza un punto de guía si le falta la migración 065: se avisa.
+  useEffect(() => {
+    if (!dead.some(d => myVias.current.indexOf(d.op.rowId) >= 0)) return
+    myVias.current = []
+    setAdded(null)
+    setNotice('NO SE PUDO GUARDAR EL PUNTO DE GUÍA')
+  }, [dead])
+
+  const searchNearby = async () => {
+    if (loadingPois) return
+    setLoadingPois(true)
+    setNotice(null)
+    try {
+      const bounds = await map.current?.getMapBoundaries()
+      if (!bounds) return
+      const box = boxFromCorners(bounds.northEast, bounds.southWest)
+      if (boxTooBig(box)) {
+        setNotice('ACERCA EL MAPA PARA VER QUÉ HAY CERCA')
+        return
+      }
+      const res = await loadNearby(box)
+      if (!res.ok) {
+        setNotice(res.reason === 'sin red' ? 'SIN CONEXIÓN: NO SE PUEDE VER QUÉ HAY CERCA' : 'No se han podido cargar. Prueba en un momento.')
+        return
+      }
+      setPois(res.pois)
+      setPicked(null)
+      if (res.pois.length === 0) setNotice('NO HAY PUNTOS EN ESTA ZONA')
+    } catch {
+      setNotice('No se han podido cargar. Prueba en un momento.')
+    } finally {
+      setLoadingPois(false)
+    }
+  }
+
+  const add = (kind: 'stop' | 'via') => {
+    if (!day || !picked) return
+    keepFrame.current = kind === 'stop'
+    const id = addPoint({
+      tripId, dayId: day.id, poi: picked, kind, route: routeOfDay(view, day.id),
+      ends: { start: dayPlan.base.start, end: dayPlan.base.end },
+      userId: session?.user.id ?? null,
+    })
+    if (kind === 'via') myVias.current.push(id)
+    else if (session) void enrichStop(tripId, id, picked, () => exists(id))
+    setAdded({ id, name: picked.name, via: kind === 'via' })
+    setPicked(null)
+  }
+  const undoAdd = () => {
+    if (!added) return
+    keepFrame.current = !added.via
+    removeFromRoute(tripId, added.id)
+    setAdded(null)
+  }
+
   // Solo las paradas con coordenadas se pueden pintar; se conserva su número en el día.
   const geo = shown
     .map((s, i) => ({ s, n: i + 1 }))
     .filter((x): x is { s: typeof x.s & { lat: number; lng: number }; n: number } => x.s.lat != null && x.s.lng != null)
   const missing = shown.length - geo.length
   // El hotel de las reservas: de dónde sale la ruta y adónde vuelve (una sola marca si es el mismo).
-  const base = geo.length > 0 ? dayPlan.base : { start: null, end: null }
+  const base = geo.length > 0 && !(proposed && rainPlan.preview === 'swap') ? dayPlan.base : { start: null, end: null }
   const hotels = [base.start, base.end].filter((h, i, all): h is NonNullable<typeof h> => h != null && all.findIndex(o => o != null && o.lat === h.lat && o.lng === h.lng) === i)
   const next = shown.find(s => !s.visited)
   const selected = geo.find(x => x.s.id === selectedId) ?? geo.find(x => x.s === next) ?? geo[0] ?? null
   const cardW = Math.min(win.width - 72, 340)
 
   const fit = () => {
-    if (geo.length === 0) return
-    if (geo.length === 1 && hotels.length === 0) {
-      map.current?.animateToRegion({ latitude: geo[0].s.lat, longitude: geo[0].s.lng, latitudeDelta: 0.012, longitudeDelta: 0.012 }, 350)
+    const all = [...path, ...hotels]
+    if (all.length === 0) return
+    if (all.length === 1) {
+      map.current?.animateToRegion({ latitude: all[0].lat, longitude: all[0].lng, latitudeDelta: 0.012, longitudeDelta: 0.012 }, 350)
       return
     }
-    map.current?.fitToCoordinates([...geo.map(x => ({ latitude: x.s.lat, longitude: x.s.lng })), ...hotels.map(h => ({ latitude: h.lat, longitude: h.lng }))], {
+    map.current?.fitToCoordinates(all.map(p => ({ latitude: p.lat, longitude: p.lng })), {
       edgePadding: { top: 60, right: 50, bottom: 60, left: 50 }, animated: true,
     })
   }
@@ -107,6 +204,10 @@ export default function Mapa() {
   }
   const geoKey = geo.map(x => x.s.id).join(',')
   useEffect(() => {
+    if (keepFrame.current) {
+      keepFrame.current = false
+      return
+    }
     const id = setTimeout(frame, 250)
     return () => clearTimeout(id)
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -125,6 +226,8 @@ export default function Mapa() {
     const id = days[i]?.id ?? null
     setDayId(id)
     setSelectedId(null)
+    setPicked(null)
+    setAdded(null)
     setUi(tripId, { dayId: id, hoyY: 0, mapStopId: null })
     cards.current?.scrollTo({ x: 0, animated: false })
   }
@@ -149,7 +252,9 @@ export default function Mapa() {
   const goBack = () => router.replace(session ? '/viajes' : '/login')
   const first = geo[0]?.s
   const topH = insets.top + (days.length > 1 ? 122 : 56)
-  const bottomH = geo.length > 0 ? 118 : 0
+  const bottomH = picked ? cardH : geo.length > 0 ? 118 : 0
+  // Las fichas de filtro ocupan una franja bajo la cabecera.
+  const overTop = topH + (pois ? 52 : 12)
 
   const square = (label: string, a11y: string, onPress: () => void, active?: boolean) => (
     <Pressable accessibilityRole="button" accessibilityLabel={a11y} onPress={onPress} style={{ width: 46, height: 46, backgroundColor: active ? t.accent : t.bg, borderWidth: 1, borderColor: active ? t.accent : t.line, alignItems: 'center', justifyContent: 'center' }}>
@@ -171,15 +276,21 @@ export default function Mapa() {
           toolbarEnabled={false}
           mapPadding={{ top: topH, right: 0, bottom: bottomH, left: 0 }}
           onMapReady={frame}
+          // Solo el mapa de Google avisa al tocar uno de sus iconos.
+          onPoiClick={Platform.OS === 'android' ? e => {
+            const { coordinate, name, placeId } = e.nativeEvent
+            const [first, second] = name.split('\n')
+            setPicked({ id: `map/${placeId}`, name: first.trim(), nameJa: second?.trim() || null, lat: coordinate.latitude, lng: coordinate.longitude, group: null, label: 'LUGAR DEL MAPA', category: 'custom' })
+          } : undefined}
           initialRegion={first
             ? { latitude: first.lat, longitude: first.lng, latitudeDelta: 0.05, longitudeDelta: 0.05 }
             : { latitude: 36.2, longitude: 138.2, latitudeDelta: 12, longitudeDelta: 12 }}
         >
-          {geo.length + hotels.length > 1 ? (
+          {path.length + hotels.length > 1 ? (
             <Polyline
               coordinates={[
                 ...(base.start ? [{ latitude: base.start.lat, longitude: base.start.lng }] : []),
-                ...geo.map(x => ({ latitude: x.s.lat, longitude: x.s.lng })),
+                ...path.map(p => ({ latitude: p.lat, longitude: p.lng })),
                 ...(base.end ? [{ latitude: base.end.lat, longitude: base.end.lng }] : []),
               ]}
               strokeColor={t.isDark ? '#9DA1A6' : '#5C6166'}
@@ -194,6 +305,29 @@ export default function Mapa() {
               </View>
             </Marker>
           ))}
+          {vias.map(v => (
+            <Marker key={`via-${v.id}`} coordinate={{ latitude: v.lat, longitude: v.lng }} anchor={{ x: 0.5, y: 0.5 }} zIndex={1} onPress={() => setViaId(v.id)} accessibilityLabel={`Punto de guía: ${v.title}`}>
+              <View collapsable={false} style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}>
+                <View style={{ width: 12, height: 12, backgroundColor: '#0F1012', borderWidth: 2, borderColor: t.accent, transform: [{ rotate: '45deg' }] }} />
+              </View>
+            </Marker>
+          ))}
+          {nearbyShown.map(p => {
+            const on = picked?.id === p.id
+            return (
+              <Marker key={`poi-${p.id}`} coordinate={{ latitude: p.lat, longitude: p.lng }} anchor={{ x: 0.5, y: 0.5 }} zIndex={on ? 4 : 0} onPress={() => setPicked(p)} accessibilityLabel={`${p.label}: ${p.name}`}>
+                <View collapsable={false} style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}>
+                  <View style={{ width: 14, height: 14, backgroundColor: on ? '#F2F0EA' : '#0F1012', borderWidth: 1.5, borderColor: on ? '#0F1012' : '#9DA1A6' }} />
+                </View>
+              </Marker>
+            )
+          })}
+          {/* Un icono del mapa tocado directamente no tiene marca propia: se pone una */}
+          {picked && picked.group == null ? (
+            <Marker key={picked.id} coordinate={{ latitude: picked.lat, longitude: picked.lng }} anchor={{ x: 0.5, y: 0.5 }} zIndex={4} accessibilityLabel={picked.name}>
+              <View style={{ width: 16, height: 16, backgroundColor: '#F2F0EA', borderWidth: 2, borderColor: '#0F1012' }} />
+            </Marker>
+          ) : null}
           {geo.map(({ s, n }) => {
             const isSel = selected?.s.id === s.id
             const isNext = s === next
@@ -238,17 +372,24 @@ export default function Mapa() {
         </View>
 
         {/* Controles */}
-        <View style={{ position: 'absolute', right: 14, top: topH + 12, gap: 8 }}>
+        <View style={{ position: 'absolute', right: 14, top: overTop, gap: 8 }}>
           {square('◎', 'Mi posición', () => { void locate() }, located)}
           {geo.length > 0 ? square('▣', 'Ver todas las paradas', fit) : null}
+          {pois ? square('×', 'Ocultar los puntos cercanos', () => { setPois(null); setPicked(null) }) : null}
         </View>
 
+        {pois ? (
+          <View style={{ position: 'absolute', left: 0, right: 0, top: topH + 4 }}>
+            <PoiFilters value={poiGroup} onChange={g => { setPoiGroup(g); setPicked(null) }} />
+          </View>
+        ) : null}
+
         {notice ? (
-          <View style={{ position: 'absolute', left: 20, right: 74, top: topH + 12, backgroundColor: t.warnBg, paddingHorizontal: 12, paddingVertical: 9 }}>
+          <View accessibilityLiveRegion="polite" style={{ position: 'absolute', left: 20, right: 74, top: overTop, backgroundColor: t.warnBg, paddingHorizontal: 12, paddingVertical: 9 }}>
             <Text style={{ fontFamily: font.mono, fontSize: 11, color: t.warnText, letterSpacing: 0.44 }}>{notice}</Text>
           </View>
         ) : (
-          <View pointerEvents="box-none" style={{ position: 'absolute', left: 20, right: 74, top: topH + 12, gap: 8, alignItems: 'flex-start' }}>
+          <View pointerEvents="box-none" style={{ position: 'absolute', left: 20, right: 74, top: overTop, gap: 8, alignItems: 'flex-start' }}>
             {rainPlan.undo ? <View style={{ alignSelf: 'stretch' }}><RainUndoBar plan={rainPlan} /></View> : null}
             {previewing ? (
               <View style={{ alignSelf: 'stretch', backgroundColor: t.bg, borderWidth: 1.5, borderColor: t.warn, padding: 8, gap: 8 }}>
@@ -286,6 +427,9 @@ export default function Mapa() {
           <ScrollView
             ref={cards}
             horizontal
+            // Tapadas por la tarjeta del punto: tampoco las lee el lector de pantalla.
+            accessibilityElementsHidden={picked != null}
+            importantForAccessibility={picked ? 'no-hide-descendants' : 'auto'}
             showsHorizontalScrollIndicator={false}
             snapToInterval={cardW + GAP}
             decelerationRate="fast"
@@ -323,7 +467,41 @@ export default function Mapa() {
             })}
           </ScrollView>
         ) : null}
+
+        {pois && !picked ? (
+          <View pointerEvents="none" style={{ position: 'absolute', left: 8, bottom: geo.length > 0 ? 112 : 10, paddingHorizontal: 6, paddingVertical: 2, backgroundColor: t.bg }}>
+            <Text style={{ fontFamily: font.mono600, fontSize: 9, color: t.dim, letterSpacing: 0.7 }}>© OPENSTREETMAP</Text>
+          </View>
+        ) : null}
+
+        {added && !picked ? (
+          <View accessibilityLiveRegion="polite" style={{ position: 'absolute', left: 20, right: 20, bottom: geo.length > 0 ? 176 : 72, flexDirection: 'row', alignItems: 'center', gap: 10, paddingLeft: 12, backgroundColor: t.bg, borderWidth: 1.5, borderColor: t.fg }}>
+            <Text numberOfLines={1} style={{ flex: 1, fontFamily: font.mono600, fontSize: 11, color: t.fg, letterSpacing: 0.6 }}>{added.via ? 'PUNTO DE GUÍA' : 'PARADA'} · {added.name.toUpperCase()}</Text>
+            <Pressable accessibilityRole="button" onPress={undoAdd} style={{ minHeight: 44, paddingHorizontal: 12, justifyContent: 'center' }}>
+              <Text style={{ fontFamily: font.mono600, fontSize: 11, color: t.accentText, letterSpacing: 0.8 }}>DESHACER</Text>
+            </Pressable>
+          </View>
+        ) : null}
+
+        {day && !previewing && !picked ? (
+          <Tap accessibilityRole="button" accessibilityState={{ busy: loadingPois, disabled: loadingPois }} disabled={loadingPois} onPress={() => { void searchNearby() }} style={{ position: 'absolute', right: 14, bottom: geo.length > 0 ? 118 : 16, height: 48, paddingHorizontal: 16, justifyContent: 'center', backgroundColor: t.panel, borderWidth: 1.5, borderColor: t.fg }}>
+            <Text style={{ fontFamily: font.cond700, fontSize: 15, color: t.fg, textTransform: 'uppercase', letterSpacing: 0.6 }}>{loadingPois ? 'Buscando…' : 'Qué hay cerca'}</Text>
+          </Tap>
+        ) : null}
+
+        {picked ? (
+          <PointCard
+            poi={picked}
+            distanceM={distanceToPathM(picked, path)}
+            canAdd={day != null && !previewing}
+            onAdd={add}
+            onClose={() => setPicked(null)}
+            onHeight={setCardH}
+          />
+        ) : null}
       </View>
+
+      {viaId ? <ViaSheet tripId={tripId} viaId={viaId} onClose={() => setViaId(null)} /> : null}
 
       <TabBar active="mapa" bottom={insets.bottom} onPress={{
         hoy: () => router.replace({ pathname: '/viaje/[tripId]', params: { tripId } }),

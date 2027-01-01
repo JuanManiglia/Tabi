@@ -22,6 +22,9 @@ export type Recipe = {
   days: number; pace: Pace; startDate: string | null; tastes: Taste[]
   cities: string[]            // ciudades elegidas al deslizar
   likedIds: string[]; rejectedIds: string[]; likedDishIds: string[]
+  // Las recetas guardadas antes no traen estos dos
+  rejectedDishIds?: string[]  // platos que no quiere que se le sugieran, en orden
+  keptDishIds?: string[]      // sugeridos que se quedó: pasan a elegidos sin cambiar de día
   changes: Change[]
 }
 
@@ -134,6 +137,11 @@ export function applyRecipe(recipe: Recipe, catalog: { places: CatalogPlace[]; d
   const likedIds = new Set(recipe.likedIds)
   added.forEach(id => likedIds.add(id))
   const likedDishes = new Set(recipe.likedDishIds)
+  // Elegir manda sobre haber rechazado antes
+  const rejectedDishes = (recipe.rejectedDishIds ?? []).filter(id => !likedDishes.has(id))
+  // Un sugerido que se queda se reparte como si siguiera sugerido y solo pierde
+  // la marca; si así no aparece en ningún día, entra como un elegido más.
+  let held = new Set<string>((recipe.keptDishIds ?? []).filter(id => likedDishes.has(id)))
   const extras = catalog.places
     .filter(p => !likedIds.has(p.id) && !rejected.has(p.id))
     .sort((a, b) => placeScore(b, recipe.tastes) - placeScore(a, recipe.tastes) || a.rank - b.rank || cmpStr(a.slug, b.slug))
@@ -149,9 +157,12 @@ export function applyRecipe(recipe: Recipe, catalog: { places: CatalogPlace[]; d
     excluded: Array.from(excluded),
     removed: Array.from(removed),
     pins: pinned,
-    dishes: catalog.dishes.filter(d => likedDishes.has(d.id)),
+    dishes: catalog.dishes.filter(d => likedDishes.has(d.id) && !held.has(d.id)),
+    allDishes: catalog.dishes,
+    rejectedDishes,
   })
-  let draft = build(livePins)
+  let pinsUsed = livePins
+  let draft = build(pinsUsed)
 
   // Quedarse una sugerencia no mueve nada: el reparto se hace igual y solo pierde
   // la marca. Si un cambio posterior la saca de su día, entonces se fija en él.
@@ -162,7 +173,24 @@ export function applyRecipe(recipe: Recipe, catalog: { places: CatalogPlace[]; d
     const there = draft.days.filter(d => d.city === city)[day - 1]
     if (!there || !there.stops.some(s => s.place.id === id)) lost[id] = day
   })
-  if (Object.keys(lost).length > 0) draft = build({ ...livePins, ...lost })
+  if (Object.keys(lost).length > 0) {
+    pinsUsed = { ...livePins, ...lost }
+    draft = build(pinsUsed)
+  }
+  while (held.size > 0) {
+    const shown = new Set<string>()
+    for (const day of draft.days) for (const d of day.eat) shown.add(d.id)
+    const still = Array.from(held).filter(id => shown.has(id))
+    if (still.length === held.size) break
+    held = new Set(still)
+    draft = build(pinsUsed)
+  }
+  for (const day of draft.days) {
+    if (!day.eatSuggested) continue
+    const marked = day.eatSuggested.filter(id => !held.has(id))
+    if (marked.length > 0) day.eatSuggested = marked
+    else delete day.eatSuggested
+  }
   for (const day of draft.days) day.stops = day.stops.map(s => (kept.has(s.place.id) ? { place: s.place, suggested: false } : s))
 
   for (const id of draft.pinsIgnored) {

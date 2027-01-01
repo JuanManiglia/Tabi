@@ -6,7 +6,10 @@ import { byCityOrder, orderCities, RANK_POINTS } from './deck'
 import type { CatalogDish, CatalogPlace, Pace } from './types'
 
 export type DraftStop = { place: CatalogPlace; suggested: boolean }
-export type DraftDay = { number: number; date: string | null; city: string; title: string; stops: DraftStop[]; eat: CatalogDish[] }
+export type DraftDay = {
+  number: number; date: string | null; city: string; title: string; stops: DraftStop[]; eat: CatalogDish[]
+  eatSuggested?: string[]   // ids de `eat` que pone Tabi; no existe si no hay ninguno
+}
 // Días de cada ciudad del viaje, para los botones − y + del borrador
 export type DraftCity = {
   city: string; days: number; excursion: boolean; base: string | null; fixed: boolean; canAdd: boolean; canRemoveDay: boolean
@@ -373,9 +376,9 @@ type Unit = { city: string; places: CatalogPlace[]; excursion: boolean; days: nu
 // Extras con los que se siembra una ciudad elegida en la que no se marcó nada
 const SEEDS_PER_CITY = 2
 
-// Platos por día: dos de comida y, aparte, un dulce o una bebida
-const MAX_PLATES = 2
-const MAX_TREATS = 1
+// Platos por día: tres de comida y, aparte, dos caprichos (dulce o bebida)
+export const MAX_PLATES = 3
+export const MAX_TREATS = 2
 
 // Borrador sin días. Los campos nuevos vacíos van como no enumerables para que un
 // borrador vacío siga siendo, al compararlo, el mismo de siempre.
@@ -391,22 +394,58 @@ function emptyDraft(wishlist: CatalogPlace[], dishesLeft: CatalogDish[], needTot
   return out
 }
 
+const isPlate = (d: CatalogDish) => d.kind === 'plato'
+const eatCount = (day: DraftDay, like: CatalogDish) => day.eat.filter(x => isPlate(x) === isPlate(like)).length
+const hasRoom = (day: DraftDay, d: CatalogDish) => day.city === d.city && eatCount(day, d) < (isPlate(d) ? MAX_PLATES : MAX_TREATS)
+const byDishRank = (a: CatalogDish, b: CatalogDish) => a.rank - b.rank || cmpStr(a.slug, b.slug)
+
+const uniqueDishes = (dishes: CatalogDish[]) => {
+  const seen = new Set<string>()
+  return dishes.filter(d => (seen.has(d.id) ? false : (seen.add(d.id), true))).sort(byDishRank)
+}
+
+// Completa los días con lo más típico de su ciudad que no se haya elegido, sin
+// repetir. Cada plato va al día que menos tiene. Devuelve los ids puestos.
+// Los rechazados ocupan primero su sitio y después se cambian uno a uno, en el
+// orden en que se rechazaron: así decir que no a uno no mueve los demás.
+function suggestDishes(days: DraftDay[], all: CatalogDish[], chosen: Set<string>, rejected: string[]): Set<string> {
+  const candidates = uniqueDishes(all).filter(d => !chosen.has(d.id))
+  const marked = new Set<string>()
+  for (const d of candidates) {
+    let best: DraftDay | null = null
+    for (const day of days) {
+      if (hasRoom(day, d) && (best === null || eatCount(day, d) < eatCount(best, d))) best = day
+    }
+    if (best === null) continue
+    best.eat.push(d)
+    marked.add(d.id)
+  }
+  const banned = new Set<string>()
+  for (const id of rejected) {
+    banned.add(id)
+    if (!marked.has(id)) continue
+    for (const day of days) {
+      const i = day.eat.findIndex(x => x.id === id)
+      if (i < 0) continue
+      const next = candidates.find(c => !banned.has(c.id) && !marked.has(c.id) && c.city === day.city && isPlate(c) === isPlate(day.eat[i]))
+      marked.delete(id)
+      if (next) {
+        day.eat[i] = next
+        marked.add(next.id)
+      } else day.eat.splice(i, 1)
+    }
+  }
+  return marked
+}
+
 // Reparte los platos gustados entre los días de su ciudad, en vueltas: uno por
 // día antes de repetir. Devuelve los que no caben o son de una ciudad sin días.
 function placeDishes(days: DraftDay[], dishes: CatalogDish[]): CatalogDish[] {
-  const seen = new Set<string>()
-  const pending = dishes
-    .filter(d => (seen.has(d.id) ? false : (seen.add(d.id), true)))
-    .sort((a, b) => a.rank - b.rank || cmpStr(a.slug, b.slug))
-  const fits = (day: DraftDay, d: CatalogDish) => {
-    if (d.city !== day.city) return false
-    const plate = d.kind === 'plato'
-    return day.eat.filter(x => (x.kind === 'plato') === plate).length < (plate ? MAX_PLATES : MAX_TREATS)
-  }
+  const pending = uniqueDishes(dishes)
   for (let placed = true; placed;) {
     placed = false
     for (const day of days) {
-      const i = pending.findIndex(d => fits(day, d))
+      const i = pending.findIndex(d => hasRoom(day, d))
       if (i < 0) continue
       day.eat.push(pending.splice(i, 1)[0])
       placed = true
@@ -422,6 +461,8 @@ export function buildDraft(input: {
   excluded?: string[]                    // ids de lugares que no deben aparecer
   removed?: string[]                     // paradas quitadas a mano: dejan su hueco vacío, sin rellenarlo
   dishes?: CatalogDish[]                 // platos que le gustaron
+  allDishes?: CatalogDish[]              // catálogo de platos: con él se completan los días
+  rejectedDishes?: string[]              // ids de platos a no sugerir, en el orden en que se rechazaron
   pins?: Record<string, number>          // id de lugar → día dentro de su ciudad (desde 1)
 }): Draft {
   const total = Math.floor(input.days)
@@ -728,6 +769,13 @@ export function buildDraft(input: {
 
   const dishesLeft = placeDishes(days, dishes)
   for (const c of cityDays) c.dishesLeft = dishesLeft.filter(d => d.city === c.city)
+  const suggested = suggestDishes(days, input.allDishes ?? [], new Set(dishes.map(d => d.id)), input.rejectedDishes ?? [])
+  for (const day of days) {
+    // La comida antes que los caprichos; dentro de cada grupo, el orden de llegada
+    day.eat.sort((a, b) => Number(!isPlate(a)) - Number(!isPlate(b)))
+    const marked = day.eat.filter(d => suggested.has(d.id)).map(d => d.id)
+    if (marked.length > 0) day.eatSuggested = marked
+  }
   // Una ciudad elegida que se quedó fuera vuelve a entrar con un día más de viaje
   const needTotal = cityDays.reduce((s, c) => s + c.needDays, days.length) + (chosen ? dropped.length : 0)
   return {

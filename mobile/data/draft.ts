@@ -306,6 +306,10 @@ export function uploadDrafts(): Promise<number> {
           return row
         })
         if (places.length > 0 && (await supabase.from('places').upsert(places, { onConflict: 'id' })).error) continue
+        // Puntos de guía: la marca va aparte porque su columna puede no existir aún (065).
+        // Si falla, llegan como paradas de 0 minutos y el borrador se da igualmente por subido.
+        const vias = snapshot.places.filter(p => p.is_via === true).map(p => String(p.id))
+        if (vias.length > 0) await supabase.from('places').update({ is_via: true }).in('id', vias)
         done.push(meta.id)
       } catch { /* sin red: se reintenta la próxima vez */ }
     }

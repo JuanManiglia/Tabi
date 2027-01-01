@@ -1,4 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage'
+import { clearAlbum, flushAlbum } from './album'
 import { clearDocs } from './docs'
 import { clearLive } from './live'
 import { clearTripsCache } from './remote'
@@ -10,7 +11,7 @@ import { clearUi } from './uiState'
 // archivos. Las fichas, guías y el tiempo son públicos y se conservan.
 export async function wipeLocalData(): Promise<void> {
   await clearRealTrips()
-  await Promise.all([clearTripsCache(), clearDocs(), clearLive(), clearRoutes()])
+  await Promise.all([clearTripsCache(), clearDocs(), clearLive(), clearRoutes(), clearAlbum()])
   clearUi()
 }
 
@@ -28,6 +29,7 @@ export async function claimDevice(userId: string): Promise<void> {
 }
 
 export async function releaseDevice(): Promise<void> {
+  await flushAlbum()
   await wipeLocalData()
   try { await AsyncStorage.removeItem(OWNER_KEY) } catch { /* nada guardado */ }
 }
