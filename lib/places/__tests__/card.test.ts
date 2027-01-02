@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { CARD_FIELD_MASK, CARD_TTL_DAYS, dayBands, fitsAtTime, fitsBands, isCardFresh, openStatus, pickSibling, visitFit, hasCoords, wantsSiblingHours, windowFit, withSiblingHours, photoUrl, toPlaceCard, type CardPeriod, type PlaceCard } from '../card'
+import { CARD_FIELD_MASK, CARD_TTL_DAYS, dayBands, fitsAtTime, fitsBands, isCardFresh, isOpenAt, openStatus, pickSibling, visitFit, hasCoords, wantsSiblingHours, windowFit, withSiblingHours, photoUrl, toPlaceCard, type CardPeriod, type PlaceCard, ratingLabel, mondayIndex, telUrl, webHost } from '../card'
 
 const NOW_ISO = '2026-12-08T10:00:00.000Z'
 
@@ -20,6 +20,7 @@ const full = {
   types: ['temple', 'point_of_interest'],
   location: { latitude: 35.7148, longitude: 139.7967 },
   formattedAddress: '2 Chome-3-1 Asakusa, Taito City, Tokio',
+  primaryTypeDisplayName: { text: 'Templo budista', languageCode: 'es' },
 }
 
 const mk = (periods: CardPeriod[]): PlaceCard => ({ ...toPlaceCard('abc', {}, NOW_ISO), periods })
@@ -51,6 +52,7 @@ describe('toPlaceCard', () => {
       lat: 35.7148,
       lng: 139.7967,
       address: '2 Chome-3-1 Asakusa, Taito City, Tokio',
+      typeLabel: 'Templo budista',
     })
   })
   it('tolera campos ausentes o de tipo inesperado', () => {
@@ -65,6 +67,7 @@ describe('toPlaceCard', () => {
       expect(c.lat).toBeNull()
       expect(c.lng).toBeNull()
       expect(c.address).toBeNull()
+      expect(c.typeLabel).toBeNull()
     }
   })
   it('descarta periodos inválidos y deja close en null si falta', () => {
@@ -79,7 +82,22 @@ describe('toPlaceCard', () => {
 
 describe('CARD_FIELD_MASK', () => {
   it('lista los campos necesarios separados por coma', () => {
-    expect(CARD_FIELD_MASK.split(',')).toEqual(expect.arrayContaining(['photos', 'rating', 'regularOpeningHours', 'editorialSummary', 'location', 'formattedAddress']))
+    expect(CARD_FIELD_MASK.split(',')).toEqual(expect.arrayContaining(['photos', 'rating', 'regularOpeningHours', 'editorialSummary', 'location', 'formattedAddress', 'primaryTypeDisplayName']))
+  })
+})
+
+describe('ayudas de la ficha', () => {
+  it('weekdayText empieza en lunes', () => {
+    expect(mondayIndex(at(0, 12))).toBe(0)
+    expect(mondayIndex(at(6, 12))).toBe(6) // domingo
+  })
+  it('deja solo el dominio de la web', () => {
+    expect(webHost('https://www.example.co.jp/es/tienda?x=1')).toBe('example.co.jp')
+    expect(webHost('http://example.com')).toBe('example.com')
+    expect(webHost('HTTPS://WWW.Example.com#a')).toBe('Example.com')
+  })
+  it('compone el enlace de teléfono solo con cifras y el prefijo', () => {
+    expect(telUrl('+81 3-1234-5678')).toBe('tel:+81312345678')
   })
 })
 
@@ -111,6 +129,9 @@ describe('openStatus', () => {
   it('cerrado tras cerrar con apertura al día siguiente', () => {
     const diario = mk([1, 2, 3].map(d => p(d, 9, 0, d, 18, 0)))
     expect(openStatus(diario, at(0, 20))).toEqual({ state: 'closed', label: 'CERRADO · ABRE MAÑANA 09:00' })
+  })
+  it('cerrado hasta otro día de la semana', () => {
+    expect(openStatus(lunes9a18, at(1, 12))).toEqual({ state: 'closed', label: 'CERRADO · ABRE LUN 09:00' })
   })
   it('cruce de medianoche', () => {
     const bar = mk([p(1, 20, 0, 2, 2, 0)])
@@ -267,5 +288,38 @@ describe('fitsAtTime', () => {
   })
   it('una hora que no se entiende no bloquea', () => {
     expect(fitsAtTime(bands, '--:--', 60)).toBe(true)
+  })
+})
+
+describe('ratingLabel', () => {
+  it('da la valoración con las reseñas abreviadas a partir de mil', () => {
+    expect(ratingLabel({ rating: 4.5, ratingCount: 1234 })).toBe('4.5 ★ · 1.2K')
+    expect(ratingLabel({ rating: 4, ratingCount: 87 })).toBe('4.0 ★ · 87')
+  })
+  it('sin reseñas deja solo la nota y sin nota no hay texto', () => {
+    expect(ratingLabel({ rating: 3.9, ratingCount: null })).toBe('3.9 ★')
+    expect(ratingLabel({ rating: null, ratingCount: 10 })).toBeNull()
+  })
+})
+
+describe('isOpenAt', () => {
+  const at = (day: number, hour: number) => ({ day, hour, minute: 0 })
+  const week = { periods: [{ open: at(1, 10), close: at(1, 18) }, { open: at(5, 18), close: at(6, 2) }] }
+  it('dentro y fuera de un periodo', () => {
+    expect(isOpenAt(week, 1, 10 * 60)).toBe(true)
+    expect(isOpenAt(week, 1, 18 * 60)).toBe(false)
+    expect(isOpenAt(week, 1, 9 * 60)).toBe(false)
+    expect(isOpenAt(week, 2, 12 * 60)).toBe(false)
+  })
+  it('cruzando la medianoche', () => {
+    expect(isOpenAt(week, 5, 23 * 60)).toBe(true)
+    expect(isOpenAt(week, 6, 60)).toBe(true)
+    expect(isOpenAt(week, 6, 2 * 60)).toBe(false)
+  })
+  it('abierto 24 h', () => {
+    expect(isOpenAt({ periods: [{ open: at(0, 0), close: null }] }, 3, 200)).toBe(true)
+  })
+  it('sin horario → null', () => {
+    expect(isOpenAt({ periods: [] }, 1, 600)).toBeNull()
   })
 })

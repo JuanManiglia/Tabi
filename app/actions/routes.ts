@@ -1,6 +1,7 @@
 'use server'
 
 import { createMemo } from '@/lib/cache/serverMemo'
+import { decodePolyline } from '@/lib/maps/polyline'
 import { enforceQuota } from '@/lib/subscriptions/server'
 import { createClient } from '@/lib/supabase/server'
 
@@ -233,23 +234,6 @@ async function computeRouteUncached(
 
 function stripHtml(html: string): string {
   return html.replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').trim()
-}
-
-// ─── Polyline decoder ─────────────────────────────────────────────────────────
-
-function decodePolyline(encoded: string): LatLng[] {
-  const result: LatLng[] = []
-  let index = 0, lat = 0, lng = 0
-  while (index < encoded.length) {
-    let b, shift = 0, n = 0
-    do { b = encoded.charCodeAt(index++) - 63; n |= (b & 0x1f) << shift; shift += 5 } while (b >= 0x20)
-    lat += n & 1 ? ~(n >> 1) : n >> 1
-    shift = 0; n = 0
-    do { b = encoded.charCodeAt(index++) - 63; n |= (b & 0x1f) << shift; shift += 5 } while (b >= 0x20)
-    lng += n & 1 ? ~(n >> 1) : n >> 1
-    result.push({ lat: lat / 1e5, lng: lng / 1e5 })
-  }
-  return result
 }
 
 interface DirectionsStep {

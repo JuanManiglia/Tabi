@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
-  boxTooBig, buildQuery, dedupePois, distanceToPathM, formatDistance, insertionIndex, parsePois, roundBox, visiblePois,
+  boxTooBig, buildQuery, cuisineLabel, dedupePois, detourMin, distanceToPathM, formatDistance, insertionIndex, parsePois, placeLabels,
+  roundBox, simpleHours, toScreen, visiblePois,
 } from '../nearby'
 
 const overpass = {
@@ -44,7 +45,7 @@ describe('parsePois', () => {
     expect(pois.map(p => p.id)).toEqual(['node/1', 'way/2', 'node/3', 'node/4', 'node/5'])
   })
   it('prefiere el nombre en español, luego inglés, y guarda el japonés', () => {
-    expect(pois[0]).toEqual({ id: 'node/1', name: 'Honke Owariya', nameJa: '本家尾張屋', lat: 35.011, lng: 135.768, group: 'food', label: 'RESTAURANTE', category: 'food' })
+    expect(pois[0]).toEqual({ id: 'node/1', name: 'Honke Owariya', nameJa: '本家尾張屋', lat: 35.011, lng: 135.768, group: 'food', label: 'RESTAURANTE', category: 'food', cuisine: null, hours: null, commonsFile: null, wikidata: null })
     expect(pois[1]).toMatchObject({ name: 'Santuario Yasaka', nameJa: '八坂神社', group: 'temple', label: 'SANTUARIO' })
     expect(pois[2].nameJa).toBeNull()
   })
@@ -108,5 +109,79 @@ describe('ruta', () => {
   it('salta las paradas sin coordenadas', () => {
     expect(insertionIndex({ lat: 35.001, lng: 135.775 }, [a, null, b])).toBe(1)
     expect(insertionIndex(a, [null, null])).toBe(2)
+  })
+})
+
+describe('detalles del punto', () => {
+  it('traduce la cocina y toma el primer valor', () => {
+    expect(cuisineLabel('ramen;japanese')).toBe('RAMEN')
+    expect(cuisineLabel('coffee_shop')).toBe('CAFÉ')
+    expect(cuisineLabel('hot_pot')).toBe('HOT POT')
+    expect(cuisineLabel('constructor')).toBe('CONSTRUCTOR')
+    expect(cuisineLabel('')).toBeNull()
+    expect(cuisineLabel(undefined)).toBeNull()
+  })
+  it('solo muestra horarios sencillos', () => {
+    expect(simpleHours('24/7')).toBe('24 H')
+    expect(simpleHours('09:30-16:30')).toBe('9:30–16:30')
+    expect(simpleHours('Mo-Su 11:00-22:00')).toBe('11:00–22:00')
+    expect(simpleHours('Mo-Fr 09:00-17:00; Sa off')).toBeNull()
+    expect(simpleHours('09:00-12:00,13:00-17:00')).toBeNull()
+    expect(simpleHours('Tu-Su 09:00-17:00')).toBeNull()
+    expect(simpleHours('99:00-17:00')).toBeNull()
+    expect(simpleHours(null)).toBeNull()
+  })
+  const one = (tags: Record<string, string>) =>
+    parsePois({ elements: [{ type: 'node', id: 1, lat: 35, lon: 135, tags: { amenity: 'cafe', name: 'X', ...tags } }] })[0]
+  it('saca el archivo de Commons y el identificador de Wikidata', () => {
+    expect(one({ wikimedia_commons: 'File:A b.jpg' }).commonsFile).toBe('File:A b.jpg')
+    expect(one({ wikimedia_commons: 'Category:Kioto', image: 'File:C.jpg' }).commonsFile).toBe('File:C.jpg')
+    expect(one({ image: 'https://commons.wikimedia.org/wiki/File:%E5%AF%BA_1.jpg?uselang=es' }).commonsFile).toBe('File:寺_1.jpg')
+    expect(one({ image: 'https://commons.wikimedia.org/wiki/File:%E5.jpg' }).commonsFile).toBeNull()
+    expect(one({ image: 'https://example.com/foto.jpg' }).commonsFile).toBeNull()
+    expect(one({ wikidata: 'Q42' }).wikidata).toBe('Q42')
+    expect(one({ wikidata: 'Q42;Q43' }).wikidata).toBeNull()
+  })
+  it('rellena cocina y horario', () => {
+    expect(one({ cuisine: 'sushi', opening_hours: '10:00-20:00' })).toMatchObject({ cuisine: 'SUSHI', hours: '10:00–20:00' })
+  })
+})
+
+describe('nombres sobre el mapa', () => {
+  const screen = { width: 360, height: 640 }
+  const pt = (id: string, x: number, y: number) => ({ id, x, y, name: 'Nombre' })
+
+  it('proyecta la región a píxeles', () => {
+    const region = { latitude: 35, longitude: 135, latitudeDelta: 0.02, longitudeDelta: 0.01 }
+    const mid = toScreen({ lat: 35, lng: 135 }, region, screen)
+    expect([mid.x, mid.y]).toEqual([180, 320])
+    const corner = toScreen({ lat: 35.01, lng: 135.005 }, region, screen)
+    expect(Math.round(corner.x)).toBe(360)
+    expect(Math.round(corner.y)).toBe(0)
+  })
+  it('a la derecha por defecto y a la izquierda en el borde', () => {
+    expect(placeLabels([pt('a', 100, 100), pt('b', 340, 300)], screen)).toEqual({ a: 'right', b: 'left' })
+  })
+  it('en un grupo de tres, el tercero se queda sin nombre', () => {
+    expect(placeLabels([pt('a', 180, 100), pt('b', 180, 106), pt('c', 180, 112)], screen)).toEqual({ a: 'right', b: 'left' })
+  })
+  it('respeta el tope, los obstáculos y la pantalla', () => {
+    const far = [pt('a', 100, 100), pt('b', 100, 200), pt('c', 100, 300)]
+    expect(Object.keys(placeLabels(far, { ...screen, max: 2 }))).toEqual(['a', 'b'])
+    expect(placeLabels([pt('a', 100, 100)], { ...screen, obstacles: [{ x: 120, y: 90, w: 26, h: 26 }] })).toEqual({ a: 'left' })
+    expect(placeLabels([pt('a', -5, 100), pt('b', 100, 700)], screen)).toEqual({})
+  })
+})
+
+describe('detourMin', () => {
+  it('resta el tramo directo, sin bajar de cero', () => {
+    expect(detourMin(6, 9, 10)).toBe(5)
+    expect(detourMin(3, 3, 10)).toBe(0)
+    expect(detourMin(7, 0, 0)).toBe(7)
+  })
+  it('null si falta algún tiempo', () => {
+    expect(detourMin(null, 9, 10)).toBeNull()
+    expect(detourMin(6, undefined, 10)).toBeNull()
+    expect(detourMin(6, 9, null)).toBeNull()
   })
 })

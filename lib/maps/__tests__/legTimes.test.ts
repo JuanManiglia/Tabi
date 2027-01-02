@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { directionsParams, durationFromDirections, legKey, parseLegRequests } from '../legTimes'
+import { directionsParams, durationFromDirections, legKey, parseLegRequests, pathFromDirections } from '../legTimes'
 
 const A = { lat: 35.7148, lng: 139.7967 }
 const B = { lat: 35.7101, lng: 139.8107 }
@@ -73,5 +73,19 @@ describe('durationFromDirections', () => {
     expect(durationFromDirections({ status: 'OK', routes: [{ legs: [] }] })).toBeNull()
     expect(durationFromDirections({ status: 'OK', routes: [{ legs: [{}] }] })).toBeNull()
     expect(durationFromDirections(null)).toBeNull()
+  })
+})
+
+describe('pathFromDirections', () => {
+  it('saca el trazado resumido de la primera ruta', () => {
+    expect(pathFromDirections({ status: 'OK', routes: [{ overview_polyline: { points: 'abc' } }, { overview_polyline: { points: 'zzz' } }] })).toBe('abc')
+  })
+  it('null sin trazado', () => {
+    expect(pathFromDirections(null)).toBeNull()
+    expect(pathFromDirections({})).toBeNull()
+    expect(pathFromDirections({ routes: [] })).toBeNull()
+    expect(pathFromDirections({ routes: [{}] })).toBeNull()
+    expect(pathFromDirections({ routes: [{ overview_polyline: { points: '' } }] })).toBeNull()
+    expect(pathFromDirections({ routes: [{ overview_polyline: { points: 3 } }] })).toBeNull()
   })
 })

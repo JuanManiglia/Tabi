@@ -15,10 +15,16 @@ export type Poi = {
   group: PoiGroup | null // null: icono propio del mapa, sin clasificar
   label: string          // 'RESTAURANTE'
   category: 'food' | 'shopping' | 'attraction' | 'nature' | 'custom' // columna places.category
+  cuisine: string | null     // 'RAMEN'
+  hours: string | null       // '9:30–16:30', solo horarios sencillos
+  commonsFile: string | null // 'File:Nombre.jpg' de Wikimedia Commons
+  wikidata: string | null    // 'Q123'
 }
 
 export const MAX_SIDE_M = 4000
 export const MAX_SHOWN = 60
+// Margen para dar por bueno el lugar de Google al buscarlo por su nombre.
+export const SAME_PLACE_M = 150
 const M_PER_DEG = 111320
 
 const FOOD_AMENITY: Record<string, string> = {
@@ -106,6 +112,47 @@ export function classify(tags: Record<string, unknown>): Kind | null {
   return null
 }
 
+const CUISINE: Record<string, string> = {
+  japanese: 'JAPONESA', ramen: 'RAMEN', sushi: 'SUSHI', noodle: 'FIDEOS', udon: 'UDON', soba: 'SOBA', yakitori: 'YAKITORI',
+  yakiniku: 'YAKINIKU', tempura: 'TEMPURA', tonkatsu: 'TONKATSU', okonomiyaki: 'OKONOMIYAKI', takoyaki: 'TAKOYAKI', curry: 'CURRY',
+  coffee_shop: 'CAFÉ', cake: 'PASTELES', ice_cream: 'HELADOS', burger: 'HAMBURGUESAS', pizza: 'PIZZA', italian: 'ITALIANA',
+  chinese: 'CHINA', korean: 'COREANA', indian: 'INDIA', french: 'FRANCESA', seafood: 'MARISCO', bakery: 'PANADERÍA', tea: 'TÉ',
+  sweets: 'DULCES', dessert: 'DULCES', izakaya: 'IZAKAYA', kaiseki: 'KAISEKI', unagi: 'ANGUILA', gyoza: 'GYOZA',
+}
+
+// Etiqueta `cuisine`: se toma el primer valor.
+export function cuisineLabel(raw: unknown): string | null {
+  const first = (str(raw) ?? '').split(';')[0].trim()
+  if (!first) return null
+  const key = first.toLowerCase()
+  return Object.prototype.hasOwnProperty.call(CUISINE, key) ? CUISINE[key] : first.replace(/_/g, ' ').toUpperCase()
+}
+
+// Etiqueta `opening_hours`: solo los casos evidentes; ante la duda, nada.
+export function simpleHours(raw: unknown): string | null {
+  const text = str(raw)
+  if (text === '24/7') return '24 H'
+  const m = text ? /^(?:Mo-Su\s+)?(\d{1,2}):(\d{2})-(\d{1,2}):(\d{2})$/.exec(text) : null
+  if (!m || Number(m[1]) > 24 || Number(m[3]) > 24 || Number(m[2]) > 59 || Number(m[4]) > 59) return null
+  return `${Number(m[1])}:${m[2]}–${Number(m[3])}:${m[4]}`
+}
+
+// Foto en Wikimedia Commons enlazada desde el propio objeto del mapa.
+function commonsFileOf(tags: Record<string, unknown>): string | null {
+  const commons = str(tags.wikimedia_commons)
+  if (commons && commons.indexOf('File:') === 0) return commons
+  const image = str(tags.image)
+  if (!image) return null
+  if (image.indexOf('File:') === 0) return image
+  const m = /^https:\/\/commons\.wikimedia\.org\/wiki\/(File:[^?#]+)/.exec(image)
+  if (!m) return null
+  try {
+    return decodeURIComponent(m[1])
+  } catch {
+    return null
+  }
+}
+
 // Respuesta de Overpass → puntos. Tolerante: descarta lo que no tenga nombre,
 // posición o tipo reconocido.
 export function parsePois(json: unknown): Poi[] {
@@ -126,7 +173,12 @@ export function parsePois(json: unknown): Poi[] {
     if (seen[id]) continue
     seen[id] = true
     const ja = str(tags['name:ja']) ?? local
-    out.push({ id, name, nameJa: ja && ja !== name ? ja : null, lat, lng, ...kind })
+    const qid = str(tags.wikidata)
+    out.push({
+      id, name, nameJa: ja && ja !== name ? ja : null, lat, lng, ...kind,
+      cuisine: cuisineLabel(tags.cuisine), hours: simpleHours(tags.opening_hours),
+      commonsFile: commonsFileOf(tags), wikidata: qid && /^Q\d+$/.test(qid) ? qid : null,
+    })
   }
   return out
 }
@@ -216,4 +268,59 @@ export function visiblePois(pois: Poi[], group: PoiGroup | null, max: number = M
     for (const l of lists) if (i < l.length && out.length < max) out.push(l[i])
   }
   return out
+}
+
+// Posición en píxeles dentro de la región visible del mapa (x hacia el este, y hacia el sur).
+export function toScreen(
+  p: LatLng,
+  region: { latitude: number; longitude: number; latitudeDelta: number; longitudeDelta: number },
+  size: { width: number; height: number },
+): { x: number; y: number } {
+  return {
+    x: size.width * (0.5 + (p.lng - region.longitude) / region.longitudeDelta),
+    y: size.height * (0.5 - (p.lat - region.latitude) / region.latitudeDelta),
+  }
+}
+
+type Rect = { x: number; y: number; w: number; h: number }
+const overlaps = (a: Rect, b: Rect) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
+
+const MARK = 22
+const LABEL_H = 18
+const LABEL_GAP = 4
+
+// A qué lado de cada marca cabe su nombre sin pisar marcas, obstáculos ni otros
+// nombres. `points` va por prioridad; sin entrada en el resultado no hay nombre.
+export function placeLabels(
+  points: { id: string; x: number; y: number; name: string }[],
+  opts: { width: number; height: number; obstacles?: Rect[]; max?: number },
+): Record<string, 'right' | 'left'> {
+  const max = opts.max ?? 24
+  const marks = points.map(p => ({ x: p.x - MARK / 2, y: p.y - MARK / 2, w: MARK, h: MARK }))
+  const taken: Rect[] = (opts.obstacles ?? []).slice()
+  const out: Record<string, 'right' | 'left'> = {}
+  let count = 0
+  for (let i = 0; i < points.length && count < max; i++) {
+    const p = points[i]
+    if (p.x < 0 || p.x > opts.width || p.y < 0 || p.y > opts.height) continue
+    const w = Math.min(150, 12 + 6.2 * p.name.length)
+    for (const side of ['right', 'left'] as const) {
+      const x = side === 'right' ? p.x + MARK / 2 + LABEL_GAP : p.x - MARK / 2 - LABEL_GAP - w
+      const box = { x, y: p.y - LABEL_H / 2, w, h: LABEL_H }
+      if (box.x < 0 || box.y < 0 || box.x + box.w > opts.width || box.y + box.h > opts.height) continue
+      if (marks.some((m, k) => k !== i && overlaps(box, m)) || taken.some(t => overlaps(box, t))) continue
+      taken.push(box)
+      out[p.id] = side
+      count++
+      break
+    }
+  }
+  return out
+}
+
+// Minutos que añade pasar por el punto: los dos tramos nuevos menos el directo
+// (nunca negativo). null si falta alguno.
+export function detourMin(toP: number | null | undefined, fromP: number | null | undefined, direct: number | null | undefined): number | null {
+  if (toP == null || fromP == null || direct == null) return null
+  return Math.max(0, toP + fromP - direct)
 }

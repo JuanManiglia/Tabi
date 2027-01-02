@@ -22,7 +22,7 @@ import { DARK_MAP } from '../../../ui/mapStyle'
 import { GuideChip } from '../../../ui/GuideChip'
 import { useDayPlan } from '../../../data/dayPlan'
 import { useFileOpener } from '../../../ui/useFileOpener'
-import { openStatus } from '@/lib/places/card'
+import { mondayIndex, openStatus, ratingLabel, telUrl } from '@/lib/places/card'
 import { matchBookings } from '@/lib/itinerary/fixed'
 
 const HERO_H = 320
@@ -236,11 +236,8 @@ export default function Lugar() {
   const photos = cardPhotos.length > 0 ? cardPhotos : place.photoUrl ? [place.photoUrl] : []
   const hasPhoto = photos.length > 0
   const open = card ? openStatus(card, new Date()) : null
-  // weekdayText empieza en lunes; getDay() en domingo.
-  const todayIdx = (new Date().getDay() + 6) % 7
-  const ratingValue = card?.rating != null
-    ? `${card.rating.toFixed(1)} ★${card.ratingCount != null ? ` · ${card.ratingCount >= 1000 ? `${Math.round(card.ratingCount / 100) / 10}K` : card.ratingCount}` : ''}`
-    : null
+  const todayIdx = mondayIndex(new Date())
+  const ratingValue = card ? ratingLabel(card) : null
   // Hora fija tal cual; la calculada lleva "~" para que se vea que es estimada.
   const planRow = dayPlan.rows[place.id]
   const timeValue = place.pinned
@@ -364,7 +361,7 @@ export default function Lugar() {
                   </Tap>
                 ) : null}
                 {card.phone ? (
-                  <Tap accessibilityRole="link" onPress={() => { void Linking.openURL(`tel:${card.phone!.replace(/[^+\d]/g, '')}`) }} style={{ flex: 1, height: 48, borderWidth: 1, borderColor: t.line, alignItems: 'center', justifyContent: 'center' }}>
+                  <Tap accessibilityRole="link" onPress={() => { void Linking.openURL(telUrl(card.phone!)) }} style={{ flex: 1, height: 48, borderWidth: 1, borderColor: t.line, alignItems: 'center', justifyContent: 'center' }}>
                     <Text style={{ fontFamily: font.mono600, fontSize: 12, color: t.fg, letterSpacing: 0.72 }}>LLAMAR</Text>
                   </Tap>
                 ) : null}

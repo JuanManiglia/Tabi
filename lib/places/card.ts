@@ -28,6 +28,7 @@ export type PlaceCard = {
   // Horario prestado de otra ficha de Google del mismo sitio (ver pickSibling).
   hoursFrom?: { placeId: string; name: string } | null
   hoursLooked?: boolean     // ya se buscó una ficha hermana con horario (la haya o no)
+  typeLabel?: string | null // primaryTypeDisplayName.text ('Agencia inmobiliaria'); las fichas ya guardadas no lo tienen
 }
 
 export const CARD_FIELD_MASK = [
@@ -44,6 +45,7 @@ export const CARD_FIELD_MASK = [
   'types',
   'location',
   'formattedAddress',
+  'primaryTypeDisplayName',
 ].join(',')
 
 export const CARD_TTL_DAYS = 30
@@ -96,6 +98,7 @@ export function toPlaceCard(placeId: string, google: unknown, nowIso: string): P
     lat: isObj(g.location) ? num(g.location.latitude) : null,
     lng: isObj(g.location) ? num(g.location.longitude) : null,
     address: str(g.formattedAddress),
+    typeLabel: isObj(g.primaryTypeDisplayName) ? str(g.primaryTypeDisplayName.text) : null,
   }
 }
 
@@ -113,6 +116,27 @@ const pad = (n: number) => String(n).padStart(2, '0')
 const hhmm = (p: { hour: number; minute: number }) => `${pad(p.hour)}:${pad(p.minute)}`
 const minOfWeek = (p: { day: number; hour: number; minute: number }) => p.day * 1440 + p.hour * 60 + p.minute
 const DAYS = ['DOM', 'LUN', 'MAR', 'MIÉ', 'JUE', 'VIE', 'SÁB']
+
+// '4.5 ★ · 1.2K'; null si no hay valoración.
+export function ratingLabel(card: Pick<PlaceCard, 'rating' | 'ratingCount'>): string | null {
+  if (card.rating == null) return null
+  const n = card.ratingCount
+  return `${card.rating.toFixed(1)} ★${n != null ? ` · ${n >= 1000 ? `${Math.round(n / 100) / 10}K` : n}` : ''}`
+}
+
+// Posición de hoy en weekdayText, que empieza en lunes (getDay() empieza en domingo).
+export function mondayIndex(date: Date): number {
+  return (date.getDay() + 6) % 7
+}
+
+// Solo el dominio, sin esquema, 'www.' ni ruta. A mano: el URL de React Native está incompleto.
+export function webHost(url: string): string {
+  return url.trim().replace(/^[a-z][a-z0-9+.-]*:\/\//i, '').split(/[/?#]/)[0].replace(/^www\./i, '')
+}
+
+export function telUrl(phone: string): string {
+  return `tel:${phone.replace(/[^+\d]/g, '')}`
+}
 
 // Estado con la hora local del dispositivo (en el viaje coincide con la del lugar).
 export function openStatus(card: PlaceCard, now: Date): { state: 'open' | 'closed' | 'unknown'; label: string } {
@@ -215,6 +239,13 @@ export function dayBands(card: Pick<PlaceCard, 'periods'>, weekday: number): Day
 export function fitsBands(bands: DayBand[] | null, startMin: number, stayMin: number): boolean {
   if (bands == null) return true
   return bands.some(b => startMin >= b.openMin && startMin + stayMin <= b.closeMin)
+}
+
+// ¿Está abierto ese día de la semana (0 = domingo) en ese minuto? null = sin horario.
+export function isOpenAt(card: Pick<PlaceCard, 'periods'>, weekday: number, minutesOfDay: number): boolean | null {
+  const bands = dayBands(card, weekday)
+  if (bands === null) return null
+  return bands === 'always' || bands.some(b => minutesOfDay >= b.openMin && minutesOfDay < b.closeMin)
 }
 
 // Lo mismo con la hora escrita ('HH:MM'). Una hora que no se entiende ('--:--')

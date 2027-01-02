@@ -32,6 +32,25 @@ export type DayPlan = {
   places: Stop[]
 }
 
+// Los puntos de guía heredan el modo de transporte elegido en la parada de la que se viene.
+export function inheritModes<T extends { via?: boolean; nextMode: string | null }>(route: T[]): T[] {
+  let mode: string | null = null
+  return route.map(s => {
+    if (s.via) return { ...s, nextMode: mode }
+    mode = s.nextMode
+    return s
+  })
+}
+
+// El tramo entre dos puntos seguidos, con la misma clave en el horario y en el mapa.
+type LegNode = { lat: number | null; lng: number | null; nextMode: string | null; googlePlaceId?: string | null }
+export function legBetween(a: LegNode, b: LegNode, mode = legMode(a, b)): LegRequest | null {
+  if (!mode || a.lat == null || a.lng == null || b.lat == null || b.lng == null) return null
+  const from = { lat: a.lat, lng: a.lng, placeId: a.googlePlaceId }
+  const to = { lat: b.lat, lng: b.lng, placeId: b.googlePlaceId }
+  return { key: legKey(from, to, mode), from, to, mode }
+}
+
 export function useDayPlan(day: Day | undefined, stops: Stop[], bookings: Booking[], enabled: boolean): DayPlan {
   const startMin = day?.startMin ?? day?.tripStartMin ?? DEFAULT_START_MIN
   const now = new Date()
@@ -75,11 +94,8 @@ export function useDayPlan(day: Day | undefined, stops: Stop[], bookings: Bookin
     for (let i = 0; i < chain.length - 1; i++) {
       const a = chain[i]
       const b = chain[i + 1]
-      const mode = legMode(a, b)
-      if (!mode || a.lat == null || a.lng == null || b.lat == null || b.lng == null) continue
-      const from = { lat: a.lat, lng: a.lng, placeId: a.googlePlaceId }
-      const to = { lat: b.lat, lng: b.lng, placeId: b.googlePlaceId }
-      legs.push({ key: legKey(from, to, mode), from, to, mode, segment: segmentKey(a.id, b.id) })
+      const leg = legBetween(a, b)
+      if (leg) legs.push({ ...leg, segment: segmentKey(a.id, b.id) })
     }
   }
   const legTimes = useLegTimes(legs, enabled)

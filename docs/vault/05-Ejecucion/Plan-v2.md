@@ -182,6 +182,11 @@ atribución, propias).
   con lugares del catálogo; cada una entra como un cambio más de la lista.
 - Pendiente: receta en la cuenta (otros dispositivos) e historial de lo cambiado a
   mano dentro del viaje ya guardado.
+- Idea apuntada (2 ene 2027), sin fecha: botón «Recomiéndame» en «Qué hay cerca».
+  Con los gustos del viaje y el plan del día, la IA marca tres puntos y dice por
+  qué (de camino, abierto a esa hora, encaja con lo elegido). La ficha del punto no
+  lleva IA: enseña datos de Google y un cálculo de desvío y horario. Se decide junto
+  con el límite de usos de IA por usuario.
 
 ### V17 · En la calle, la ficha es el centro
 **Decisión:** tocar una parada en Hoy abre su ficha a pantalla completa con un mapa

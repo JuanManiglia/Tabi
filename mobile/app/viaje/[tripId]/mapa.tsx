@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Modal, Platform, Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native'
 import MapView, { Marker, Polyline } from 'react-native-maps'
 import * as Location from 'expo-location'
@@ -18,17 +18,31 @@ import { subscribeTrip } from '../../../data/remote'
 import { useSession } from '../../../data/auth'
 import { getUi, setUi } from '../../../data/uiState'
 import { pad2, pickDayIndex, routeOfDay, selectDays, stopsOfDay, toStop, withVias } from '../../../data/places'
-import { boxFromCorners, boxTooBig, dedupePois, distanceToPathM, visiblePois } from '@/lib/places/nearby'
+import { boxFromCorners, boxTooBig, dedupePois, detourMin, distanceToPathM, insertionIndex, placeLabels, toScreen, visiblePois } from '@/lib/places/nearby'
 import type { Poi, PoiGroup } from '@/lib/places/nearby'
 import { loadNearby } from '../../../data/nearby'
-import { PoiFilters, PointCard } from '../../../ui/map/NearbyUi'
+import { prefetchCards, useCard } from '../../../data/cards'
+import { loadPoiPhoto, resolvePlace } from '../../../data/poiPhoto'
+import type { PoiPhoto } from '../../../data/poiPhoto'
+import { PoiFilters, PoiMarker, PoiTag, PointCard } from '../../../ui/map/NearbyUi'
 import { ViaSheet } from '../../../ui/map/ViaSheet'
 import { addPoint, enrichStop, pointOf } from '../../../ui/map/addPoint'
 import { removeFromRoute } from '../../../ui/map/viaActions'
-import { useDayPlan } from '../../../data/dayPlan'
+import { inheritModes, legBetween, useDayPlan } from '../../../data/dayPlan'
+import { useLegPaths, useLegTimes } from '../../../data/routes'
+import type { LegRequest } from '../../../data/routes'
+import { legMode } from '@/lib/itinerary/dayPlan'
+import { isTransitLeg } from '@/lib/maps/legTimes'
+import { fmtHM, parseHM } from '@/lib/trips/schedule'
+import { isOpenAt } from '@/lib/places/card'
 import { useTripDocs } from '../../../data/docs'
 
 const GAP = 8
+
+const hasPoint = (s: { lat: number | null; lng: number | null }) => s.lat != null && s.lng != null
+// El hotel o el punto elegido como extremo de un tramo: sin modo puesto a mano.
+const nodeOf = (p: { lat: number; lng: number }) => ({ lat: p.lat, lng: p.lng, nextMode: null, googlePlaceId: null })
+const latLng = (p: { lat: number; lng: number }) => ({ latitude: p.lat, longitude: p.lng })
 
 export default function Mapa() {
   const t = useTheme()
@@ -86,7 +100,8 @@ export default function Mapa() {
   const dayRoute = routeOfDay(view, shownDayId)
   const vias = dayRoute.filter((s): s is typeof s & { lat: number; lng: number } => s.via && s.lat != null && s.lng != null)
   // El recorrido que se dibuja: las paradas tal como se enseñan, con los puntos de guía en su hueco.
-  const path = withVias(shown, dayRoute).map(pointOf).filter((p): p is NonNullable<typeof p> => p != null)
+  const drawn = inheritModes(withVias(shown, dayRoute)).filter(hasPoint)
+  const path = drawn.map(pointOf).filter((p): p is NonNullable<typeof p> => p != null)
 
   // «Qué hay cerca»: puntos de OpenStreetMap de la zona visible, y el elegido.
   const [pois, setPois] = useState<Poi[] | null>(null)
@@ -102,7 +117,50 @@ export default function Mapa() {
   const liveView = useRef(view)
   useEffect(() => { liveView.current = view })
   // Lo que ya está en el viaje no se ofrece.
-  const nearbyShown = pois ? visiblePois(dedupePois(pois, view.places.map(toStop)), poiGroup) : []
+  const nearbyShown = useMemo(() => (pois ? visiblePois(dedupePois(pois, view.places.map(toStop)), poiGroup) : []), [pois, view.places, poiGroup])
+  // Región visible y ancho del mapa: para saber dónde caben los nombres.
+  const [region, setRegion] = useState<{ latitude: number; longitude: number; latitudeDelta: number; longitudeDelta: number } | null>(null)
+  const [mapW, setMapW] = useState(0)
+  // Foto del punto elegido; mientras no haya resultado suyo, se está buscando.
+  const [shot, setShot] = useState<{ id: string; photo: PoiPhoto | null } | null>(null)
+  useEffect(() => {
+    if (!picked) return
+    let alive = true
+    void loadPoiPhoto(picked).then(photo => { if (alive) setShot({ id: picked.id, photo }) })
+    return () => {
+      alive = false
+      setShot(null)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [picked?.id])
+  // Ficha de Google del punto elegido: se carga sola al tocarlo. `done`: ya no hay nada más que esperar.
+  const withCard = !isDemo && session != null
+  const [place, setPlace] = useState<{ id: string; placeId: string | null; done: boolean } | null>(null)
+  useEffect(() => {
+    if (!picked || !withCard) return
+    const id = picked.id
+    let alive = true
+    void (async () => {
+      const res = await resolvePlace(picked)
+      if (!alive) return
+      if (!res.ok) {
+        setPlace({ id, placeId: null, done: true })
+        if (res.reason === 'límite') setNotice('LÍMITE DE BÚSQUEDAS ALCANZADO: PRUEBA MÁS TARDE')
+        if (res.reason === 'sin red') setNotice('SIN CONEXIÓN: NO SE PUEDE CARGAR LA FICHA')
+        return
+      }
+      setPlace({ id, placeId: res.placeId, done: false })
+      await prefetchCards([res.placeId])
+      if (alive) setPlace({ id, placeId: res.placeId, done: true })
+    })()
+    return () => {
+      alive = false
+      setPlace(null)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [picked?.id, withCard])
+  const found = picked && place?.id === picked.id ? place : null
+  const card = useCard(found?.placeId ?? null)
   const exists = (id: string) => liveView.current.places.some(p => p.id === id)
 
   useEffect(() => {
@@ -130,6 +188,9 @@ export default function Mapa() {
     try {
       const bounds = await map.current?.getMapBoundaries()
       if (!bounds) return
+      // Por si el mapa aún no ha avisado de su región.
+      const { northEast: ne, southWest: sw } = bounds
+      setRegion({ latitude: (ne.latitude + sw.latitude) / 2, longitude: (ne.longitude + sw.longitude) / 2, latitudeDelta: ne.latitude - sw.latitude, longitudeDelta: ne.longitude - sw.longitude })
       const box = boxFromCorners(bounds.northEast, bounds.southWest)
       if (boxTooBig(box)) {
         setNotice('ACERCA EL MAPA PARA VER QUÉ HAY CERCA')
@@ -181,6 +242,81 @@ export default function Mapa() {
   const next = shown.find(s => !s.visited)
   const selected = geo.find(x => x.s.id === selectedId) ?? geo.find(x => x.s === next) ?? geo[0] ?? null
   const cardW = Math.min(win.width - 72, 340)
+
+  // El recorrido tramo a tramo: hotel de salida, paradas y puntos de guía, hotel de vuelta.
+  const nodes = [...(base.start ? [nodeOf(base.start)] : []), ...drawn, ...(base.end ? [nodeOf(base.end)] : [])]
+  const segments = nodes.slice(1).map((b, i) => ({ from: nodes[i], to: b, leg: legBetween(nodes[i], b) }))
+
+  // Desvío si el punto elegido entrara en el día: tramos A→P y P→B donde lo pondría «añadir».
+  let detour: { toP: LegRequest | null; fromP: LegRequest | null; direct: LegRequest | null; leaveMin: number | null } | null = null
+  if (picked && withCard && !previewing && day) {
+    const route = inheritModes(routeOfDay(view, day.id))
+    const at = insertionIndex(picked, route.map(pointOf), { start: dayPlan.base.start, end: dayPlan.base.end })
+    const before = route.slice(0, at).filter(hasPoint)
+    const prev = before[before.length - 1]
+    const a = prev ?? (dayPlan.base.start ? nodeOf(dayPlan.base.start) : null)
+    const next = route.slice(at).filter(hasPoint)[0] ?? (dayPlan.base.end ? nodeOf(dayPlan.base.end) : null)
+    const p = nodeOf(picked)
+    const mode = a ? legMode(a, next ?? p) : next ? legMode(p, next) : null
+    if (route.some(hasPoint) && mode) {
+      // A una parada que se añade cerca se va andando.
+      const own = isTransitLeg(mode) ? 'WALKING' : mode
+      // Hora de salida de A: la del hotel, o la de la parada más lo que se está en ella.
+      const row = prev ? dayPlan.rows[prev.id] : null
+      const arrived = parseHM(prev ? row?.time : dayPlan.base.start?.time)
+      detour = {
+        toP: a ? legBetween(a, p, own) : null,
+        fromP: next ? legBetween(p, next, own) : null,
+        direct: a && next ? legBetween(a, next) : null,
+        leaveMin: a && arrived != null ? arrived + (row?.stayMin ?? 0) : null,
+      }
+    }
+  }
+  const detourLegs = [detour?.toP, detour?.fromP].filter((l): l is LegRequest => l != null)
+  const paths = useLegPaths([...segments.map(s => s.leg).filter((l): l is LegRequest => l != null), ...detourLegs], withCard)
+  const times = useLegTimes(detour?.direct ? [...detourLegs, detour.direct] : detourLegs, withCard)
+  let pickedFit: { detourMin: number | null; arriveAt: string | null; openThen: boolean | null } | null = null
+  if (detour) {
+    const minutes = (l: LegRequest | null) => (l ? times[l.key] : null)
+    const toP = minutes(detour.toP)
+    const fromP = minutes(detour.fromP)
+    // En un extremo del día solo hay un tramo y ese es el desvío.
+    const extra = detour.toP && detour.fromP ? detourMin(toP, fromP, minutes(detour.direct)) : (detour.toP ? toP : fromP) ?? null
+    const arrive = detour.leaveMin != null && toP != null ? detour.leaveMin + toP : null
+    // Pasada la medianoche cuenta el horario del día siguiente.
+    const openThen = arrive != null && card && day?.date ? isOpenAt(card, (new Date(`${day.date}T12:00:00`).getDay() + Math.floor(arrive / 1440)) % 7, arrive % 1440) : null
+    pickedFit = { detourMin: extra, arriveAt: arrive != null ? fmtHM(arrive) : null, openThen }
+  }
+  const routeColor = t.isDark ? '#9DA1A6' : '#5C6166'
+
+  const picture = picked && shot?.id === picked.id ? shot : null
+  const photoState = !picture ? 'loading' : picture.photo ? 'ready' : 'none'
+
+  // Marcas de paradas y hotel (y el icono del mapa elegido): los nombres no las pisan.
+  const blocks = [
+    ...geo.map(x => ({ lat: x.s.lat, lng: x.s.lng })),
+    ...hotels.map(h => ({ lat: h.lat, lng: h.lng })),
+    ...(picked && picked.group == null ? [{ lat: picked.lat, lng: picked.lng }] : []),
+  ]
+  const blocksKey = blocks.map(b => `${b.lat},${b.lng}`).join(';')
+  const labels = useMemo((): Record<string, 'right' | 'left'> => {
+    if (!region || !mapW || !(region.longitudeDelta > 0) || !(region.latitudeDelta > 0)) return {}
+    // El alto de la zona visible sale de la escala horizontal (Mercator): así no
+    // dependen los cálculos de los márgenes del mapa.
+    const size = { width: mapW, height: mapW * region.latitudeDelta / (region.longitudeDelta * Math.cos(region.latitude * Math.PI / 180)) }
+    const ordered = picked ? [...nearbyShown.filter(p => p.id === picked.id), ...nearbyShown.filter(p => p.id !== picked.id)] : nearbyShown
+    return placeLabels(
+      ordered.map(p => ({ id: p.id, name: p.name, ...toScreen(p, region, size) })),
+      {
+        ...size,
+        obstacles: blocks.map(b => {
+          const at = toScreen(b, region, size)
+          return { x: at.x - 13, y: at.y - 13, w: 26, h: 26 }
+        }),
+      },
+    )
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [nearbyShown, picked?.id, region, mapW, blocksKey])
 
   const fit = () => {
     const all = [...path, ...hotels]
@@ -268,6 +404,8 @@ export default function Mapa() {
         <MapView
           ref={map}
           style={{ flex: 1 }}
+          onLayout={e => setMapW(e.nativeEvent.layout.width)}
+          onRegionChangeComplete={r => setRegion(r)}
           customMapStyle={t.isDark ? DARK_MAP : []}
           userInterfaceStyle={t.isDark ? 'dark' : 'light'}
           showsUserLocation={located}
@@ -280,24 +418,31 @@ export default function Mapa() {
           onPoiClick={Platform.OS === 'android' ? e => {
             const { coordinate, name, placeId } = e.nativeEvent
             const [first, second] = name.split('\n')
-            setPicked({ id: `map/${placeId}`, name: first.trim(), nameJa: second?.trim() || null, lat: coordinate.latitude, lng: coordinate.longitude, group: null, label: 'LUGAR DEL MAPA', category: 'custom' })
+            setPicked({ id: `map/${placeId}`, name: first.trim(), nameJa: second?.trim() || null, lat: coordinate.latitude, lng: coordinate.longitude, group: null, label: 'LUGAR DEL MAPA', category: 'custom', cuisine: null, hours: null, commonsFile: null, wikidata: null })
           } : undefined}
           initialRegion={first
             ? { latitude: first.lat, longitude: first.lng, latitudeDelta: 0.05, longitudeDelta: 0.05 }
             : { latitude: 36.2, longitude: 138.2, latitudeDelta: 12, longitudeDelta: 12 }}
         >
-          {path.length + hotels.length > 1 ? (
-            <Polyline
-              coordinates={[
-                ...(base.start ? [{ latitude: base.start.lat, longitude: base.start.lng }] : []),
-                ...path.map(p => ({ latitude: p.lat, longitude: p.lng })),
-                ...(base.end ? [{ latitude: base.end.lat, longitude: base.end.lng }] : []),
-              ]}
-              strokeColor={t.isDark ? '#9DA1A6' : '#5C6166'}
-              strokeWidth={2}
-              lineDashPattern={[8, 6]}
-            />
-          ) : null}
+          {/* Continua: trazado real. Discontinua: recta. De puntos: en tren o bus, sin trazado. */}
+          {segments.map(({ from, to, leg }, i) => {
+            const real = leg ? paths[leg.key] : undefined
+            const style = real ? 'real' : withCard && leg && isTransitLeg(leg.mode) ? 'transit' : 'straight'
+            return (
+              // El tipo va en la clave: Android no quita el punteado a una línea ya pintada.
+              <Polyline
+                key={`leg-${i}-${style}`}
+                coordinates={real ? real.map(latLng) : [latLng({ lat: from.lat!, lng: from.lng! }), latLng({ lat: to.lat!, lng: to.lng! })]}
+                strokeColor={routeColor}
+                strokeWidth={2}
+                lineDashPattern={style === 'real' ? undefined : style === 'transit' ? [2, 8] : [8, 6]}
+              />
+            )
+          })}
+          {/* Cómo se desviaría el día con el punto elegido */}
+          {detourLegs.map((leg, i) => (
+            <Polyline key={`detour-${i}-${leg.key}`} coordinates={(paths[leg.key] ?? [leg.from, leg.to]).map(latLng)} strokeColor={t.accent} strokeWidth={3} lineDashPattern={[8, 6]} zIndex={1} />
+          ))}
           {hotels.map(h => (
             <Marker key={`hotel-${h.lat},${h.lng}`} coordinate={{ latitude: h.lat, longitude: h.lng }} anchor={{ x: 0.5, y: 0.5 }} zIndex={0} accessibilityLabel={`Hotel: ${h.title}`}>
               <View style={{ width: 26, height: 26, backgroundColor: '#F2F0EA', borderWidth: 2, borderColor: '#0F1012', alignItems: 'center', justifyContent: 'center' }}>
@@ -312,13 +457,14 @@ export default function Mapa() {
               </View>
             </Marker>
           ))}
+          {nearbyShown.map(p => <PoiMarker key={`poi-${p.id}`} poi={p} on={picked?.id === p.id} onPress={() => setPicked(p)} />)}
+          {/* El nombre va en su propia marca; el lector de pantalla ya lee la del cuadrado. */}
           {nearbyShown.map(p => {
-            const on = picked?.id === p.id
+            const side = labels[p.id]
+            if (!side) return null
             return (
-              <Marker key={`poi-${p.id}`} coordinate={{ latitude: p.lat, longitude: p.lng }} anchor={{ x: 0.5, y: 0.5 }} zIndex={on ? 4 : 0} onPress={() => setPicked(p)} accessibilityLabel={`${p.label}: ${p.name}`}>
-                <View collapsable={false} style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}>
-                  <View style={{ width: 14, height: 14, backgroundColor: on ? '#F2F0EA' : '#0F1012', borderWidth: 1.5, borderColor: on ? '#0F1012' : '#9DA1A6' }} />
-                </View>
+              <Marker key={`tag-${p.id}-${side}`} coordinate={{ latitude: p.lat, longitude: p.lng }} anchor={{ x: side === 'right' ? 0 : 1, y: 0.5 }} zIndex={picked?.id === p.id ? 4 : 0} onPress={() => setPicked(p)} accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+                <PoiTag name={p.name} side={side} />
               </Marker>
             )
           })}
@@ -493,7 +639,12 @@ export default function Mapa() {
           <PointCard
             poi={picked}
             distanceM={distanceToPathM(picked, path)}
+            fit={pickedFit}
             canAdd={day != null && !previewing}
+            photo={picture?.photo ?? null}
+            photoState={photoState}
+            card={card}
+            cardState={!withCard ? 'off' : card ? 'ready' : found?.done ? 'missing' : 'loading'}
             onAdd={add}
             onClose={() => setPicked(null)}
             onHeight={setCardH}

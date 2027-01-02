@@ -1,14 +1,12 @@
-import { distanceM, insertionIndex } from '@/lib/places/nearby'
+import { insertionIndex } from '@/lib/places/nearby'
 import type { LatLng, Poi } from '@/lib/places/nearby'
 import { newId, newStopRow } from '@/lib/places/search'
 import { DEMO_TRIP_ID } from '../../data/demo'
 import { notifyGroup } from '../../data/live'
 import type { Stop } from '../../data/places'
-import { PHOTO_BASE, searchPlaces } from '../../data/search'
+import { resolvePlace } from '../../data/poiPhoto'
+import { PHOTO_BASE } from '../../data/search'
 import { mutate } from '../../data/tripStore'
-
-// Margen para dar por bueno el lugar de Google al buscarlo por su nombre.
-const SAME_PLACE_M = 150
 
 export const pointOf = (s: { lat: number | null; lng: number | null }): LatLng | null =>
   s.lat != null && s.lng != null ? { lat: s.lat, lng: s.lng } : null
@@ -44,10 +42,10 @@ export function addPoint(input: {
 // como está. `stillThere` evita escribir sobre algo que ya se ha quitado.
 export async function enrichStop(tripId: string, rowId: string, poi: Poi, stillThere: () => boolean): Promise<void> {
   if (tripId === DEMO_TRIP_ID) return
-  const res = await searchPlaces(poi.name, { lat: poi.lat, lng: poi.lng })
-  if (!res.ok || !stillThere()) return
-  const hit = res.hits.find(h => h.lat != null && h.lng != null && distanceM(poi, { lat: h.lat, lng: h.lng }) <= SAME_PLACE_M)
-  if (!hit) return
+  // Si el punto se acaba de tocar, la búsqueda ya está hecha.
+  const res = await resolvePlace(poi, { byName: true })
+  if (!res.ok || !res.hit || !stillThere()) return
+  const hit = res.hit
   const full = newStopRow({ id: rowId, tripId, dayId: '', sortOrder: 0, hit, photoBase: PHOTO_BASE })
   const patch: Record<string, unknown> = {}
   for (const key of ['title', 'category', 'address', 'lat', 'lng', 'google_place_id', 'photo_url']) patch[key] = full[key]

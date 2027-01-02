@@ -1,6 +1,6 @@
 // Tiempo de traslado entre dos paradas consecutivas (Google Directions), puro y
-// compartido entre /api/route-times y la app nativa. Solo la duración: la
-// geometría completa sigue siendo cosa de la web (app/actions/routes.ts).
+// compartido entre /api/route-times y la app nativa. Duración y trazado resumido;
+// los pasos y la geometría detallada siguen siendo cosa de la web (app/actions/routes.ts).
 
 import type { TravelMode } from '@/lib/trips/travelMode'
 
@@ -90,4 +90,12 @@ export function durationFromDirections(json: unknown): number | null {
     seconds += v
   }
   return Math.ceil(seconds / 60)
+}
+
+// Trazado resumido (polilínea codificada) de la misma respuesta; null si no viene.
+export function pathFromDirections(json: unknown): string | null {
+  const routes = (json as { routes?: unknown } | null | undefined)?.routes
+  if (!Array.isArray(routes)) return null
+  const points = (routes[0] as { overview_polyline?: { points?: unknown } } | null | undefined)?.overview_polyline?.points
+  return typeof points === 'string' && points !== '' ? points : null
 }
